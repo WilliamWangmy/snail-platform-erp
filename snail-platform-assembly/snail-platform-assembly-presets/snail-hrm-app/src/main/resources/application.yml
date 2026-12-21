@@ -1,0 +1,43 @@
+server:
+  port: 8082
+
+spring:
+  application:
+    name: snail-hrm-app
+  # 数据源：连接 MySQL 8.4；连接串/账号通过环境变量覆盖，默认指向本机 3306
+  datasource:
+    # URL 不带库名：snail_platform_hrm Schema 由 Flyway 的 create-schemas 机制自动创建
+    url: ${SNAIL_DATASOURCE_URL:jdbc:mysql://localhost:3306/?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC}
+    username: ${SNAIL_DATASOURCE_USERNAME:root}
+    password: ${SNAIL_DATASOURCE_PASSWORD:snail-change-me}
+  # Flyway：执行 hrm 模块自带迁移脚本，归属独立 Schema
+  flyway:
+    enabled: ${SNAIL_FLYWAY_ENABLED:true}
+    locations: classpath:db/migration/snail_platform_hrm
+    schemas: snail_platform_hrm
+    default-schema: snail_platform_hrm
+
+snail:
+  deployment:
+    name: snail-hrm-app
+    modules:
+      - snail-platform-iam
+      - snail-platform-hrm
+      - snail-erp-bff-admin
+  transport:
+    default: local
+  event:
+    mode: outbox-local
+  gateway:
+    provider: nginx
+  # 模块 Schema 接线：hrm 模块的表映射到所属 Schema（与 Flyway 迁移 Schema 一致）
+  module:
+    schema:
+      snail-platform-hrm: snail_platform_hrm
+  i18n:
+    default-locale: zh-CN
+    supported-locales:
+      - zh-CN
+      - en-US
+    fallback-locale: zh-CN
+    message-basename: classpath:i18n/messages

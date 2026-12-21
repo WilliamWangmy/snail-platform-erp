@@ -13,7 +13,7 @@
     <name>snail-platform-modules</name>
     <modules>
         <module>snail-platform-base</module>
-        <module>snail-platform-erp</module>
+        <module>snail-erp-modules</module>
         <module>snail-platform-support</module>
         <module>snail-platform-bff</module>
     </modules>

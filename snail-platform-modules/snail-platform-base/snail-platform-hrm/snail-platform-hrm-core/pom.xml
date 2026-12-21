@@ -20,5 +20,15 @@
             <groupId>com.snail</groupId>
             <artifactId>snail-platform-framework-core</artifactId>
         </dependency>
+        <!-- Spring JDBC：JdbcTemplate 与事务支持（M0 阶段轻量持久化实现） -->
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-jdbc</artifactId>
+        </dependency>
+        <!-- Spring Web 注解：REST 控制器（运行时由装配应用提供 servlet 容器） -->
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-webmvc</artifactId>
+        </dependency>
     </dependencies>
 </project>

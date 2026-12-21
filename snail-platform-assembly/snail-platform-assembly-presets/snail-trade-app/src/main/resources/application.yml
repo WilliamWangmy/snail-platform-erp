@@ -1,0 +1,45 @@
+server:
+  port: 8083
+
+spring:
+  application:
+    name: snail-trade-app
+  # 数据源：连接 MySQL 8.4；连接串/账号通过环境变量覆盖，默认指向本机 3306
+  datasource:
+    # URL 不带库名：各服务 Schema 由装配级迁移配置（TradeAppMigrationConfig）创建
+    url: ${SNAIL_DATASOURCE_URL:jdbc:mysql://localhost:3306/?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC}
+    username: ${SNAIL_DATASOURCE_USERNAME:root}
+    password: ${SNAIL_DATASOURCE_PASSWORD:snail-change-me}
+  # Flyway 自动配置关闭：组合内多个模块各自拥有独立 Schema 与迁移脚本，
+  # 由 TradeAppMigrationConfig 为每个含迁移的模块创建独立 Flyway 实例
+  flyway:
+    enabled: false
+
+snail:
+  deployment:
+    name: snail-trade-app
+    modules:
+      - snail-platform-iam
+      - snail-platform-mdm
+      - snail-erp-purchase
+      - snail-erp-inventory
+      - snail-erp-common
+      - snail-erp-bff-admin
+  transport:
+    default: local
+  event:
+    mode: outbox-local
+  gateway:
+    provider: nginx
+  # 模块 Schema 接线：把各模块的表映射到所属 Schema（与迁移配置的 Schema 一致）
+  module:
+    schema:
+      snail-erp-common: snail_erp_common
+      snail-erp-purchase: snail_erp_purchase
+  i18n:
+    default-locale: zh-CN
+    supported-locales:
+      - zh-CN
+      - en-US
+    fallback-locale: zh-CN
+    message-basename: classpath:i18n/messages

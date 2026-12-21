@@ -14,6 +14,6 @@
     <modules>
         <module>snail-platform-app</module>
         <module>snail-erp-app</module>
-        <module>presets</module>
+        <module>snail-platform-assembly-presets</module>
     </modules>
 </project>

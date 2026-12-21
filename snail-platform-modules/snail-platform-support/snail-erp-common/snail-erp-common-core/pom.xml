@@ -20,5 +20,10 @@
             <groupId>com.snail</groupId>
             <artifactId>snail-platform-framework-core</artifactId>
         </dependency>
+        <!-- Spring JDBC：JdbcTemplate 与事务支持（M0 阶段轻量持久化实现） -->
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-jdbc</artifactId>
+        </dependency>
     </dependencies>
 </project>
