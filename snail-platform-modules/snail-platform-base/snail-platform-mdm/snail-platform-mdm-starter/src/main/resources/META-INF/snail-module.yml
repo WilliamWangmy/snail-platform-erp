@@ -1,0 +1,10 @@
+snail.module:
+  id: snail-platform-mdm
+  name: "主数据与产品数据系统（MDM+PLM）"
+  provides:
+    - "master-data"
+  requires: []
+  optional-requires: []
+  schemas:
+    - "snail_platform_mdm"
+  migrations: classpath:db/migration/snail_platform_mdm

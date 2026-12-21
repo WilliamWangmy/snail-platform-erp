@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.snail</groupId>
+        <artifactId>snail-platform-bff</artifactId>
+        <version>1.0.0-SNAPSHOT</version>
+    </parent>
+    <artifactId>snail-erp-bff-mobile</artifactId>
+    <packaging>pom</packaging>
+    <name>snail-erp-bff-mobile</name>
+    <description>移动端聚合服务</description>
+    <modules>
+        <module>snail-erp-bff-mobile-api</module>
+        <module>snail-erp-bff-mobile-core</module>
+        <module>snail-erp-bff-mobile-starter</module>
+    </modules>
+</project>

@@ -1,0 +1,14 @@
+snail.module:
+  id: snail-erp-manufacture
+  name: "生产管理系统"
+  provides:
+    - "production-order"
+  requires:
+    - "snail-platform-iam"
+    - "snail-platform-mdm"
+    - "snail-erp-common"
+  optional-requires:
+    - "snail-erp-mom"
+  schemas:
+    - "snail_erp_manufacture"
+  migrations: classpath:db/migration/snail_erp_manufacture

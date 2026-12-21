@@ -1,0 +1,14 @@
+snail.module:
+  id: snail-erp-scm
+  name: "供应商协同系统"
+  provides:
+    - "supplier-collaboration"
+  requires:
+    - "snail-platform-iam"
+    - "snail-platform-mdm"
+    - "snail-erp-common"
+  optional-requires:
+    - "snail-erp-purchase"
+  schemas:
+    - "snail_erp_scm"
+  migrations: classpath:db/migration/snail_erp_scm

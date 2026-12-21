@@ -1,0 +1,9 @@
+snail.module:
+  id: snail-erp-bff-mobile
+  name: "移动端聚合服务"
+  provides:
+    - "bff-mobile"
+  requires:
+    - "snail-platform-iam"
+  optional-requires: []
+  schemas: []

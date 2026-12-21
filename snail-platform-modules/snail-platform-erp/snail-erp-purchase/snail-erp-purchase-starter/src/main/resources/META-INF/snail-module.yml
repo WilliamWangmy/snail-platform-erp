@@ -1,0 +1,15 @@
+snail.module:
+  id: snail-erp-purchase
+  name: "采购管理系统"
+  provides:
+    - "purchase-order"
+    - "purchase-invoice"
+  requires:
+    - "snail-platform-iam"
+    - "snail-platform-mdm"
+    - "snail-erp-common"
+  optional-requires:
+    - "snail-erp-approval"
+  schemas:
+    - "snail_erp_purchase"
+  migrations: classpath:db/migration/snail_erp_purchase

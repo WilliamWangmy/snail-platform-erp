@@ -1,0 +1,10 @@
+snail.module:
+  id: snail-erp-approval
+  name: "审批工作流服务"
+  provides:
+    - "approval"
+  requires: []
+  optional-requires: []
+  schemas:
+    - "snail_erp_approval"
+  migrations: classpath:db/migration/snail_erp_approval

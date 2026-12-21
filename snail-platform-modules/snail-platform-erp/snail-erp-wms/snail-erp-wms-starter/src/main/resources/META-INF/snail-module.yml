@@ -1,0 +1,15 @@
+snail.module:
+  id: snail-erp-wms
+  name: "仓储物流系统"
+  provides:
+    - "warehouse"
+    - "transport"
+  requires:
+    - "snail-platform-iam"
+    - "snail-platform-mdm"
+    - "snail-erp-common"
+  optional-requires:
+    - "snail-erp-inventory"
+  schemas:
+    - "snail_erp_wms"
+  migrations: classpath:db/migration/snail_erp_wms

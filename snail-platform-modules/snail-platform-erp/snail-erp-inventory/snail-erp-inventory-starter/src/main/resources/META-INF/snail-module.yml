@@ -1,0 +1,14 @@
+snail.module:
+  id: snail-erp-inventory
+  name: "库存管理系统"
+  provides:
+    - "inventory"
+  requires:
+    - "snail-platform-iam"
+    - "snail-platform-mdm"
+    - "snail-erp-common"
+  optional-requires:
+    - "snail-erp-wms"
+  schemas:
+    - "snail_erp_inventory"
+  migrations: classpath:db/migration/snail_erp_inventory

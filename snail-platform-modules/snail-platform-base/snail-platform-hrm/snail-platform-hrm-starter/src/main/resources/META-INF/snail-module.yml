@@ -1,0 +1,11 @@
+snail.module:
+  id: snail-platform-hrm
+  name: "组织人事系统"
+  provides:
+    - "organization"
+    - "employee"
+  requires: []
+  optional-requires: []
+  schemas:
+    - "snail_platform_hrm"
+  migrations: classpath:db/migration/snail_platform_hrm

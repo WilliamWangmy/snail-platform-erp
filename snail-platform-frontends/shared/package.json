@@ -1,0 +1,11 @@
+{
+  "name": "@snail/platform-shared",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "peerDependencies": {
+    "axios": "1.13.2",
+    "vue": "3.5.47",
+    "vue-i18n": "11.1.12"
+  }
+}

@@ -1,0 +1,16 @@
+snail.module:
+  id: snail-erp-sales
+  name: "销售与客户服务系统"
+  provides:
+    - "sales-order"
+    - "customer"
+  requires:
+    - "snail-platform-iam"
+    - "snail-platform-mdm"
+    - "snail-erp-common"
+  optional-requires:
+    - "snail-erp-approval"
+    - "snail-erp-finance"
+  schemas:
+    - "snail_erp_sales"
+  migrations: classpath:db/migration/snail_erp_sales

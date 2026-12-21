@@ -1,0 +1,18 @@
+snail.module:
+  id: snail-erp-finance
+  name: "财务共享系统"
+  provides:
+    - "finance"
+    - "accounting"
+  requires:
+    - "snail-platform-iam"
+    - "snail-platform-mdm"
+    - "snail-erp-common"
+  optional-requires:
+    - "snail-erp-sales"
+    - "snail-erp-purchase"
+    - "snail-erp-inventory"
+    - "snail-erp-manufacture"
+  schemas:
+    - "snail_erp_finance"
+  migrations: classpath:db/migration/snail_erp_finance

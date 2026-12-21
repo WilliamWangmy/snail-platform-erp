@@ -1,0 +1,9 @@
+snail.module:
+  id: snail-erp-bff-admin
+  name: "管理端聚合服务"
+  provides:
+    - "bff-admin"
+  requires:
+    - "snail-platform-iam"
+  optional-requires: []
+  schemas: []

@@ -1,0 +1,10 @@
+snail.module:
+  id: snail-platform-data
+  name: "数据与洞察系统（数据中台+BI）"
+  provides:
+    - "data-insight"
+  requires: []
+  optional-requires: []
+  schemas:
+    - "snail_platform_data"
+  migrations: classpath:db/migration/snail_platform_data

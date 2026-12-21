@@ -1,0 +1,8 @@
+snail.module:
+  id: snail-platform-gateway
+  name: "统一接入网关系统"
+  provides:
+    - "gateway"
+  requires: []
+  optional-requires: []
+  schemas: []

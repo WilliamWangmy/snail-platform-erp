@@ -1,0 +1,33 @@
+# Snail Platform ERP 默认轻量网关配置模板
+worker_processes auto;
+
+events {
+    worker_connections 1024;
+}
+
+http {
+    upstream snail_erp_bff_admin {
+        server ${BFF_ADMIN_UPSTREAM};
+    }
+
+    limit_req_zone $binary_remote_addr zone=snail_api:10m rate=20r/s;
+
+    server {
+        listen ${GATEWAY_PORT} ssl http2;
+        server_name ${GATEWAY_HOST};
+
+        ssl_certificate     ${TLS_CERT};
+        ssl_certificate_key ${TLS_KEY};
+
+        access_log /var/log/nginx/snail-erp-access.log;
+        error_log  /var/log/nginx/snail-erp-error.log;
+
+        location /api/ {
+            limit_req zone=snail_api burst=40 nodelay;
+            proxy_set_header Host $host;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+            proxy_pass http://snail_erp_bff_admin;
+        }
+    }
+}

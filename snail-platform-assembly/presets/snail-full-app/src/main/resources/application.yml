@@ -1,0 +1,43 @@
+server:
+  port: 8084
+
+spring:
+  application:
+    name: snail-full-app
+
+snail:
+  deployment:
+    name: snail-full-app
+    modules:
+      - snail-platform-gateway
+      - snail-platform-iam
+      - snail-platform-hrm
+      - snail-platform-mdm
+      - snail-platform-ipaas
+      - snail-platform-data
+      - snail-erp-sales
+      - snail-erp-purchase
+      - snail-erp-inventory
+      - snail-erp-manufacture
+      - snail-erp-finance
+      - snail-erp-scm
+      - snail-erp-wms
+      - snail-erp-mom
+      - snail-erp-approval
+      - snail-erp-common
+      - snail-erp-integration-adapter
+      - snail-erp-bff-admin
+      - snail-erp-bff-mobile
+  transport:
+    default: local
+  event:
+    mode: outbox-local
+  gateway:
+    provider: nginx
+  i18n:
+    default-locale: zh-CN
+    supported-locales:
+      - zh-CN
+      - en-US
+    fallback-locale: zh-CN
+    message-basename: classpath:i18n/messages

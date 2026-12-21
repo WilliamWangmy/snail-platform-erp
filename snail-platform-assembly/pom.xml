@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.snail</groupId>
+        <artifactId>snail-platform-erp</artifactId>
+        <version>1.0.0-SNAPSHOT</version>
+    </parent>
+    <artifactId>snail-platform-assembly</artifactId>
+    <packaging>pom</packaging>
+    <name>snail-platform-assembly</name>
+    <modules>
+        <module>snail-platform-app</module>
+        <module>snail-erp-app</module>
+        <module>presets</module>
+    </modules>
+</project>

@@ -1,0 +1,10 @@
+snail.module:
+  id: snail-platform-ipaas
+  name: "外部集成平台"
+  provides:
+    - "external-integration"
+  requires: []
+  optional-requires: []
+  schemas:
+    - "snail_platform_ipaas"
+  migrations: classpath:db/migration/snail_platform_ipaas

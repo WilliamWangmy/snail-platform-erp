@@ -1,0 +1,12 @@
+snail.module:
+  id: snail-erp-common
+  name: "通用支撑服务（编号/文件/通知）"
+  provides:
+    - "numbering"
+    - "file"
+    - "notification"
+  requires: []
+  optional-requires: []
+  schemas:
+    - "snail_erp_common"
+  migrations: classpath:db/migration/snail_erp_common

@@ -1,0 +1,29 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: snail-platform-app
+
+snail:
+  deployment:
+    name: snail-platform-app
+    modules:
+      - snail-platform-iam
+      - snail-platform-hrm
+      - snail-platform-mdm
+      - snail-platform-ipaas
+      - snail-platform-data
+  transport:
+    default: local
+  event:
+    mode: outbox-local
+  gateway:
+    provider: nginx
+  i18n:
+    default-locale: zh-CN
+    supported-locales:
+      - zh-CN
+      - en-US
+    fallback-locale: zh-CN
+    message-basename: classpath:i18n/messages

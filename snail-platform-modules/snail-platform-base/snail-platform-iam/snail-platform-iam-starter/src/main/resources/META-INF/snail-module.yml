@@ -1,0 +1,13 @@
+snail.module:
+  id: snail-platform-iam
+  name: "身份与访问管理系统"
+  provides:
+    - "authentication"
+    - "authorization"
+    - "sso"
+    - "permission"
+  requires: []
+  optional-requires: []
+  schemas:
+    - "snail_platform_iam"
+  migrations: classpath:db/migration/snail_platform_iam

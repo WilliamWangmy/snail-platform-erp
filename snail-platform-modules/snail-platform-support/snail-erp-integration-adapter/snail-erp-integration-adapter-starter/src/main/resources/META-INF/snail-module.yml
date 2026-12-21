@@ -1,0 +1,12 @@
+snail.module:
+  id: snail-erp-integration-adapter
+  name: "集成适配（防腐层）服务"
+  provides:
+    - "integration-adaptation"
+  requires: []
+  optional-requires:
+    - "snail-platform-ipaas"
+    - "snail-erp-common"
+  schemas:
+    - "snail_erp_integration_adapter"
+  migrations: classpath:db/migration/snail_erp_integration_adapter

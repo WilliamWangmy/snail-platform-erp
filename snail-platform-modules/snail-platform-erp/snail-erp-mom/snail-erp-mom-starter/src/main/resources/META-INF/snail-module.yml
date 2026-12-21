@@ -1,0 +1,14 @@
+snail.module:
+  id: snail-erp-mom
+  name: "制造运营系统"
+  provides:
+    - "manufacturing-operations"
+  requires:
+    - "snail-platform-iam"
+    - "snail-platform-mdm"
+    - "snail-erp-common"
+  optional-requires:
+    - "snail-erp-manufacture"
+  schemas:
+    - "snail_erp_mom"
+  migrations: classpath:db/migration/snail_erp_mom

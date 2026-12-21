@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.snail</groupId>
+        <artifactId>snail-erp-modules</artifactId>
+        <version>1.0.0-SNAPSHOT</version>
+    </parent>
+    <artifactId>snail-erp-scm</artifactId>
+    <packaging>pom</packaging>
+    <name>snail-erp-scm</name>
+    <description>供应商协同系统</description>
+    <modules>
+        <module>snail-erp-scm-api</module>
+        <module>snail-erp-scm-core</module>
+        <module>snail-erp-scm-starter</module>
+    </modules>
+</project>
