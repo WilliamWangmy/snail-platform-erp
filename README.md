@@ -10,8 +10,8 @@
 - `snail-platform-modules/`：平台底座（gateway / iam / hrm / mdm / ipaas / data）、ERP 核心业务、支撑服务与 BFF
 - `snail-platform-assembly/`：默认装配（`snail-platform-app`、`snail-erp-app`）与预置组合（`snail-hrm-app`、`snail-trade-app`、`snail-full-app`）
 - `snail-platform-frontends/`：共享前端 SDK 与 11 个 PC 前端、移动端目录骨架
-- `snail-platform-deploy/`：Nginx / APISIX / Docker Compose / Helm / Nacos 部署资产骨架
-- `snail-platform-scripts/`：装配构建、架构校验与网关配置生成脚本
+- `deploy/`：Nginx / APISIX / Docker Compose / Helm / Nacos 部署资产骨架
+- `scripts/`：装配构建、架构校验与网关配置生成脚本
 
 ### 构建与校验
 
@@ -23,10 +23,10 @@ mvn -B -DskipTests compile
 mvn -B test
 
 # 构建单个装配组合
-bash snail-platform-scripts/build-assembly.sh snail-platform-assembly/presets/snail-trade-app -DskipTests
+bash scripts/build-assembly.sh snail-platform-assembly/snail-platform-assembly-presets/snail-trade-app -DskipTests
 
 # 架构测试门禁
-bash snail-platform-scripts/verify-arch.sh
+bash scripts/verify-arch.sh
 ```
 
 版本约束见 `docs/项目建设/技术选型清单.docx`，模块边界、元数据与装配约定见 `docs/项目建设/项目结构与模块设计方案.docx`。
