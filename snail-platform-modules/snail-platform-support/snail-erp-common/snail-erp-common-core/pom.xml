@@ -20,10 +20,5 @@
             <groupId>com.snail</groupId>
             <artifactId>snail-platform-framework-core</artifactId>
         </dependency>
-        <!-- 框架数据模块：JdbcTemplate 与事务支持 -->
-        <dependency>
-            <groupId>com.snail</groupId>
-            <artifactId>snail-platform-framework-data</artifactId>
-        </dependency>
     </dependencies>
 </project>

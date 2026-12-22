@@ -3,7 +3,7 @@
 
 ## M0 工程骨架
 
-工程结构遵循 `docs/项目建设/项目结构与模块设计方案.docx`：
+工程结构遵循 `docs/项目建设/项目结构与模块设计方案.docx`。当前仓库仅保留工程骨架、目录结构与包命名占位，不包含业务实现代码；具体功能实现须以专项设计文档先行。
 
 - `pom.xml`：Monorepo 聚合父 POM，仅负责模块聚合与继承链，不声明依赖、插件或版本号
 - `snail-platform-bom/`：独立统一 BOM，统一管理依赖版本、构建插件版本、Java 编译配置与模块版本，并作为根 POM 的父 POM
@@ -20,13 +20,13 @@
 # 编译全量模块
 mvn -B -DskipTests compile
 
-# 运行单元测试与 ArchUnit 架构测试
+# 执行测试阶段（当前骨架暂无测试用例）
 mvn -B test
 
 # 构建单个装配组合
 bash scripts/build-assembly.sh snail-platform-assembly/snail-platform-assembly-presets/snail-trade-app -DskipTests
 
-# 架构测试门禁
+# 架构校验脚本入口（当前骨架暂无架构测试用例）
 bash scripts/verify-arch.sh
 ```
 

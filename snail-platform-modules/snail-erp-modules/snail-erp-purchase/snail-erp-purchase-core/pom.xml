@@ -20,20 +20,5 @@
             <groupId>com.snail</groupId>
             <artifactId>snail-platform-framework-core</artifactId>
         </dependency>
-        <!-- 通用支撑服务契约：单据编号服务（跨模块 Facade 调用） -->
-        <dependency>
-            <groupId>com.snail</groupId>
-            <artifactId>snail-erp-common-api</artifactId>
-        </dependency>
-        <!-- 框架数据模块：JdbcTemplate 与事务支持 -->
-        <dependency>
-            <groupId>com.snail</groupId>
-            <artifactId>snail-platform-framework-data</artifactId>
-        </dependency>
-        <!-- 框架 Web 模块：REST 控制器注解与 Web 基础设施 -->
-        <dependency>
-            <groupId>com.snail</groupId>
-            <artifactId>snail-platform-framework-web</artifactId>
-        </dependency>
     </dependencies>
 </project>
