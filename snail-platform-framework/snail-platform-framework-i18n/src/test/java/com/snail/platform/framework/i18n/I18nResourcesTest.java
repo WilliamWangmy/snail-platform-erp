@@ -56,6 +56,24 @@ class I18nResourcesTest {
         }
     }
 
+    @Test
+    void shouldOnlyContainFrameworkCommonKeyNamespaces() throws IOException {
+        // 本模块只承载框架公共契约文案（framework-core 的 CommonErrorCode 与校验注解消息）；
+        // 其他模块（framework-web、业务模块等）的国际化内容随各自模块自带，不得写入本模块资源包
+        Set<String> allowedPrefixes = Set.of("snail.common.error.", "snail.validation.");
+        for (String suffix : Arrays.asList(".properties", "_zh_CN.properties", "_en_US.properties")) {
+            Map<String, String> bundle = loadBundle(BASENAME + suffix);
+            Set<String> foreignKeys = bundle.keySet().stream()
+                    .filter(key -> allowedPrefixes.stream().noneMatch(key::startsWith))
+                    .collect(Collectors.toSet());
+
+            assertThat(foreignKeys)
+                    .as("非公共命名空间的 key 出现在 %s%s；请随对应模块自带资源包并通过 "
+                            + "snail.i18n.message-basename 并入", BASENAME, suffix)
+                    .isEmpty();
+        }
+    }
+
     private static Map<String, String> loadBundle(String classpathLocation) throws IOException {
         ClassPathResource resource = new ClassPathResource(classpathLocation);
         assertThat(resource.exists()).as("resource %s exists", classpathLocation).isTrue();

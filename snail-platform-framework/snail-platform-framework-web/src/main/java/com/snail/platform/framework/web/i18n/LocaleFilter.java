@@ -1,56 +1,91 @@
 package com.snail.platform.framework.web.i18n;
 
+import com.snail.platform.framework.core.constant.SnailHeaders;
 import com.snail.platform.framework.i18n.I18nProperties;
 import com.snail.platform.framework.i18n.SnailLocaleContext;
+import com.snail.platform.framework.i18n.SupportedLocaleMatcher;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.Locale;
-import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * 解析 Accept-Language 并写入线程级 Locale 上下文。
+ * 语言协商过滤器。
+ *
+ * <p>本期唯一 HTTP 语言来源为 Accept-Language：解析 q 权重候选后交给
+ * {@link SupportedLocaleMatcher} 匹配受支持语言，结果经 {@link SnailLocaleContext#set(Locale)}
+ * 单次写入（与 Spring MVC/Validation 共用 LocaleContextHolder），并在响应头
+ * Content-Language 写入 canonical BCP 47 标签。</p>
+ *
+ * <p>规则约定：</p>
+ * <ul>
+ * <li>没有 Accept-Language、请求头为空白或没有有效显式候选时使用 default-locale；</li>
+ * <li>存在显式候选但均无法匹配 supported-locales 时使用 fallback-locale；</li>
+ * <li>非法项忽略，不得把非法项当成显式不支持的语言；通配符表示接受默认语言；</li>
+ * <li>OPTIONS 预检请求跳过语言解析，但所有退出路径均保证上下文清理。</li>
+ * </ul>
+ *
+ * <p>过滤器须早于 Security 过滤链，顺序由 {@code WebFilterOrder} 固定。</p>
  */
 public class LocaleFilter extends OncePerRequestFilter {
 
+    /** 国际化配置，提供 default-locale。 */
     private final I18nProperties properties;
 
-    public LocaleFilter(I18nProperties properties) {
+    /** 受支持语言匹配器，返回值必须来自 supported-locales。 */
+    private final SupportedLocaleMatcher localeMatcher;
+
+    /** Accept-Language 解析器。 */
+    private final AcceptLanguageParser acceptLanguageParser;
+
+    /**
+     * 创建语言协商过滤器。
+     *
+     * @param properties 国际化配置
+     * @param localeMatcher 受支持语言匹配器
+     * @param acceptLanguageParser Accept-Language 解析器
+     */
+    public LocaleFilter(I18nProperties properties, SupportedLocaleMatcher localeMatcher,
+                        AcceptLanguageParser acceptLanguageParser) {
         this.properties = properties;
+        this.localeMatcher = localeMatcher;
+        this.acceptLanguageParser = acceptLanguageParser;
     }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
                                     FilterChain filterChain) throws ServletException, IOException {
-        Locale locale = resolveLocale(request.getHeader(HttpHeaders.ACCEPT_LANGUAGE));
-        SnailLocaleContext.set(locale);
         try {
+            // OPTIONS 预检跳过语言解析，仅透传请求；上下文清理由 finally 统一保证
+            if (!HttpMethod.OPTIONS.matches(request.getMethod())) {
+                Locale locale = resolveLocale(request.getHeader(SnailHeaders.ACCEPT_LANGUAGE));
+                SnailLocaleContext.set(locale);
+                response.setHeader(SnailHeaders.CONTENT_LANGUAGE, locale.toLanguageTag());
+            }
             filterChain.doFilter(request, response);
         } finally {
+            // 正常与异常退出路径均清理，避免线程复用污染
             SnailLocaleContext.clear();
         }
     }
 
-    Locale resolveLocale(String acceptLanguage) {
-        if (acceptLanguage == null || acceptLanguage.isBlank()) {
-            return properties.getFallbackLocale();
+    /**
+     * 解析请求 Locale：无有效显式候选时使用 default-locale，显式候选均不支持时由匹配器回退 fallback-locale。
+     *
+     * @param acceptLanguageHeader 原始 Accept-Language 请求头
+     * @return 来自 supported-locales 的 Locale
+     */
+    Locale resolveLocale(String acceptLanguageHeader) {
+        AcceptLanguageParser.ParsedAcceptLanguage parsed = acceptLanguageParser.parse(acceptLanguageHeader);
+        if (parsed.candidates().isEmpty()) {
+            // 缺失、空白、仅通配符或无有效显式候选：通配符表示接受默认语言
+            return properties.getDefaultLocale();
         }
-        for (String part : acceptLanguage.split(",")) {
-            String tag = part.split(";")[0].trim();
-            if (tag.isEmpty() || "*".equals(tag)) {
-                continue;
-            }
-            Locale requested = Locale.forLanguageTag(tag);
-            for (Locale supported : properties.resolvedSupportedLocales()) {
-                if (supported.equals(requested)
-                        || supported.getLanguage().equalsIgnoreCase(requested.getLanguage())) {
-                    return supported;
-                }
-            }
-        }
-        return properties.getFallbackLocale();
+        // 按权重顺序匹配；全部未命中时匹配器返回 fallback-locale
+        return localeMatcher.match(parsed.candidates());
     }
 }

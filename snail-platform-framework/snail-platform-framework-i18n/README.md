@@ -292,6 +292,13 @@ executor.submit(() -> {
 
 新增或修改错误码时，须同步更新 base、`zh_CN`、`en_US` 三份资源并保持 key 集合一致；某语言缺少 key 时 ResourceBundle 会静默回退到基础资源，不能以回退行为掩盖资源漏配。
 
+### 归属规则：只承载公共国际化内容
+
+本模块资源包只承载**框架公共契约**的文案（framework-core 的 `CommonErrorCode` 错误码与 `@EnumValue` 等校验注解消息），不承载任何其他模块的国际化内容：
+
+- 其他框架模块（如 framework-web）与业务模块的文案**随各自模块自带**资源包（如 framework-web 的 `classpath:i18n/web/messages`），并通过 `snail.i18n.message-basename` 并入项目 MessageSource，不得写入本模块资源包；
+- 本模块以命名空间守卫测试强制该规则：资源包中出现 `snail.common.error.*`、`snail.validation.*` 之外的 key 时测试失败。
+
 ## 依赖说明
 
 | 依赖 | 作用域 | 用途 |
@@ -327,6 +334,7 @@ executor.submit(() -> {
 - 接收外部语言标签时先规范化并匹配 `supported-locales`，不直接透传请求标签作为当前 Locale；
 - 异步传播以快照 + `restore`/`clear` 明确管理生命周期，不依赖线程继承；
 - 公共与业务消息都经 `I18nMessageResolver` 解析，缺失文案降级为默认消息或 messageKey；
+- 本模块只承载框架公共契约文案（framework-core），其他模块国际化内容随模块自带并经 basename 机制并入，不得写入本模块资源包；
 - 不修改 JVM 默认 Locale，也不把 JVM 默认 Locale 当作请求回退来源。
 
 ## 构建与验证
