@@ -6,7 +6,7 @@
 
 Snail Platform ERP 的框架启动期装配与校验模块。
 
-`framework-bootstrap` 在应用启动时读取各服务 Starter 的模块元数据（`META-INF/snail-module.yml`），核对部署配置中声明的启用模块清单，校验依赖闭包、循环依赖、Schema 归属与运行模式配置，并生成部署装配报告。它把“装错模块、漏依赖、重复占 Schema、配置写错”等问题从运行期提前到启动期暴露。
+`framework-bootstrap` 在应用启动时读取各服务 Starter 的模块元数据（`META-INF/snail-module.yml`），核对部署配置中声明的启用模块清单，校验依赖闭包、循环依赖、Schema 归属与运行模式配置，并生成部署装配报告；同时统一创建应用级 `ContextPropagator`，收集各能力模块提供的上下文快照提供者。它把“装错模块、漏依赖、重复占 Schema、配置写错”等问题从运行期提前到启动期暴露。
 
 - 所属工程：`snail-platform-erp`
 - Maven 坐标：`com.snail:snail-platform-framework-bootstrap:1.0.0-SNAPSHOT`
@@ -30,6 +30,7 @@ Snail Platform ERP 的框架启动期装配与校验模块。
   - [部署装配与报告](#部署装配与报告)
   - [能力与降级信息](#能力与降级信息)
   - [启动失败与降级场景](#启动失败与降级场景)
+  - [通用上下文传播装配](#通用上下文传播装配)
 - [依赖说明](#依赖说明)
 - [职责边界](#职责边界)
 - [构建与验证](#构建与验证)
@@ -46,6 +47,7 @@ Snail Platform ERP 的框架启动期装配与校验模块。
 - 校验调用模式、事件模式、网关形态等部署配置；
 - 汇总模块能力与降级能力，输出启动装配报告；
 - 校验失败时在启动阶段快速失败，避免带病运行。
+- 收集容器内全部上下文快照提供者，创建应用唯一的通用上下文传播器。
 
 它不承载业务逻辑，不创建业务 Bean，也不连接数据库或消息队列。
 
@@ -73,6 +75,7 @@ Snail Platform ERP 的框架启动期装配与校验模块。
 | 部署装配报告 | 启动摘要、模块 Schema 映射、未启用模块、能力与降级能力 |
 | 能力注册表 | 汇总 `provides` 能力与降级能力，供 BFF/网关使用 |
 | 启动快速失败 | 配置/元数据/依赖/Schema 非法时启动阶段直接失败 |
+| 通用上下文传播装配 | 收集全部 `ContextSnapshotProvider`，创建唯一的 `ContextPropagator`；无提供者时可启动，应用自定义 Bean 时保留用户装配 |
 
 ## 模块依赖关系
 
@@ -91,6 +94,8 @@ snail-platform-framework-bootstrap
 snail-platform-app / snail-erp-app / snail-hrm-app / snail-trade-app / snail-full-app
         └── snail-platform-framework-bootstrap
 ```
+
+`framework-bootstrap` 只依赖 `framework-core` 中的通用上下文 SPI，不编译依赖任何具体提供者模块（例如 `framework-i18n`）。各能力模块将 `ContextSnapshotProvider` 声明为 Bean 后，由 bootstrap 在启动时自动收集。
 
 ## 快速开始
 
@@ -167,6 +172,8 @@ com.snail.platform.framework.bootstrap
 │   ├── DeploymentAssembler            部署装配器
 │   ├── DeploymentReport               部署装配报告
 │   └── DeploymentAutoConfiguration    Spring Boot 自动装配
+├── context
+│   └── ContextPropagationAutoConfiguration  通用上下文传播器自动装配
 └── module
     ├── ModuleMetadata                 模块元数据模型
     ├── ModuleMetadataLoader           YAML 元数据解析器
@@ -312,11 +319,37 @@ snail:
 | 配置模式非法 / direct 缺 URL / discovery 缺必填项 | 启动失败并指出属性名 |
 | 扫描到未启用模块 | 启动成功，输出 WARN 提示配置漂移 |
 
+### 通用上下文传播装配
+
+`ContextPropagationAutoConfiguration` 负责创建应用唯一的通用上下文传播器，并已登记到 `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`，排在 `DeploymentAutoConfiguration` 之后。
+
+- 从容器收集全部 `ContextSnapshotProvider` Bean，按容器顺序注册到新建的 `ContextPropagator`；
+- 容器中没有提供者时仍创建可用的空传播器，应用可正常启动；
+- 存在多个提供者时全部注册，不限制提供者数量；
+- 使用 `@ConditionalOnMissingBean(ContextPropagator.class)`：应用自定义 `ContextPropagator` Bean 时保留用户实例与装配，默认传播器不创建；
+- `framework-bootstrap` 不依赖 `framework-i18n` 或其他提供者实现；引入对应能力模块后，其提供者 Bean 会自动接入。
+
+异步任务通过传播器获取快照并传播上下文：
+
+```java
+var snapshot = propagator.capture();
+executor.submit(() -> {
+    propagator.restore(snapshot);
+    try {
+        // 异步任务逻辑
+    } finally {
+        propagator.clear();
+    }
+});
+```
+
+提交任务线程负责 `capture()`，执行线程在任务开始时 `restore()`，并在 `finally` 中 `clear()`，避免线程复用造成上下文串用或残留。当前由 `framework-i18n` 提供 `locale` 快照提供者；后续 `framework-security`、`framework-event` 等模块可按同一 SPI 扩展，无需修改 bootstrap。
+
 ## 依赖说明
 
 | 依赖 | 用途 |
 | --- | --- |
-| `framework-core` | 公共基础契约与错误码/异常类型 |
+| `framework-core` | 公共基础契约、错误码/异常类型与上下文传播 SPI |
 | `snakeyaml` | 解析 `META-INF/snail-module.yml` |
 | `spring-core` | 资源模式扫描 `PathMatchingResourcePatternResolver` |
 | `spring-boot-autoconfigure` | Spring Boot 自动装配与配置属性绑定 |
@@ -329,6 +362,9 @@ snail:
 | 内容 | 归属 |
 | --- | --- |
 | 模块元数据、依赖闭包、Schema 归属校验、部署报告、能力/降级汇总 | `framework-bootstrap` |
+| 通用上下文传播器的唯一装配、收集各能力模块的上下文快照提供者 | `framework-bootstrap` |
+| 通用上下文快照 SPI 定义 | `framework-core` |
+| Locale 上下文、语言匹配、消息解析与 Locale 快照提供 | `framework-i18n` |
 | 统一响应/分页、异常与错误码、通用工具、上下文 | `framework-core` |
 | Web 过滤器、统一异常处理、HTTP 响应 | `framework-web` |
 | 数据源、Schema 创建、Flyway 迁移 | `framework-data` |
@@ -336,7 +372,7 @@ snail:
 | Feign/Nacos 远程调用实现 | `framework-remote` 及适配器 |
 | Outbox、MQ 发布消费 | `framework-event` 及适配器 |
 
-`framework-bootstrap` 不创建业务 Bean，不执行数据库迁移，也不连接消息队列或注册中心，只负责启动期的装配读取、校验与报告。
+`framework-bootstrap` 不创建业务 Bean，不执行数据库迁移，也不连接消息队列或注册中心；除启动期的装配读取、校验与报告外，还为运行期异步任务提供通用上下文传播器的一次性装配。
 
 ## 构建与验证
 
@@ -345,6 +381,9 @@ snail:
 ```bash
 # 编译 bootstrap 及其依赖
 mvn -B -DskipTests -pl snail-platform-framework/snail-platform-framework-bootstrap -am compile
+
+# 执行 bootstrap 测试
+mvn -B -pl snail-platform-framework/snail-platform-framework-bootstrap -am test
 
 # 执行全量编译
 mvn -B -DskipTests compile

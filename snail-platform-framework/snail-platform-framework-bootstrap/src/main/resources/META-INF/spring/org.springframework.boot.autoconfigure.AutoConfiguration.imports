@@ -1,1 +1,2 @@
 com.snail.platform.framework.bootstrap.deployment.DeploymentAutoConfiguration
+com.snail.platform.framework.bootstrap.context.ContextPropagationAutoConfiguration
