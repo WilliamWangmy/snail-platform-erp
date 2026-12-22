@@ -243,10 +243,17 @@
             </dependency>
 
             <!-- 内部模块版本统一由 BOM 收敛，子模块互相依赖不写版本 -->
-            <!-- 框架核心：部署装配、模块元数据与依赖闭包校验 -->
+            <!-- 框架核心：公共基础类（统一响应、异常与错误码、公共上下文） -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-platform-framework-core</artifactId>
+                <version>${revision}</version>
+            </dependency>
+
+            <!-- 框架启动装配：部署配置、模块元数据、依赖闭包校验与部署报告 -->
+            <dependency>
+                <groupId>com.snail</groupId>
+                <artifactId>snail-platform-framework-bootstrap</artifactId>
                 <version>${revision}</version>
             </dependency>
 

@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.snail</groupId>
+        <artifactId>snail-platform-framework</artifactId>
+        <version>${revision}</version>
+    </parent>
+    <artifactId>snail-platform-framework-bootstrap</artifactId>
+    <packaging>jar</packaging>
+    <name>snail-platform-framework-bootstrap</name>
+    <dependencies>
+        <dependency>
+            <groupId>com.snail</groupId>
+            <artifactId>snail-platform-framework-core</artifactId>
+        </dependency>
+        <!-- YAML 解析：读取各 Starter 的 META-INF/snail-module.yml -->
+        <dependency>
+            <groupId>org.yaml</groupId>
+            <artifactId>snakeyaml</artifactId>
+        </dependency>
+        <!-- Spring 核心容器：PathMatchingResourcePatternResolver 用于按模式扫描模块元数据资源 -->
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-core</artifactId>
+        </dependency>
+        <!-- Spring Boot 自动装配：注册 DeploymentAutoConfiguration -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-autoconfigure</artifactId>
+        </dependency>
+        <!-- 日志门面：输出装配报告与依赖校验结果 -->
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- 断言库：装配测试的可读断言 -->
+        <dependency>
+            <groupId>org.assertj</groupId>
+            <artifactId>assertj-core</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- Spring Boot 测试支持：ApplicationContextRunner 验证自动装配行为 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+</project>

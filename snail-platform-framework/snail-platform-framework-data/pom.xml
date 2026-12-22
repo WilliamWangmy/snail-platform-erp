@@ -17,6 +17,10 @@
             <artifactId>snail-platform-framework-core</artifactId>
         </dependency>
         <dependency>
+            <groupId>com.snail</groupId>
+            <artifactId>snail-platform-framework-bootstrap</artifactId>
+        </dependency>
+        <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-autoconfigure</artifactId>
         </dependency>

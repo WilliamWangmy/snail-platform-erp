@@ -7,7 +7,7 @@
 
 - `pom.xml`：Monorepo 聚合父 POM，仅负责模块聚合与继承链，不声明依赖、插件或版本号
 - `snail-platform-bom/`：独立统一 BOM，统一管理依赖版本、构建插件版本、Java 编译配置与模块版本，并作为根 POM 的父 POM
-- `snail-platform-framework/`：技术共享内核（core / web / data / security / i18n / event / remote / archunit / test 及可选适配器）
+- `snail-platform-framework/`：技术共享内核（core / bootstrap / web / data / security / i18n / event / remote / archunit / test 及可选适配器）
 - `snail-platform-modules/`：平台底座（gateway / iam / hrm / mdm / ipaas / data）、ERP 核心业务、支撑服务与 BFF
 - `snail-platform-assembly/`：默认装配（`snail-platform-app`、`snail-erp-app`）与预置组合（`snail-hrm-app`、`snail-trade-app`、`snail-full-app`）
 - `snail-platform-frontends/`：共享前端 SDK 与 11 个 PC 前端、移动端目录骨架

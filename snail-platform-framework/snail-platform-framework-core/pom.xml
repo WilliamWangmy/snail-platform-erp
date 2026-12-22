@@ -12,41 +12,39 @@
     <packaging>jar</packaging>
     <name>snail-platform-framework-core</name>
     <dependencies>
-        <!-- YAML 解析：读取各 Starter 的 META-INF/snail-module.yml -->
+        <!-- 通用工具集：字符串、ID、编解码等 -->
         <dependency>
-            <groupId>org.yaml</groupId>
-            <artifactId>snakeyaml</artifactId>
+            <groupId>cn.hutool</groupId>
+            <artifactId>hutool-all</artifactId>
         </dependency>
-        <!-- Spring 核心容器：PathMatchingResourcePatternResolver 用于按模式扫描模块元数据资源 -->
+        <!-- JSON 工具：统一 Jackson 3 序列化配置 -->
         <dependency>
-            <groupId>org.springframework</groupId>
-            <artifactId>spring-core</artifactId>
+            <groupId>tools.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
         </dependency>
-        <!-- Spring Boot 自动装配：注册 DeploymentAutoConfiguration -->
+        <!-- 通用校验注解 API：@EnumValue 等约束定义 -->
         <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-autoconfigure</artifactId>
+            <groupId>jakarta.validation</groupId>
+            <artifactId>jakarta.validation-api</artifactId>
         </dependency>
-        <!-- 日志门面：输出装配报告与依赖校验结果 -->
+        <!-- 日志门面：TraceContext 同步 MDC -->
         <dependency>
             <groupId>org.slf4j</groupId>
             <artifactId>slf4j-api</artifactId>
+        </dependency>
+        <!-- 国密与对称加密工具：SM2/SM3/SM4 -->
+        <dependency>
+            <groupId>org.bouncycastle</groupId>
+            <artifactId>bcprov-jdk18on</artifactId>
         </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
             <scope>test</scope>
         </dependency>
-        <!-- 断言库：装配测试的可读断言 -->
         <dependency>
             <groupId>org.assertj</groupId>
             <artifactId>assertj-core</artifactId>
-            <scope>test</scope>
-        </dependency>
-        <!-- Spring Boot 测试支持：ApplicationContextRunner 验证自动装配行为 -->
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-test</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>

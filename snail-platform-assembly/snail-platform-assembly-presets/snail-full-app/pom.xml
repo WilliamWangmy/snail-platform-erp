@@ -26,6 +26,10 @@
         </dependency>
         <dependency>
             <groupId>com.snail</groupId>
+            <artifactId>snail-platform-framework-bootstrap</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.snail</groupId>
             <artifactId>snail-platform-gateway-starter</artifactId>
         </dependency>
         <dependency>

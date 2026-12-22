@@ -14,6 +14,7 @@
     <description>技术共享内核（与业务无关）</description>
     <modules>
         <module>snail-platform-framework-core</module>
+        <module>snail-platform-framework-bootstrap</module>
         <module>snail-platform-framework-web</module>
         <module>snail-platform-framework-data</module>
         <module>snail-platform-framework-security</module>
