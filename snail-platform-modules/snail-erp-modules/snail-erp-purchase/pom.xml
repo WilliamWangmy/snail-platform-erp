@@ -6,9 +6,10 @@
     <parent>
         <groupId>com.snail</groupId>
         <artifactId>snail-erp-modules</artifactId>
-        <version>1.0.0-SNAPSHOT</version>
+        <version>${revision}</version>
     </parent>
     <artifactId>snail-erp-purchase</artifactId>
+    <version>${snail.erp.purchase.version}</version>
     <packaging>pom</packaging>
     <name>snail-erp-purchase</name>
     <description>采购管理系统</description>

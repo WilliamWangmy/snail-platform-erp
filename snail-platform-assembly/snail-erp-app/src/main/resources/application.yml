@@ -9,6 +9,8 @@ snail:
   deployment:
     name: snail-erp-app
     modules:
+      - snail-platform-iam
+      - snail-platform-mdm
       - snail-erp-sales
       - snail-erp-purchase
       - snail-erp-inventory

@@ -6,9 +6,10 @@
     <parent>
         <groupId>com.snail</groupId>
         <artifactId>snail-erp-modules</artifactId>
-        <version>1.0.0-SNAPSHOT</version>
+        <version>${revision}</version>
     </parent>
     <artifactId>snail-erp-finance</artifactId>
+    <version>${snail.erp.finance.version}</version>
     <packaging>pom</packaging>
     <name>snail-erp-finance</name>
     <description>财务共享系统</description>

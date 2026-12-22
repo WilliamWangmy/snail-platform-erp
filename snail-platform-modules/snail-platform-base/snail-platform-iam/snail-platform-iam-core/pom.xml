@@ -6,7 +6,7 @@
     <parent>
         <groupId>com.snail</groupId>
         <artifactId>snail-platform-iam</artifactId>
-        <version>1.0.0-SNAPSHOT</version>
+        <version>${snail.platform.iam.version}</version>
     </parent>
     <artifactId>snail-platform-iam-core</artifactId>
     <packaging>jar</packaging>

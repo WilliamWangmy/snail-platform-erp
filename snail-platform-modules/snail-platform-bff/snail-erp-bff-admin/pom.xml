@@ -6,9 +6,10 @@
     <parent>
         <groupId>com.snail</groupId>
         <artifactId>snail-platform-bff</artifactId>
-        <version>1.0.0-SNAPSHOT</version>
+        <version>${revision}</version>
     </parent>
     <artifactId>snail-erp-bff-admin</artifactId>
+    <version>${snail.erp.bff.admin.version}</version>
     <packaging>pom</packaging>
     <name>snail-erp-bff-admin</name>
     <description>管理端聚合服务</description>

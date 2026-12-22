@@ -1,8 +1,8 @@
-package com.snail.platform.hrm.core.web;
+package com.snail.platform.hrm.web;
 
 import com.snail.platform.hrm.api.dto.DepartmentDto;
-import com.snail.platform.hrm.core.application.DepartmentService;
-import com.snail.platform.hrm.core.domain.Department;
+import com.snail.platform.hrm.application.DepartmentService;
+import com.snail.platform.hrm.domain.Department;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;

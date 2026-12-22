@@ -6,9 +6,10 @@
     <parent>
         <groupId>com.snail</groupId>
         <artifactId>snail-erp-modules</artifactId>
-        <version>1.0.0-SNAPSHOT</version>
+        <version>${revision}</version>
     </parent>
     <artifactId>snail-erp-mom</artifactId>
+    <version>${snail.erp.mom.version}</version>
     <packaging>pom</packaging>
     <name>snail-erp-mom</name>
     <description>制造运营系统</description>

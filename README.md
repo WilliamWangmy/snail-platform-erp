@@ -5,7 +5,8 @@
 
 工程结构遵循 `docs/项目建设/项目结构与模块设计方案.docx`：
 
-- `snail-platform-bom/`：统一依赖与模块版本 BOM
+- `pom.xml`：Monorepo 聚合父 POM，仅负责模块聚合与继承链，不声明依赖、插件或版本号
+- `snail-platform-bom/`：独立统一 BOM，统一管理依赖版本、构建插件版本、Java 编译配置与模块版本，并作为根 POM 的父 POM
 - `snail-platform-framework/`：技术共享内核（core / web / data / security / i18n / event / remote / archunit / test 及可选适配器）
 - `snail-platform-modules/`：平台底座（gateway / iam / hrm / mdm / ipaas / data）、ERP 核心业务、支撑服务与 BFF
 - `snail-platform-assembly/`：默认装配（`snail-platform-app`、`snail-erp-app`）与预置组合（`snail-hrm-app`、`snail-trade-app`、`snail-full-app`）
@@ -27,6 +28,24 @@ bash scripts/build-assembly.sh snail-platform-assembly/snail-platform-assembly-p
 
 # 架构测试门禁
 bash scripts/verify-arch.sh
+```
+
+### 版本迭代
+
+项目版本与各业务服务版本统一在 `snail-platform-bom/pom.xml` 的 `properties` 中维护：
+
+- 项目版本（`revision`）：作用于 BOM、框架模块与装配模块；
+- 业务服务版本（`snail.<platform|erp>.<service>.version`）：同一服务的 api / core / starter 共用同一版本。
+
+```bash
+# 查看当前项目版本与所有业务服务版本
+bash scripts/bump-version.sh list
+
+# 迭代项目版本
+bash scripts/bump-version.sh project 1.1.0-SNAPSHOT
+
+# 迭代指定业务服务版本
+bash scripts/bump-version.sh service snail-erp-purchase 1.2.0-SNAPSHOT
 ```
 
 版本约束见 `docs/项目建设/技术选型清单.docx`，模块边界、元数据与装配约定见 `docs/项目建设/项目结构与模块设计方案.docx`。

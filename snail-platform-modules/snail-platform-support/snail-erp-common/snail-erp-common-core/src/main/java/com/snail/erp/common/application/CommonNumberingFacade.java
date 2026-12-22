@@ -1,4 +1,4 @@
-package com.snail.erp.common.core.application;
+package com.snail.erp.common.application;
 
 import com.snail.erp.common.api.facade.NumberingFacade;
 import java.time.LocalDate;

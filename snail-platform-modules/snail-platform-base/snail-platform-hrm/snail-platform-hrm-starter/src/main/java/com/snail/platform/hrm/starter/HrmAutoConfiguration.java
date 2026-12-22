@@ -1,10 +1,10 @@
 package com.snail.platform.hrm.starter;
 
 import com.snail.platform.hrm.api.facade.HrmFacade;
-import com.snail.platform.hrm.core.application.DepartmentService;
-import com.snail.platform.hrm.core.application.HrmFacadeImpl;
-import com.snail.platform.hrm.core.infrastructure.DepartmentRepository;
-import com.snail.platform.hrm.core.web.DepartmentController;
+import com.snail.platform.hrm.application.DepartmentService;
+import com.snail.platform.hrm.application.HrmFacadeImpl;
+import com.snail.platform.hrm.infrastructure.DepartmentRepository;
+import com.snail.platform.hrm.web.DepartmentController;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;

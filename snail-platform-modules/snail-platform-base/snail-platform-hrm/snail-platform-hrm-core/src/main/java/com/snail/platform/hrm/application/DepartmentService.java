@@ -1,7 +1,7 @@
-package com.snail.platform.hrm.core.application;
+package com.snail.platform.hrm.application;
 
-import com.snail.platform.hrm.core.domain.Department;
-import com.snail.platform.hrm.core.infrastructure.DepartmentRepository;
+import com.snail.platform.hrm.domain.Department;
+import com.snail.platform.hrm.infrastructure.DepartmentRepository;
 import java.util.List;
 import org.springframework.transaction.annotation.Transactional;
 

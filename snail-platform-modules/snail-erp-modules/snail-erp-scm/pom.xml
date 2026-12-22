@@ -6,9 +6,10 @@
     <parent>
         <groupId>com.snail</groupId>
         <artifactId>snail-erp-modules</artifactId>
-        <version>1.0.0-SNAPSHOT</version>
+        <version>${revision}</version>
     </parent>
     <artifactId>snail-erp-scm</artifactId>
+    <version>${snail.erp.scm.version}</version>
     <packaging>pom</packaging>
     <name>snail-erp-scm</name>
     <description>供应商协同系统</description>

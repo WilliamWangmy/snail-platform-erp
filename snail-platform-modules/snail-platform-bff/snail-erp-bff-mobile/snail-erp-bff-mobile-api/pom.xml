@@ -6,7 +6,7 @@
     <parent>
         <groupId>com.snail</groupId>
         <artifactId>snail-erp-bff-mobile</artifactId>
-        <version>1.0.0-SNAPSHOT</version>
+        <version>${snail.erp.bff.mobile.version}</version>
     </parent>
     <artifactId>snail-erp-bff-mobile-api</artifactId>
     <packaging>jar</packaging>

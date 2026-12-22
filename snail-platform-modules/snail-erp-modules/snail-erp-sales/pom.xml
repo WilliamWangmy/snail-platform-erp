@@ -6,9 +6,10 @@
     <parent>
         <groupId>com.snail</groupId>
         <artifactId>snail-erp-modules</artifactId>
-        <version>1.0.0-SNAPSHOT</version>
+        <version>${revision}</version>
     </parent>
     <artifactId>snail-erp-sales</artifactId>
+    <version>${snail.erp.sales.version}</version>
     <packaging>pom</packaging>
     <name>snail-erp-sales</name>
     <description>销售与客户服务系统</description>

@@ -6,9 +6,10 @@
     <parent>
         <groupId>com.snail</groupId>
         <artifactId>snail-platform-base</artifactId>
-        <version>1.0.0-SNAPSHOT</version>
+        <version>${revision}</version>
     </parent>
     <artifactId>snail-platform-gateway</artifactId>
+    <version>${snail.platform.gateway.version}</version>
     <packaging>pom</packaging>
     <name>snail-platform-gateway</name>
     <modules>

@@ -1,8 +1,8 @@
-package com.snail.platform.hrm.core.application;
+package com.snail.platform.hrm.application;
 
 import com.snail.platform.hrm.api.dto.DepartmentDto;
 import com.snail.platform.hrm.api.facade.HrmFacade;
-import com.snail.platform.hrm.core.domain.Department;
+import com.snail.platform.hrm.domain.Department;
 import java.util.List;
 import java.util.Optional;
 

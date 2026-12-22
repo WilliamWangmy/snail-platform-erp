@@ -6,9 +6,10 @@
     <parent>
         <groupId>com.snail</groupId>
         <artifactId>snail-platform-support</artifactId>
-        <version>1.0.0-SNAPSHOT</version>
+        <version>${revision}</version>
     </parent>
     <artifactId>snail-erp-common</artifactId>
+    <version>${snail.erp.common.version}</version>
     <packaging>pom</packaging>
     <name>snail-erp-common</name>
     <description>通用支撑服务（编号/文件/通知）</description>

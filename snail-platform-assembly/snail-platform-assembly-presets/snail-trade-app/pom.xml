@@ -6,7 +6,7 @@
     <parent>
         <groupId>com.snail</groupId>
         <artifactId>snail-platform-assembly-presets</artifactId>
-        <version>1.0.0-SNAPSHOT</version>
+        <version>${revision}</version>
     </parent>
     <artifactId>snail-trade-app</artifactId>
     <packaging>jar</packaging>
@@ -69,14 +69,12 @@
         <dependency>
             <groupId>org.testcontainers</groupId>
             <artifactId>junit-jupiter</artifactId>
-            <version>1.21.3</version>
             <scope>test</scope>
         </dependency>
         <!-- Testcontainers MySQL 模块：MySQL 8.4 容器化冒烟 -->
         <dependency>
             <groupId>org.testcontainers</groupId>
             <artifactId>mysql</artifactId>
-            <version>1.21.3</version>
             <scope>test</scope>
         </dependency>
     </dependencies>

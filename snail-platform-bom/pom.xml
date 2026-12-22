@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  snail-platform-bom：统一依赖版本 BOM，供本仓库及外部装配模块导入。
+  snail-platform-bom：独立统一 BOM，管理本仓库与外部装配模块的依赖版本、构建插件版本与 Java 编译配置；
+  同时作为根聚合 POM（snail-platform-erp）的父 POM，保证所有版本号仅在此处维护。
 -->
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -8,16 +9,39 @@
     <modelVersion>4.0.0</modelVersion>
     <groupId>com.snail</groupId>
     <artifactId>snail-platform-bom</artifactId>
-    <version>1.0.0-SNAPSHOT</version>
+    <version>${revision}</version>
     <packaging>pom</packaging>
     <name>snail-platform-bom</name>
-    <description>Snail Platform ERP 统一 BOM：依赖版本与模块版本收敛</description>
+    <description>Snail Platform ERP 统一 BOM：依赖版本、插件版本与模块版本收敛</description>
 
     <properties>
+        <revision>1.0.0-SNAPSHOT</revision>
+        <!-- 各业务服务独立版本：同一服务 api/core/starter 共用 -->
+        <snail.platform.gateway.version>1.0.0-SNAPSHOT</snail.platform.gateway.version>
+        <snail.platform.iam.version>1.0.0-SNAPSHOT</snail.platform.iam.version>
+        <snail.platform.hrm.version>1.0.0-SNAPSHOT</snail.platform.hrm.version>
+        <snail.platform.mdm.version>1.0.0-SNAPSHOT</snail.platform.mdm.version>
+        <snail.platform.ipaas.version>1.0.0-SNAPSHOT</snail.platform.ipaas.version>
+        <snail.platform.data.version>1.0.0-SNAPSHOT</snail.platform.data.version>
+        <snail.erp.sales.version>1.0.0-SNAPSHOT</snail.erp.sales.version>
+        <snail.erp.purchase.version>1.0.0-SNAPSHOT</snail.erp.purchase.version>
+        <snail.erp.inventory.version>1.0.0-SNAPSHOT</snail.erp.inventory.version>
+        <snail.erp.manufacture.version>1.0.0-SNAPSHOT</snail.erp.manufacture.version>
+        <snail.erp.finance.version>1.0.0-SNAPSHOT</snail.erp.finance.version>
+        <snail.erp.scm.version>1.0.0-SNAPSHOT</snail.erp.scm.version>
+        <snail.erp.wms.version>1.0.0-SNAPSHOT</snail.erp.wms.version>
+        <snail.erp.mom.version>1.0.0-SNAPSHOT</snail.erp.mom.version>
+        <snail.erp.approval.version>1.0.0-SNAPSHOT</snail.erp.approval.version>
+        <snail.erp.common.version>1.0.0-SNAPSHOT</snail.erp.common.version>
+        <snail.erp.integration.adapter.version>1.0.0-SNAPSHOT</snail.erp.integration.adapter.version>
+        <snail.erp.bff.admin.version>1.0.0-SNAPSHOT</snail.erp.bff.admin.version>
+        <snail.erp.bff.mobile.version>1.0.0-SNAPSHOT</snail.erp.bff.mobile.version>
         <java.version>21</java.version>
         <maven.compiler.release>21</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
+        <resource.delimiter>@</resource.delimiter>
+        <spring-boot.version>4.1.3</spring-boot.version>
         <spring-cloud.version>2025.1.3</spring-cloud.version>
         <spring-cloud-alibaba.version>2025.1.0.0</spring-cloud-alibaba.version>
         <mybatis-plus.version>3.5.19</mybatis-plus.version>
@@ -33,19 +57,32 @@
         <bouncycastle.version>1.80</bouncycastle.version>
         <caffeine.version>3.2.0</caffeine.version>
         <redisson.version>3.45.0</redisson.version>
+        <flyway.version>11.14.1</flyway.version>
+        <testcontainers.version>1.21.3</testcontainers.version>
+        <maven-clean-plugin.version>3.5.0</maven-clean-plugin.version>
+        <maven-compiler-plugin.version>3.15.0</maven-compiler-plugin.version>
+        <maven-resources-plugin.version>3.5.0</maven-resources-plugin.version>
+        <maven-jar-plugin.version>3.5.1</maven-jar-plugin.version>
+        <maven-surefire-plugin.version>3.5.6</maven-surefire-plugin.version>
+        <maven-failsafe-plugin.version>3.5.6</maven-failsafe-plugin.version>
+        <maven-install-plugin.version>3.1.4</maven-install-plugin.version>
+        <maven-deploy-plugin.version>3.1.4</maven-deploy-plugin.version>
+        <spring-boot-maven-plugin.version>${spring-boot.version}</spring-boot-maven-plugin.version>
     </properties>
 
     <dependencyManagement>
         <dependencies>
             <!-- Spring Boot / Spring Cloud / Spring Cloud Alibaba / MyBatis-Plus BOM -->
+            <!-- Spring Boot 依赖版本 BOM：统一应用基座与自动装配依赖版本 -->
             <dependency>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-dependencies</artifactId>
-                <version>4.1.3</version>
+                <version>${spring-boot.version}</version>
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
 
+            <!-- Spring Cloud 依赖版本 BOM：统一 OpenFeign/LoadBalancer 等微服务组件版本 -->
             <dependency>
                 <groupId>org.springframework.cloud</groupId>
                 <artifactId>spring-cloud-dependencies</artifactId>
@@ -54,6 +91,7 @@
                 <scope>import</scope>
             </dependency>
 
+            <!-- Spring Cloud Alibaba 依赖版本 BOM：统一 Nacos/Sentinel/Seata 等组件版本 -->
             <dependency>
                 <groupId>com.alibaba.cloud</groupId>
                 <artifactId>spring-cloud-alibaba-dependencies</artifactId>
@@ -62,6 +100,7 @@
                 <scope>import</scope>
             </dependency>
 
+            <!-- MyBatis-Plus 依赖版本 BOM：统一 ORM、分页插件版本 -->
             <dependency>
                 <groupId>com.baomidou</groupId>
                 <artifactId>mybatis-plus-bom</artifactId>
@@ -71,511 +110,701 @@
             </dependency>
 
             <!-- 技术选型定稿清单锁定的第三方版本 -->
+            <!-- ArchUnit：Java 架构约束单元测试框架，校验依赖方向与包分层边界 -->
             <dependency>
                 <groupId>com.tngtech.archunit</groupId>
                 <artifactId>archunit</artifactId>
                 <version>${archunit.version}</version>
             </dependency>
 
+            <!-- SpringDoc OpenAPI：生成接口文档与 Swagger UI -->
             <dependency>
                 <groupId>org.springdoc</groupId>
                 <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
                 <version>${springdoc.version}</version>
             </dependency>
 
+            <!-- Hutool：Java 通用工具集（日期、IO、编解码、集合等） -->
             <dependency>
                 <groupId>cn.hutool</groupId>
                 <artifactId>hutool-all</artifactId>
                 <version>${hutool.version}</version>
             </dependency>
 
+            <!-- MapStruct：编译期 DTO/实体/领域模型映射器 -->
             <dependency>
                 <groupId>org.mapstruct</groupId>
                 <artifactId>mapstruct</artifactId>
                 <version>${mapstruct.version}</version>
             </dependency>
 
+            <!-- MapStruct 注解处理器：编译期生成映射实现类 -->
             <dependency>
                 <groupId>org.mapstruct</groupId>
                 <artifactId>mapstruct-processor</artifactId>
                 <version>${mapstruct.version}</version>
             </dependency>
 
+            <!-- Nimbus JOSE+JWT：JWT 签发校验、JWK 与 OIDC 令牌处理 -->
             <dependency>
                 <groupId>com.nimbusds</groupId>
                 <artifactId>nimbus-jose-jwt</artifactId>
                 <version>${nimbus.version}</version>
             </dependency>
 
+            <!-- FastExcel：大数据量 Excel 导入导出（cn.idev.excel） -->
             <dependency>
                 <groupId>cn.idev.excel</groupId>
                 <artifactId>fastexcel</artifactId>
                 <version>${fastexcel.version}</version>
             </dependency>
 
+            <!-- OpenPDF：单据 PDF 生成 -->
             <dependency>
                 <groupId>com.github.librepdf</groupId>
                 <artifactId>openpdf</artifactId>
                 <version>${openpdf.version}</version>
             </dependency>
 
+            <!-- ZXing Core：二维码/条码编解码核心能力 -->
             <dependency>
                 <groupId>com.google.zxing</groupId>
                 <artifactId>core</artifactId>
                 <version>${zxing.version}</version>
             </dependency>
 
+            <!-- ZXing JavaSE：条码/二维码 Java 2D 图形输出支持 -->
             <dependency>
                 <groupId>com.google.zxing</groupId>
                 <artifactId>javase</artifactId>
                 <version>${zxing.version}</version>
             </dependency>
 
+            <!-- Freemarker：模板引擎，用于单据/报表模板渲染 -->
             <dependency>
                 <groupId>org.freemarker</groupId>
                 <artifactId>freemarker</artifactId>
                 <version>${freemarker.version}</version>
             </dependency>
 
+            <!-- Bouncy Castle：密码学算法库（含国密 SM2/SM3/SM4） -->
             <dependency>
                 <groupId>org.bouncycastle</groupId>
                 <artifactId>bcprov-jdk18on</artifactId>
                 <version>${bouncycastle.version}</version>
             </dependency>
 
+            <!-- Bouncy Castle PKIX：证书与密钥格式处理 -->
             <dependency>
                 <groupId>org.bouncycastle</groupId>
                 <artifactId>bcpkix-jdk18on</artifactId>
                 <version>${bouncycastle.version}</version>
             </dependency>
 
+            <!-- Caffeine：JVM 本地缓存 -->
             <dependency>
                 <groupId>com.github.ben-manes.caffeine</groupId>
                 <artifactId>caffeine</artifactId>
                 <version>${caffeine.version}</version>
             </dependency>
 
+            <!-- Redisson：Redis 客户端、分布式锁与缓存一致性 -->
             <dependency>
                 <groupId>org.redisson</groupId>
                 <artifactId>redisson</artifactId>
                 <version>${redisson.version}</version>
             </dependency>
 
+            <!-- Flyway：数据库版本迁移（按技术选型清单锁定 11.14.1） -->
+            <dependency>
+                <groupId>org.flywaydb</groupId>
+                <artifactId>flyway-core</artifactId>
+                <version>${flyway.version}</version>
+            </dependency>
+
+            <dependency>
+                <groupId>org.flywaydb</groupId>
+                <artifactId>flyway-mysql</artifactId>
+                <version>${flyway.version}</version>
+            </dependency>
+
+            <!-- Testcontainers JUnit 5 扩展：管理测试容器生命周期 -->
+            <dependency>
+                <groupId>org.testcontainers</groupId>
+                <artifactId>junit-jupiter</artifactId>
+                <version>${testcontainers.version}</version>
+            </dependency>
+
+            <!-- Testcontainers MySQL 模块：MySQL 容器化集成测试支持 -->
+            <dependency>
+                <groupId>org.testcontainers</groupId>
+                <artifactId>mysql</artifactId>
+                <version>${testcontainers.version}</version>
+            </dependency>
+
             <!-- 内部模块版本统一由 BOM 收敛，子模块互相依赖不写版本 -->
+            <!-- 框架核心：部署装配、模块元数据与依赖闭包校验 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-platform-framework-core</artifactId>
-                <version>${project.version}</version>
+                <version>${revision}</version>
             </dependency>
 
+            <!-- 框架 Web：Web 基础设施与国际化 LocaleFilter -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-platform-framework-web</artifactId>
-                <version>${project.version}</version>
+                <version>${revision}</version>
             </dependency>
 
+            <!-- 框架数据：数据访问基础设施（多数据源/Flyway 扩展点） -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-platform-framework-data</artifactId>
-                <version>${project.version}</version>
+                <version>${revision}</version>
             </dependency>
 
+            <!-- 框架安全：安全基础设施（JWT/权限校验扩展点） -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-platform-framework-security</artifactId>
-                <version>${project.version}</version>
+                <version>${revision}</version>
             </dependency>
 
+            <!-- 框架国际化：MessageSource、Locale 上下文与配置 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-platform-framework-i18n</artifactId>
-                <version>${project.version}</version>
+                <version>${revision}</version>
             </dependency>
 
+            <!-- 框架事件：领域事件信封与发布端口抽象 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-platform-framework-event</artifactId>
-                <version>${project.version}</version>
+                <version>${revision}</version>
             </dependency>
 
+            <!-- 框架远程调用：本地/直连/Nacos 调用模式抽象 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-platform-framework-remote</artifactId>
-                <version>${project.version}</version>
+                <version>${revision}</version>
             </dependency>
 
+            <!-- 框架远程调用 Nacos 适配（可选） -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-platform-framework-remote-nacos</artifactId>
-                <version>${project.version}</version>
+                <version>${revision}</version>
             </dependency>
 
+            <!-- 框架事件 RabbitMQ 适配（可选） -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-platform-framework-event-rabbitmq</artifactId>
-                <version>${project.version}</version>
+                <version>${revision}</version>
             </dependency>
 
+            <!-- 框架事件 RocketMQ 适配（可选） -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-platform-framework-event-rocketmq</artifactId>
-                <version>${project.version}</version>
+                <version>${revision}</version>
             </dependency>
 
+            <!-- 框架配置中心 Nacos 适配（可选） -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-platform-framework-config-nacos</artifactId>
-                <version>${project.version}</version>
+                <version>${revision}</version>
             </dependency>
 
+            <!-- 框架 ArchUnit：可复用架构约束规则 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-platform-framework-archunit</artifactId>
-                <version>${project.version}</version>
+                <version>${revision}</version>
             </dependency>
 
+            <!-- 框架测试基座：统一测试 Profile 与测试支持 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-platform-framework-test</artifactId>
-                <version>${project.version}</version>
+                <version>${revision}</version>
             </dependency>
 
+            <!-- 统一接入网关配置资产：生成 Nginx/APISIX 路由与插件配置 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-platform-gateway-config</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.platform.gateway.version}</version>
             </dependency>
 
+            <!-- 统一接入网关 Starter：可选控制面/鉴权适配 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-platform-gateway-starter</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.platform.gateway.version}</version>
             </dependency>
 
+            <!-- 身份与访问管理 api：Facade/DTO 契约 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-platform-iam-api</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.platform.iam.version}</version>
             </dependency>
 
+            <!-- 身份与访问管理 core：核心实现 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-platform-iam-core</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.platform.iam.version}</version>
             </dependency>
 
+            <!-- 身份与访问管理 Starter：Spring Boot 自动装配 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-platform-iam-starter</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.platform.iam.version}</version>
             </dependency>
 
+            <!-- 组织人事 api：Facade/DTO 契约 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-platform-hrm-api</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.platform.hrm.version}</version>
             </dependency>
 
+            <!-- 组织人事 core：核心实现 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-platform-hrm-core</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.platform.hrm.version}</version>
             </dependency>
 
+            <!-- 组织人事 Starter：Spring Boot 自动装配 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-platform-hrm-starter</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.platform.hrm.version}</version>
             </dependency>
 
+            <!-- 主数据与产品数据 api：Facade/DTO 契约 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-platform-mdm-api</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.platform.mdm.version}</version>
             </dependency>
 
+            <!-- 主数据与产品数据 core：核心实现 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-platform-mdm-core</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.platform.mdm.version}</version>
             </dependency>
 
+            <!-- 主数据与产品数据 Starter：Spring Boot 自动装配 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-platform-mdm-starter</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.platform.mdm.version}</version>
             </dependency>
 
+            <!-- 外部集成平台 api：Facade/DTO 契约 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-platform-ipaas-api</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.platform.ipaas.version}</version>
             </dependency>
 
+            <!-- 外部集成平台 core：核心实现 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-platform-ipaas-core</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.platform.ipaas.version}</version>
             </dependency>
 
+            <!-- 外部集成平台 Starter：Spring Boot 自动装配 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-platform-ipaas-starter</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.platform.ipaas.version}</version>
             </dependency>
 
+            <!-- 数据与洞察 api：Facade/DTO 契约 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-platform-data-api</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.platform.data.version}</version>
             </dependency>
 
+            <!-- 数据与洞察 core：核心实现 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-platform-data-core</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.platform.data.version}</version>
             </dependency>
 
+            <!-- 数据与洞察 Starter：Spring Boot 自动装配 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-platform-data-starter</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.platform.data.version}</version>
             </dependency>
 
+            <!-- 销售与客户服务 api：Facade/DTO 契约 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-erp-sales-api</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.erp.sales.version}</version>
             </dependency>
 
+            <!-- 销售与客户服务 core：核心实现 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-erp-sales-core</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.erp.sales.version}</version>
             </dependency>
 
+            <!-- 销售与客户服务 Starter：Spring Boot 自动装配 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-erp-sales-starter</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.erp.sales.version}</version>
             </dependency>
 
+            <!-- 采购管理 api：Facade/DTO 契约 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-erp-purchase-api</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.erp.purchase.version}</version>
             </dependency>
 
+            <!-- 采购管理 core：核心实现 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-erp-purchase-core</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.erp.purchase.version}</version>
             </dependency>
 
+            <!-- 采购管理 Starter：Spring Boot 自动装配 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-erp-purchase-starter</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.erp.purchase.version}</version>
             </dependency>
 
+            <!-- 库存管理 api：Facade/DTO 契约 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-erp-inventory-api</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.erp.inventory.version}</version>
             </dependency>
 
+            <!-- 库存管理 core：核心实现 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-erp-inventory-core</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.erp.inventory.version}</version>
             </dependency>
 
+            <!-- 库存管理 Starter：Spring Boot 自动装配 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-erp-inventory-starter</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.erp.inventory.version}</version>
             </dependency>
 
+            <!-- 生产管理 api：Facade/DTO 契约 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-erp-manufacture-api</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.erp.manufacture.version}</version>
             </dependency>
 
+            <!-- 生产管理 core：核心实现 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-erp-manufacture-core</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.erp.manufacture.version}</version>
             </dependency>
 
+            <!-- 生产管理 Starter：Spring Boot 自动装配 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-erp-manufacture-starter</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.erp.manufacture.version}</version>
             </dependency>
 
+            <!-- 财务共享 api：Facade/DTO 契约 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-erp-finance-api</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.erp.finance.version}</version>
             </dependency>
 
+            <!-- 财务共享 core：核心实现 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-erp-finance-core</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.erp.finance.version}</version>
             </dependency>
 
+            <!-- 财务共享 Starter：Spring Boot 自动装配 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-erp-finance-starter</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.erp.finance.version}</version>
             </dependency>
 
+            <!-- 供应商协同 api：Facade/DTO 契约 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-erp-scm-api</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.erp.scm.version}</version>
             </dependency>
 
+            <!-- 供应商协同 core：核心实现 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-erp-scm-core</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.erp.scm.version}</version>
             </dependency>
 
+            <!-- 供应商协同 Starter：Spring Boot 自动装配 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-erp-scm-starter</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.erp.scm.version}</version>
             </dependency>
 
+            <!-- 仓储物流 api：Facade/DTO 契约 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-erp-wms-api</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.erp.wms.version}</version>
             </dependency>
 
+            <!-- 仓储物流 core：核心实现 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-erp-wms-core</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.erp.wms.version}</version>
             </dependency>
 
+            <!-- 仓储物流 Starter：Spring Boot 自动装配 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-erp-wms-starter</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.erp.wms.version}</version>
             </dependency>
 
+            <!-- 制造运营 api：Facade/DTO 契约 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-erp-mom-api</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.erp.mom.version}</version>
             </dependency>
 
+            <!-- 制造运营 core：核心实现 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-erp-mom-core</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.erp.mom.version}</version>
             </dependency>
 
+            <!-- 制造运营 Starter：Spring Boot 自动装配 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-erp-mom-starter</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.erp.mom.version}</version>
             </dependency>
 
+            <!-- 审批工作流 api：Facade/DTO 契约 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-erp-approval-api</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.erp.approval.version}</version>
             </dependency>
 
+            <!-- 审批工作流 core：核心实现 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-erp-approval-core</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.erp.approval.version}</version>
             </dependency>
 
+            <!-- 审批工作流 Starter：Spring Boot 自动装配 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-erp-approval-starter</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.erp.approval.version}</version>
             </dependency>
 
+            <!-- 通用支撑服务 api：Facade/DTO 契约（编号/文件/通知） -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-erp-common-api</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.erp.common.version}</version>
             </dependency>
 
+            <!-- 通用支撑服务 core：核心实现（编号/文件/通知） -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-erp-common-core</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.erp.common.version}</version>
             </dependency>
 
+            <!-- 通用支撑服务 Starter：Spring Boot 自动装配 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-erp-common-starter</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.erp.common.version}</version>
             </dependency>
 
+            <!-- 集成适配 api：Facade/DTO 契约 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-erp-integration-adapter-api</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.erp.integration.adapter.version}</version>
             </dependency>
 
+            <!-- 集成适配 core：核心实现 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-erp-integration-adapter-core</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.erp.integration.adapter.version}</version>
             </dependency>
 
+            <!-- 集成适配 Starter：Spring Boot 自动装配 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-erp-integration-adapter-starter</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.erp.integration.adapter.version}</version>
             </dependency>
 
+            <!-- 管理端 BFF api：Facade/DTO 契约 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-erp-bff-admin-api</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.erp.bff.admin.version}</version>
             </dependency>
 
+            <!-- 管理端 BFF core：核心实现 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-erp-bff-admin-core</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.erp.bff.admin.version}</version>
             </dependency>
 
+            <!-- 管理端 BFF Starter：Spring Boot 自动装配 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-erp-bff-admin-starter</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.erp.bff.admin.version}</version>
             </dependency>
 
+            <!-- 移动端 BFF api：Facade/DTO 契约 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-erp-bff-mobile-api</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.erp.bff.mobile.version}</version>
             </dependency>
 
+            <!-- 移动端 BFF core：核心实现 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-erp-bff-mobile-core</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.erp.bff.mobile.version}</version>
             </dependency>
 
+            <!-- 移动端 BFF Starter：Spring Boot 自动装配 -->
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-erp-bff-mobile-starter</artifactId>
-                <version>${project.version}</version>
+                <version>${snail.erp.bff.mobile.version}</version>
             </dependency>
 
         </dependencies>
     </dependencyManagement>
+
+    <build>
+        <pluginManagement>
+            <plugins>
+                <!-- 插件版本统一在 BOM 维护；子模块与装配模块声明插件时无需再写版本 -->
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-clean-plugin</artifactId>
+                    <version>${maven-clean-plugin.version}</version>
+                </plugin>
+
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-compiler-plugin</artifactId>
+                    <version>${maven-compiler-plugin.version}</version>
+                    <configuration>
+                        <parameters>true</parameters>
+                    </configuration>
+                </plugin>
+
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-resources-plugin</artifactId>
+                    <version>${maven-resources-plugin.version}</version>
+                    <configuration>
+                        <propertiesEncoding>${project.build.sourceEncoding}</propertiesEncoding>
+                        <delimiters>
+                            <delimiter>${resource.delimiter}</delimiter>
+                        </delimiters>
+                        <useDefaultDelimiters>false</useDefaultDelimiters>
+                    </configuration>
+                </plugin>
+
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-jar-plugin</artifactId>
+                    <version>${maven-jar-plugin.version}</version>
+                </plugin>
+
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-surefire-plugin</artifactId>
+                    <version>${maven-surefire-plugin.version}</version>
+                </plugin>
+
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-failsafe-plugin</artifactId>
+                    <version>${maven-failsafe-plugin.version}</version>
+                </plugin>
+
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-install-plugin</artifactId>
+                    <version>${maven-install-plugin.version}</version>
+                </plugin>
+
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-deploy-plugin</artifactId>
+                    <version>${maven-deploy-plugin.version}</version>
+                </plugin>
+
+                <plugin>
+                    <groupId>org.springframework.boot</groupId>
+                    <artifactId>spring-boot-maven-plugin</artifactId>
+                    <version>${spring-boot-maven-plugin.version}</version>
+                    <executions>
+                        <execution>
+                            <id>repackage</id>
+                            <goals>
+                                <goal>repackage</goal>
+                            </goals>
+                        </execution>
+                    </executions>
+                </plugin>
+            </plugins>
+        </pluginManagement>
+    </build>
 </project>

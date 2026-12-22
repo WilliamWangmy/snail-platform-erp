@@ -6,7 +6,7 @@
     <parent>
         <groupId>com.snail</groupId>
         <artifactId>snail-erp-bff-admin</artifactId>
-        <version>1.0.0-SNAPSHOT</version>
+        <version>${snail.erp.bff.admin.version}</version>
     </parent>
     <artifactId>snail-erp-bff-admin-starter</artifactId>
     <packaging>jar</packaging>

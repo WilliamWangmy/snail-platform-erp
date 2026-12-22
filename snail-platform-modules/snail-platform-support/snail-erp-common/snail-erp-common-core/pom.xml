@@ -6,7 +6,7 @@
     <parent>
         <groupId>com.snail</groupId>
         <artifactId>snail-erp-common</artifactId>
-        <version>1.0.0-SNAPSHOT</version>
+        <version>${snail.erp.common.version}</version>
     </parent>
     <artifactId>snail-erp-common-core</artifactId>
     <packaging>jar</packaging>
@@ -20,10 +20,10 @@
             <groupId>com.snail</groupId>
             <artifactId>snail-platform-framework-core</artifactId>
         </dependency>
-        <!-- Spring JDBC：JdbcTemplate 与事务支持（M0 阶段轻量持久化实现） -->
+        <!-- 框架数据模块：JdbcTemplate 与事务支持 -->
         <dependency>
-            <groupId>org.springframework</groupId>
-            <artifactId>spring-jdbc</artifactId>
+            <groupId>com.snail</groupId>
+            <artifactId>snail-platform-framework-data</artifactId>
         </dependency>
     </dependencies>
 </project>

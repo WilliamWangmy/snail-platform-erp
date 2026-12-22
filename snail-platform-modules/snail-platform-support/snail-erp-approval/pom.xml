@@ -6,9 +6,10 @@
     <parent>
         <groupId>com.snail</groupId>
         <artifactId>snail-platform-support</artifactId>
-        <version>1.0.0-SNAPSHOT</version>
+        <version>${revision}</version>
     </parent>
     <artifactId>snail-erp-approval</artifactId>
+    <version>${snail.erp.approval.version}</version>
     <packaging>pom</packaging>
     <name>snail-erp-approval</name>
     <description>审批工作流服务</description>

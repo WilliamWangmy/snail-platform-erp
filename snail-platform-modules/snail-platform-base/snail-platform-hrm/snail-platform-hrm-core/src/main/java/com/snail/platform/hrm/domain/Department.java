@@ -1,4 +1,4 @@
-package com.snail.platform.hrm.core.domain;
+package com.snail.platform.hrm.domain;
 
 /**
  * 部门领域模型：组织人事域的核心实体。

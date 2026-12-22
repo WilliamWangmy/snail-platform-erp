@@ -1,7 +1,7 @@
 package com.snail.erp.common.starter;
 
 import com.snail.erp.common.api.facade.NumberingFacade;
-import com.snail.erp.common.core.application.CommonNumberingFacade;
+import com.snail.erp.common.application.CommonNumberingFacade;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;

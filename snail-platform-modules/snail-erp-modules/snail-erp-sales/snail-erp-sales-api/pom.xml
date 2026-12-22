@@ -6,7 +6,7 @@
     <parent>
         <groupId>com.snail</groupId>
         <artifactId>snail-erp-sales</artifactId>
-        <version>1.0.0-SNAPSHOT</version>
+        <version>${snail.erp.sales.version}</version>
     </parent>
     <artifactId>snail-erp-sales-api</artifactId>
     <packaging>jar</packaging>

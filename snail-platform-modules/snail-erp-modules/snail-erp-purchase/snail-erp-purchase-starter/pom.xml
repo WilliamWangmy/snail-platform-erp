@@ -6,7 +6,7 @@
     <parent>
         <groupId>com.snail</groupId>
         <artifactId>snail-erp-purchase</artifactId>
-        <version>1.0.0-SNAPSHOT</version>
+        <version>${snail.erp.purchase.version}</version>
     </parent>
     <artifactId>snail-erp-purchase-starter</artifactId>
     <packaging>jar</packaging>
@@ -20,30 +20,10 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-autoconfigure</artifactId>
         </dependency>
-        <!-- Spring Boot JDBC 装配：DataSource、JdbcTemplate 与 HikariCP 连接池自动配置 -->
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-jdbc</artifactId>
-        </dependency>
-        <!-- Spring Boot Flyway 装配：迁移脚本自动执行 -->
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-flyway</artifactId>
-        </dependency>
-        <!-- Flyway 核心：数据库版本迁移引擎 -->
-        <dependency>
-            <groupId>org.flywaydb</groupId>
-            <artifactId>flyway-core</artifactId>
-        </dependency>
-        <!-- Flyway MySQL 方言：支持 MySQL 8.4 的迁移解析与执行 -->
-        <dependency>
-            <groupId>org.flywaydb</groupId>
-            <artifactId>flyway-mysql</artifactId>
-        </dependency>
-        <!-- 通用支撑服务 Starter：编号契约的进程内实现（测试上下文与组合装配共用） -->
+        <!-- 框架数据模块：统一提供 JDBC/Flyway 基础设施 -->
         <dependency>
             <groupId>com.snail</groupId>
-            <artifactId>snail-erp-common-starter</artifactId>
+            <artifactId>snail-platform-framework-data</artifactId>
         </dependency>
         <!-- H2 内存库：本模块集成测试使用，不进入运行时依赖 -->
         <dependency>

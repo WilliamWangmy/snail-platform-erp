@@ -6,9 +6,10 @@
     <parent>
         <groupId>com.snail</groupId>
         <artifactId>snail-platform-base</artifactId>
-        <version>1.0.0-SNAPSHOT</version>
+        <version>${revision}</version>
     </parent>
     <artifactId>snail-platform-mdm</artifactId>
+    <version>${snail.platform.mdm.version}</version>
     <packaging>pom</packaging>
     <name>snail-platform-mdm</name>
     <description>主数据与产品数据系统（MDM+PLM）</description>

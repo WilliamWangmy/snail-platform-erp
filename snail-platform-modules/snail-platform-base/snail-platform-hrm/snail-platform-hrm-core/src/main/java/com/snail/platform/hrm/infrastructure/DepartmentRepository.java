@@ -1,6 +1,6 @@
-package com.snail.platform.hrm.core.infrastructure;
+package com.snail.platform.hrm.infrastructure;
 
-import com.snail.platform.hrm.core.domain.Department;
+import com.snail.platform.hrm.domain.Department;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;

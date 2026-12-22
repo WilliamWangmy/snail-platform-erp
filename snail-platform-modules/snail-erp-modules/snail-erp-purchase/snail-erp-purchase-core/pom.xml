@@ -6,7 +6,7 @@
     <parent>
         <groupId>com.snail</groupId>
         <artifactId>snail-erp-purchase</artifactId>
-        <version>1.0.0-SNAPSHOT</version>
+        <version>${snail.erp.purchase.version}</version>
     </parent>
     <artifactId>snail-erp-purchase-core</artifactId>
     <packaging>jar</packaging>
@@ -25,15 +25,15 @@
             <groupId>com.snail</groupId>
             <artifactId>snail-erp-common-api</artifactId>
         </dependency>
-        <!-- Spring JDBC：JdbcTemplate 与事务支持（M0 阶段轻量持久化实现） -->
+        <!-- 框架数据模块：JdbcTemplate 与事务支持 -->
         <dependency>
-            <groupId>org.springframework</groupId>
-            <artifactId>spring-jdbc</artifactId>
+            <groupId>com.snail</groupId>
+            <artifactId>snail-platform-framework-data</artifactId>
         </dependency>
-        <!-- Spring Web 注解：REST 控制器（运行时由装配应用提供 servlet 容器） -->
+        <!-- 框架 Web 模块：REST 控制器注解与 Web 基础设施 -->
         <dependency>
-            <groupId>org.springframework</groupId>
-            <artifactId>spring-webmvc</artifactId>
+            <groupId>com.snail</groupId>
+            <artifactId>snail-platform-framework-web</artifactId>
         </dependency>
     </dependencies>
 </project>

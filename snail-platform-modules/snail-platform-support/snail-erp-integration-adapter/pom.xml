@@ -6,9 +6,10 @@
     <parent>
         <groupId>com.snail</groupId>
         <artifactId>snail-platform-support</artifactId>
-        <version>1.0.0-SNAPSHOT</version>
+        <version>${revision}</version>
     </parent>
     <artifactId>snail-erp-integration-adapter</artifactId>
+    <version>${snail.erp.integration.adapter.version}</version>
     <packaging>pom</packaging>
     <name>snail-erp-integration-adapter</name>
     <description>集成适配（防腐层）服务</description>
