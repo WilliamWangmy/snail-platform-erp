@@ -232,7 +232,7 @@ throw new SystemException("database unavailable");
 ```
 
 - `BizException`：业务预期内的拒绝；
-- `SystemException`：系统级/基础设施故障，统一按 500 语义处理；
+- `SystemException`：系统级/基础设施故障；HTTP 状态取错误码默认值（无参构造器为 `INTERNAL_ERROR`/500），也可通过 `SnailException` 构造器显式覆盖；Web 层对状态码 ≥ 500 记录 ERROR，其余记录 WARN；
 - 异常只携带错误码与参数，不拼接中文/英文文案，文案由 `framework-web` 解析 messageKey 后填充。
 
 ### 公共常量与 traceId 上下文
@@ -295,6 +295,8 @@ executor.submit(() -> {
 
 登录人、租户、法人等上下文实现请放在 `framework-security`。
 
+`restore(null)` 表示提交线程没有可传播的上下文，会清理当前线程上所有已注册提供者的旧状态，避免线程池复用导致上下文串用。异步任务应在 `finally` 中调用 `clear()`。
+
 ### 通用工具
 
 ```java
@@ -335,7 +337,7 @@ List<DeptNode> roots = TreeUtils.build(deptList);
 List<DeptNode> flat = TreeUtils.flatten(roots, DeptNode::children);
 ```
 
-支持组织树、部门树、菜单树、科目树、分类树等场景；建树时保持输入顺序并检测重复 ID 与环。
+支持组织树、部门树、菜单树、科目树、分类树等场景。`build` 保持输入顺序，重复 ID 抛出 `IllegalArgumentException`；`parentId` 为 `null`、父节点不存在或等于自身时按根节点处理，无法从根节点归集的循环/孤儿节点会抛出 `IllegalArgumentException`。当前只提供建树与前序展平，不提供树查找、排序、剪枝或路径 API。
 
 ### 时间抽象
 
@@ -445,7 +447,7 @@ boolean valid = CryptoUtils.sm2Verify(kp.getPublic(), data, signature);
 # 编译 core 及其依赖
 mvn -B -DskipTests -pl snail-platform-framework/snail-platform-framework-core -am compile
 
-# 执行测试（当前骨架暂无内置测试用例）
+# 执行 core 单元测试
 mvn -B -pl snail-platform-framework/snail-platform-framework-core -am test
 ```
 

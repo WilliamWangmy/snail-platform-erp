@@ -196,7 +196,7 @@ src/main/resources/i18n/web/
 
 - 响应体统一为 core 的 `ApiResponse`：`code` 为稳定错误码、`message` 经 `I18nMessageResolver` 按当前 Locale 解析、`traceId` 与响应头 `X-Trace-Id` 同源、`Content-Language` 与 LocaleFilter 解析结果一致；
 - 字段级校验明细置于 `data.errors[]`（`ValidationErrorDetails`/`FieldErrorItem`），仅包含字段路径、稳定错误码与本地化消息，不回传敏感的被拒绝值；稳定错误码优先取注解消息 key（如 `snail.validation.enum-value`），否则取约束短名（如 `NotBlank`）；
-- 缺失消息 key 时按默认消息或 messageKey 兜底，不因缺 key 中断响应；
+- 消息按两层解析：优先使用项目 `MessageSource`；项目资源缺 key 时回退约束注解的本地化默认文案（如 Hibernate Validator 内置文案），仍未命中或模板无法解析时返回稳定错误码，不返回原始模板、堆栈或敏感值；
 - 禁止返回异常原始 message、堆栈、SQL、类名或内部路径；4xx 记录 WARN，5xx 记录 ERROR（含 traceId 与堆栈）。
 
 ### 错误写出器（供安全入口复用）

@@ -210,7 +210,7 @@ snail:
 
 | 字段 | 必填 | 说明 |
 | --- | --- | --- |
-| `id` | 是 | 模块唯一标识，格式 `snail-<name>` |
+| `id` | 是 | 模块唯一标识，格式 `snail-<name>`，完整正则为 `^snail-[a-z0-9-]+$` |
 | `name` | 否 | 模块展示名称 |
 | `provides` | 否 | 对外提供的能力标识列表，不允许空白或重复 |
 | `requires` | 否 | 强依赖模块 id 列表，缺失时启动失败 |
@@ -220,11 +220,15 @@ snail:
 
 校验约束：
 
-- 模块 id 不允许为空或重复；
+- 模块 id 不允许为空、重复，且必须符合 `^snail-[a-z0-9-]+$`；
+- `provides` 不允许空白或重复，强/弱依赖列表不允许空白项或重复项；
+- `schemas` 必须符合 `^snail_[a-z0-9_]+$` 且不允许重复；
 - 模块不能依赖自身；
 - 同一依赖不能同时出现在 `requires` 与 `optional-requires` 中；
 - 声明 `migrations` 时必须声明对应的 `schemas`；
 - 多个模块不能声明相同 Schema（一服务一 Schema）。
+
+模块元数据业务校验失败时，错误信息包含模块 id 与问题字段；资源路径保留在元数据加载阶段对缺少 id、重复 id 的错误中。`ModuleMetadataValidator.validate(metadata, source)` 可供调用方在已知来源时补充路径，批量装配当前调用不带来源的重载。
 
 ## 配置属性
 

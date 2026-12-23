@@ -51,10 +51,15 @@ public final class ContextPropagator {
     /**
      * 在目标线程恢复上下文快照。
      *
-     * @param snapshot 之前捕获的快照，可为空
+     * <p>快照为空表示提交线程没有可传播的上下文，此时必须清理目标线程的旧上下文，
+     * 防止线程池复用时串用上一个任务的状态。</p>
+     *
+     * @param snapshot 之前捕获的快照，可为空；为空时清理全部已注册上下文
      */
     public void restore(Snapshot snapshot) {
         if (snapshot == null) {
+            // 空快照也要清理目标线程，避免保留线程池上一任务的状态
+            clear();
             return;
         }
         // 按捕获时顺序逐个恢复
