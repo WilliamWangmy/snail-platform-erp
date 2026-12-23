@@ -1,1 +1,3 @@
 com.snail.platform.framework.data.DataAutoConfiguration
+com.snail.platform.framework.data.SnailMybatisAutoConfiguration
+com.snail.platform.framework.data.observability.SnailDataObservabilityAutoConfiguration

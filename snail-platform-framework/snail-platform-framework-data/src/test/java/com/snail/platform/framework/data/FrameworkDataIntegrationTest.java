@@ -1,0 +1,458 @@
+package com.snail.platform.framework.data;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.baomidou.mybatisplus.annotation.FieldFill;
+import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
+import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.TableLogic;
+import com.baomidou.mybatisplus.annotation.TableName;
+import com.baomidou.mybatisplus.annotation.Version;
+import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.snail.platform.framework.bootstrap.deployment.DeploymentReport;
+import com.snail.platform.framework.bootstrap.module.ModuleMetadata;
+import com.snail.platform.framework.core.clock.SnailClock;
+import com.snail.platform.framework.data.audit.AuditActor;
+import com.snail.platform.framework.data.audit.AuditMaintenanceAuditEvent;
+import com.snail.platform.framework.data.audit.AuditMaintenanceExecutor;
+import com.snail.platform.framework.data.audit.SnailMetaObjectHandler;
+import com.snail.platform.framework.data.config.SnailDataProperties;
+import com.snail.platform.framework.data.datasource.ModuleDataAccess;
+import com.snail.platform.framework.data.datasource.ModuleDataSourceRegistry;
+import com.snail.platform.framework.data.mybatis.ModuleMapperDefinition;
+import com.snail.platform.framework.data.mybatis.ModuleMybatisContext;
+import com.snail.platform.framework.data.mybatis.MybatisModuleRegistry;
+import com.snail.platform.framework.data.schema.ModuleSchemaRegistry;
+import com.snail.platform.framework.data.tenant.ControlledTenantExecutor;
+import com.snail.platform.framework.data.tenant.CrossTenantAuditEvent;
+import com.snail.platform.framework.data.tenant.SnailTenantLineHandler;
+import com.snail.platform.framework.data.tenant.TenantTablePolicy;
+import com.zaxxer.hikari.HikariConfig;
+import com.zaxxer.hikari.HikariDataSource;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
+import org.h2.jdbcx.JdbcDataSource;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mybatis.spring.SqlSessionTemplate;
+
+/**
+ * 数据访问集成测试：基于 H2 的 MySQL 兼容模式验证审计字段填充、乐观锁、逻辑删除与租户隔离，
+ * 并覆盖受控跨租户执行的授权与审计，以及审计维护入口的可信上下文和成功/失败审计。
+ */
+class FrameworkDataIntegrationTest {
+    /** 测试模块标识。 */
+    private static final String MODULE = "snail-demo";
+    /** 测试模块使用的数据库 Schema。 */
+    private static final String SCHEMA = "snail_demo";
+    /** 每个用例独立的 H2 主数据源。 */
+    private JdbcDataSource primary;
+    /** 持有主数据源的模块数据源注册表，用例结束会关闭。 */
+    private ModuleDataSourceRegistry dataSources;
+    /** 默认不启用租户拦截的 MyBatis 模块注册表。 */
+    private MybatisModuleRegistry mybatis;
+    /** 基于可变主体引用和测试时钟的审计元对象处理器。 */
+    private SnailMetaObjectHandler handler;
+    /** 可变的测试当前时刻。 */
+    private final AtomicReference<Instant> now = new AtomicReference<>();
+    /** 可变的测试可信操作者。 */
+    private final AtomicReference<AuditActor> actor = new AtomicReference<>();
+    /** 可变的测试可信租户 id，null 表示租户上下文缺失。 */
+    private final AtomicReference<Long> tenant = new AtomicReference<>();
+
+    /**
+     * 为每个用例创建独立的 H2 内存库、模块部署报告与数据表，并准备固定初始时刻的审计处理器和 MyBatis 注册表。
+     *
+     * @throws Exception 创建 Schema 或数据表失败时抛出
+     */
+    @BeforeEach
+    void setUp() throws Exception {
+        primary = new JdbcDataSource();
+        // 用例间使用不同的内存库名，避免数据相互影响。
+        primary.setURL("jdbc:h2:mem:data_" + System.nanoTime()
+                + ";MODE=MySQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE");
+        primary.setUser("sa");
+        // 使用默认数据属性，并声明仅包含当前模块的单体部署报告。
+        SnailDataProperties props = new SnailDataProperties();
+        ModuleMetadata metadata = new ModuleMetadata(MODULE, "Demo", null, null, null, List.of(SCHEMA), null);
+        DeploymentReport report = new DeploymentReport("demo", "monolith", "none", "none",
+                List.of(MODULE), List.of(metadata), List.of(), List.of(), List.of(), List.of(SCHEMA),
+                Map.of(MODULE, List.of(SCHEMA)), List.of(), Set.of(), Set.of());
+        ModuleSchemaRegistry schemas = new ModuleSchemaRegistry(report, props);
+        try (var connection = primary.getConnection(); var statement = connection.createStatement()) {
+            statement.execute("CREATE SCHEMA IF NOT EXISTS " + SCHEMA);
+        }
+        // 以共享主数据源的方式注册模块数据源。
+        dataSources = new ModuleDataSourceRegistry(schemas, props, primary);
+        ModuleDataAccess access = dataSources.require(MODULE);
+        // 固定测试时钟与带空白的主体名，验证审计时刻读取及主体名规范化。
+        now.set(Instant.parse("2026-12-23T03:04:05.678Z"));
+        actor.set(new AuditActor(7L, "  Alice  "));
+        SnailClock clock = testClock();
+        // 传入 actor::get 便于用例中切换可信主体。
+        handler = new SnailMetaObjectHandler(clock, actor::get);
+        // 默认注册表不启用租户拦截，只验证审计填充、乐观锁与逻辑删除。
+        mybatis = new MybatisModuleRegistry(dataSources,
+                List.of(new ModuleMapperDefinition(MODULE, List.of(), List.of(), List.of(ItemMapper.class))),
+                handler, null);
+        // 建立覆盖审计列、租户列、乐观锁列与逻辑删除列的测试表。
+        access.jdbcTemplate().execute("""
+                CREATE TABLE biz_item (
+                  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+                  name VARCHAR(64) NOT NULL,
+                  tenant_id BIGINT NOT NULL,
+                  creator_id BIGINT NOT NULL,
+                  creator_name VARCHAR(64) NOT NULL,
+                  create_time TIMESTAMP(3) NOT NULL,
+                  updater_id BIGINT NOT NULL,
+                  update_time TIMESTAMP(3) NOT NULL,
+                  version INT NOT NULL,
+                  deleted TINYINT NOT NULL DEFAULT 0
+                )""");
+    }
+
+    /**
+     * 关闭模块数据源注册表，释放其自有的连接池资源。
+     */
+    @AfterEach
+    void tearDown() {
+        // 初始化中途失败时字段可能为空，判空后再关闭。
+        if (dataSources != null) dataSources.close();
+    }
+
+    /**
+     * 创建读取可变测试时刻的时钟，时区固定为 UTC。
+     *
+     * @return 使用 {@link #now} 和 UTC 的测试时钟
+     */
+    private SnailClock testClock() {
+        return new SnailClock() {
+            /** 返回当前测试时刻。 */
+            public Instant now() { return now.get(); }
+            /** 固定使用 UTC 时区。 */
+            public ZoneId zone() { return ZoneOffset.UTC; }
+            /** 按给定区域将当前测试时刻转换为日期。 */
+            public LocalDate today(ZoneId zone) { return LocalDate.ofInstant(now.get(), zone); }
+        };
+    }
+
+    /**
+     * 验证插入自动填充审计列，更新仅刷新更新人和更新时间并保护创建信息，
+     * 同时验证乐观锁版本递增以及逻辑删除后按 id 查询不可见。
+     *
+     * @throws Exception 执行测试 SQL 失败时抛出
+     */
+    @Test
+    void insertUpdateAndOptimisticLockAreWorking() throws Exception {
+        ItemMapper mapper = mybatis.require(MODULE).sqlSessionTemplate().getMapper(ItemMapper.class);
+        Item item = new Item();
+        // 业务只设置非审计列，审计字段交给元对象处理器填充。
+        item.setName("first");
+        item.setTenantId(11L);
+        item.setVersion(0);
+        item.setDeleted(0);
+        assertThat(mapper.insert(item)).isEqualTo(1);
+        assertThat(item.getId()).isNotNull();
+        assertThat(item.getCreatorId()).isEqualTo(7L);
+        assertThat(item.getCreatorName()).isEqualTo("Alice");
+        assertThat(item.getCreateTime()).isEqualTo(now.get());
+        assertThat(item.getUpdaterId()).isEqualTo(7L);
+        assertThat(item.getUpdateTime()).isEqualTo(now.get());
+        // 记录首次插入时刻，随后切换操作者与时刻并尝试篡改创建审计列。
+        Instant created = now.get();
+        actor.set(new AuditActor(8L, "Bob"));
+        now.set(Instant.parse("2026-12-23T04:05:06.789Z"));
+        item.setName("changed");
+        item.setCreatorId(999L);
+        item.setCreatorName("Mallory");
+        item.setCreateTime(Instant.parse("2000-01-01T00:00:00Z"));
+        // 更新应刷新更新审计列，并让版本号从 0 递增到 1。
+        assertThat(mapper.updateById(item)).isEqualTo(1);
+        assertThat(item.getVersion()).isEqualTo(1);
+        Item loaded = mapper.selectById(item.getId());
+        // 重查确认名称已改、创建审计列保留首插值、更新审计列已刷新。
+        assertThat(loaded.getName()).isEqualTo("changed");
+        assertThat(loaded.getCreatorId()).isEqualTo(7L);
+        assertThat(loaded.getCreatorName()).isEqualTo("Alice");
+        assertThat(loaded.getCreateTime()).isEqualTo(created);
+        assertThat(loaded.getUpdaterId()).isEqualTo(8L);
+        assertThat(loaded.getUpdateTime()).isEqualTo(now.get());
+        // 逻辑删除后按 id 的普通查询应被逻辑删除条件过滤。
+        assertThat(mapper.deleteById(item.getId())).isEqualTo(1);
+        assertThat(mapper.selectById(item.getId())).isNull();
+    }
+
+    /**
+     * 验证租户过滤以可信上下文为准而非实体 tenantId：插入强制归属当前租户，跨租户读写删不可见，
+     * 更新不能改变记录归属，租户上下文缺失时拒绝查询。
+     */
+    @Test
+    void tenantFilterCannotBeOverriddenByEntityValues() {
+        // 当前可信租户为 11，并启用按该上下文过滤的租户拦截器。
+        tenant.set(11L);
+        SnailTenantLineHandler tenantHandler = new SnailTenantLineHandler(tenant::get, new TenantTablePolicy(List.of()));
+        MybatisModuleRegistry tenantMybatis = new MybatisModuleRegistry(
+                dataSources,
+                List.of(new ModuleMapperDefinition(MODULE, List.of(), List.of(), List.of(ItemMapper.class))),
+                handler,
+                tenantHandler);
+        ItemMapper mapper = tenantMybatis.require(MODULE).sqlSessionTemplate().getMapper(ItemMapper.class);
+        Item item = new Item();
+        item.setName("tenant-a");
+        // 故意提交伪造的 tenantId，验证插入由拦截器写入可信租户 11。
+        item.setTenantId(999L);
+        item.setVersion(0);
+        item.setDeleted(0);
+        assertThat(mapper.insert(item)).isEqualTo(1);
+        // 直接通过 JDBC 绕开 Mapper 核对落库的租户值。
+        Long storedTenant = dataSources.require(MODULE)
+                .jdbcTemplate()
+                .queryForObject("SELECT tenant_id FROM biz_item WHERE id = ?", Long.class, item.getId());
+        assertThat(storedTenant).isEqualTo(11L);
+
+        // 切换到另一租户后，按 id 查询、列表查询、更新与删除都不应命中租户 11 的记录。
+        tenant.set(22L);
+        assertThat(mapper.selectById(item.getId())).isNull();
+        assertThat(mapper.selectList(null)).isEmpty();
+        assertThat(mapper.updateById(item)).isZero();
+        assertThat(mapper.deleteById(item.getId())).isZero();
+
+        // 切回租户 11，验证更新时显式提交的 tenantId 不会改变记录归属。
+        tenant.set(11L);
+        Item current = mapper.selectById(item.getId());
+        current.setName("renamed");
+        current.setTenantId(22L);
+        assertThat(mapper.updateById(current)).isEqualTo(1);
+        Item reloaded = mapper.selectById(current.getId());
+        assertThat(reloaded.getName()).isEqualTo("renamed");
+        assertThat(reloaded.getTenantId()).isEqualTo(11L);
+        assertThat(mapper.deleteById(current.getId())).isEqualTo(1);
+
+        // 可信租户缺失时，带租户条件的查询应以包含 tenant 的异常拒绝执行。
+        tenant.set(null);
+        assertThatThrownBy(() -> mapper.selectList(null))
+                .hasRootCauseInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("tenant");
+    }
+
+    /**
+     * 验证受控跨租户执行：授权通过时临时按目标租户查询并在结束后恢复原作用域，
+     * 成功、未授权和业务异常均记录审计；失败事件仅记录异常类型，不保存业务异常消息。
+     */
+    @Test
+    void controlledTenantExecutionRequiresAuthorizationRecordsAuditAndRestoresScope() {
+        // 在租户 11 下准备一条测试数据，并启用租户拦截器。
+        tenant.set(11L);
+        SnailTenantLineHandler tenantHandler =
+                new SnailTenantLineHandler(tenant::get, new TenantTablePolicy(List.of()));
+        MybatisModuleRegistry tenantMybatis = new MybatisModuleRegistry(
+                dataSources,
+                List.of(new ModuleMapperDefinition(MODULE, List.of(), List.of(), List.of(ItemMapper.class))),
+                handler,
+                tenantHandler);
+        ItemMapper mapper = tenantMybatis.require(MODULE).sqlSessionTemplate().getMapper(ItemMapper.class);
+        Item item = new Item();
+        item.setName("tenant-a");
+        item.setTenantId(11L);
+        item.setVersion(0);
+        item.setDeleted(0);
+        assertThat(mapper.insert(item)).isEqualTo(1);
+
+        // 只授权主体 7 访问租户 22；审计事件收集到内存，时钟读取可变测试时刻。
+        List<CrossTenantAuditEvent> events = new ArrayList<>();
+        ControlledTenantExecutor executor = new ControlledTenantExecutor(
+                tenantHandler,
+                actor::get,
+                (current, targetTenantId) -> current.id() == 7L && targetTenantId == 22L,
+                events::add,
+                testClock());
+
+        // 执行期间外部提供者仍为租户 11，Mapper 则按作用域绑定的目标租户 22 查询；用途两端空白应被规范化。
+        List<Item> report = executor.execute(
+                22L, "  report  ", "quarterly settlement", () -> {
+                    assertThat(tenant.get()).isEqualTo(11L);
+                    return mapper.selectList(null);
+                });
+
+        // 目标租户下查询为空；退出后作用域恢复为租户 11，能再次看到 tenant-a。
+        assertThat(report).isEmpty();
+        assertThat(mapper.selectList(null)).extracting(Item::getName).containsExactly("tenant-a");
+        // 成功事件记录规范化后的主体、用途、原因、目标租户与测试时刻。
+        assertThat(events).containsExactly(new CrossTenantAuditEvent(
+                new AuditActor(7L, "Alice"), 22L, "report", "quarterly settlement", now.get(), true, null));
+
+        // 未授权目标应抛 SecurityException，并追加失败审计，其中异常类型字段只记录类名。
+        assertThatThrownBy(() -> executor.execute(33L, "report", "not granted", () -> mapper.selectList(null)))
+                .isInstanceOf(SecurityException.class);
+        assertThat(events).hasSize(2);
+        assertThat(events.get(1).succeeded()).isFalse();
+        assertThat(events.get(1).failureType()).isEqualTo(SecurityException.class.getName());
+
+        // 业务异常原样传播，审计仅保留异常类型与规范化原因，不记录业务异常消息。
+        assertThatThrownBy(() -> executor.execute(22L, "repair", "failure trace", () -> {
+                    throw new IllegalStateException("business detail must not enter the audit event");
+                }))
+                .isInstanceOf(IllegalStateException.class);
+        // 失败后作用域同样恢复，后续查询仍只看到原租户数据。
+        assertThat(mapper.selectList(null)).extracting(Item::getName).containsExactly("tenant-a");
+        assertThat(events).hasSize(3);
+        assertThat(events.get(2).succeeded()).isFalse();
+        assertThat(events.get(2).failureType()).isEqualTo(IllegalStateException.class.getName());
+        assertThat(events.get(2).reason()).isEqualTo("failure trace");
+    }
+
+    /**
+     * 验证审计维护入口使用测试时钟与可信操作者构造上下文，显式写入的审计列可落库，
+     * 成功和失败均记录审计，缺少可信主体时在动作前拒绝且不追加事件。
+     */
+    @Test
+    void auditMaintenanceUsesTrustedContextAndAuditsSuccessAndFailure() {
+        // 审计事件收集到内存，时钟与主体均由用例字段提供。
+        List<AuditMaintenanceAuditEvent> events = new ArrayList<>();
+        AuditMaintenanceExecutor executor =
+                new AuditMaintenanceExecutor(dataSources, testClock(), actor::get, events::add);
+
+        // 用途带首尾空白，验证上下文使用规范化值，并携带可信操作者、固定时刻与模块数据访问入口。
+        Integer inserted = executor.execute(MODULE, "  legacy-import  ", "restore historical item", context -> {
+            assertThat(context.moduleId()).isEqualTo(MODULE);
+            assertThat(context.operator()).isEqualTo(new AuditActor(7L, "Alice"));
+            assertThat(context.occurredAt()).isEqualTo(now.get());
+            assertThat(context.purpose()).isEqualTo("legacy-import");
+            return context.access().jdbcTemplate().update("""
+                    INSERT INTO biz_item (
+                      name, tenant_id, creator_id, creator_name, create_time,
+                      updater_id, update_time, version, deleted
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    "legacy", 11L, context.operator().id(), context.operator().displayName(),
+                    Timestamp.from(context.occurredAt()), context.operator().id(),
+                    Timestamp.from(context.occurredAt()), 0, 0);
+        });
+
+        // 动作通过上下文直接插入历史记录，变更行数应为 1。
+        assertThat(inserted).isEqualTo(1);
+        ModuleDataAccess access = dataSources.require(MODULE);
+        // 回查确认创建审计列来自可信上下文中的操作者与发生时刻。
+        assertThat(access.jdbcTemplate().queryForObject(
+                "SELECT creator_id FROM biz_item WHERE name = 'legacy'", Long.class)).isEqualTo(7L);
+        assertThat(access.jdbcTemplate().queryForObject(
+                "SELECT creator_name FROM biz_item WHERE name = 'legacy'", String.class)).isEqualTo("Alice");
+        assertThat(access.jdbcTemplate().queryForObject(
+                "SELECT create_time FROM biz_item WHERE name = 'legacy'", Timestamp.class).toInstant())
+                .isEqualTo(now.get());
+        // 成功审计记录规范化后的用途、原因、测试时刻与操作者。
+        assertThat(events).containsExactly(new AuditMaintenanceAuditEvent(
+                MODULE, new AuditActor(7L, "Alice"), now.get(),
+                "legacy-import", "restore historical item", true, null));
+
+        // 业务异常及消息原样传播，审计仅保留异常类型与规范化原因，不保存异常消息。
+        assertThatThrownBy(() -> executor.execute(MODULE, "repair", "failed import", context -> {
+                    throw new IllegalArgumentException("sensitive detail");
+                }))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("sensitive detail");
+        assertThat(events).hasSize(2);
+        assertThat(events.get(1).succeeded()).isFalse();
+        assertThat(events.get(1).failureType()).isEqualTo(IllegalArgumentException.class.getName());
+        assertThat(events.get(1).purpose()).isEqualTo("repair");
+        assertThat(events.get(1).reason()).isEqualTo("failed import");
+
+        // 可信主体缺失时，入口应拒绝执行且不产生新审计事件。
+        actor.set(null);
+        assertThatThrownBy(() -> executor.execute(MODULE, "repair", "missing actor", context -> 1))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("actor");
+        assertThat(events).hasSize(2);
+    }
+
+    /**
+     * 映射 biz_item 表的测试实体，声明审计自动填充、乐观锁和逻辑删除字段。
+     */
+    @TableName("biz_item")
+    static class Item {
+        /** 数据库自增主键。 */
+        @TableId(type = IdType.AUTO)
+        private Long id;
+        /** 业务名称。 */
+        private String name;
+        /** 租户 id，由租户拦截器负责写入与过滤。 */
+        private Long tenantId;
+        /** 创建人 id，仅在插入时自动填充。 */
+        @TableField(fill = FieldFill.INSERT)
+        private Long creatorId;
+        /** 创建人显示名，仅在插入时自动填充。 */
+        @TableField(fill = FieldFill.INSERT)
+        private String creatorName;
+        /** 创建时刻，仅在插入时自动填充。 */
+        @TableField(fill = FieldFill.INSERT)
+        private Instant createTime;
+        /** 更新人 id，插入和更新时自动刷新。 */
+        @TableField(fill = FieldFill.INSERT_UPDATE)
+        private Long updaterId;
+        /** 更新时刻，插入和更新时自动刷新。 */
+        @TableField(fill = FieldFill.INSERT_UPDATE)
+        private Instant updateTime;
+        /** 乐观锁版本号，更新成功时递增。 */
+        @Version
+        private Integer version;
+        /** 逻辑删除标记，0 表示未删除、1 表示已删除。 */
+        @TableLogic
+        private Integer deleted;
+        /** 获取自增主键 id。 */
+        public Long getId() { return id; }
+        /** 设置自增主键 id。 */
+        public void setId(Long id) { this.id = id; }
+        /** 获取业务名称。 */
+        public String getName() { return name; }
+        /** 设置业务名称。 */
+        public void setName(String name) { this.name = name; }
+        /** 获取租户 id。 */
+        public Long getTenantId() { return tenantId; }
+        /** 设置租户 id。 */
+        public void setTenantId(Long tenantId) { this.tenantId = tenantId; }
+        /** 获取创建人 id。 */
+        public Long getCreatorId() { return creatorId; }
+        /** 设置创建人 id。 */
+        public void setCreatorId(Long creatorId) { this.creatorId = creatorId; }
+        /** 获取创建人显示名。 */
+        public String getCreatorName() { return creatorName; }
+        /** 设置创建人显示名。 */
+        public void setCreatorName(String creatorName) { this.creatorName = creatorName; }
+        /** 获取创建时刻。 */
+        public Instant getCreateTime() { return createTime; }
+        /** 设置创建时刻。 */
+        public void setCreateTime(Instant createTime) { this.createTime = createTime; }
+        /** 获取更新人 id。 */
+        public Long getUpdaterId() { return updaterId; }
+        /** 设置更新人 id。 */
+        public void setUpdaterId(Long updaterId) { this.updaterId = updaterId; }
+        /** 获取更新时刻。 */
+        public Instant getUpdateTime() { return updateTime; }
+        /** 设置更新时刻。 */
+        public void setUpdateTime(Instant updateTime) { this.updateTime = updateTime; }
+        /** 获取乐观锁版本号。 */
+        public Integer getVersion() { return version; }
+        /** 设置乐观锁版本号。 */
+        public void setVersion(Integer version) { this.version = version; }
+        /** 获取逻辑删除标记。 */
+        public Integer getDeleted() { return deleted; }
+        /** 设置逻辑删除标记。 */
+        public void setDeleted(Integer deleted) { this.deleted = deleted; }
+    }
+
+    /**
+     * 测试用 MyBatis-Plus Mapper，通过继承通用 CRUD 验证插件链对 biz_item 的读写。
+     */
+    interface ItemMapper extends BaseMapper<Item> {
+    }
+}

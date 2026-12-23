@@ -1,0 +1,116 @@
+package com.snail.platform.framework.data.tenant;
+
+import com.baomidou.mybatisplus.extension.plugins.handler.TenantLineHandler;
+import java.util.List;
+import java.util.Objects;
+import java.util.function.Supplier;
+import net.sf.jsqlparser.expression.Expression;
+import net.sf.jsqlparser.expression.LongValue;
+import net.sf.jsqlparser.schema.Column;
+
+/**
+ * 受保护表的租户条件处理器；租户身份只来自可信 {@link TenantProvider}，缺失或非法时拒绝 SQL。
+ */
+public final class SnailTenantLineHandler implements TenantLineHandler {
+
+    /** 固定租户列名。 */
+    public static final String TENANT_COLUMN = "tenant_id";
+
+    /** 可信租户上下文来源，仅在无受控作用域绑定时读取。 */
+    private final TenantProvider tenantProvider;
+    /** 平台表精确白名单策略，决定哪些表绕过租户条件。 */
+    private final TenantTablePolicy tablePolicy;
+    /** 当前线程受控跨租户作用域绑定的目标租户 ID；仅在 runWithTenant 内生效。 */
+    private final ThreadLocal<Long> scopedTenantId = new ThreadLocal<>();
+
+    /**
+     * 创建处理器。
+     *
+     * @param tenantProvider 可信租户上下文
+     * @param tablePolicy 平台表精确白名单策略
+     */
+    public SnailTenantLineHandler(TenantProvider tenantProvider, TenantTablePolicy tablePolicy) {
+        this.tenantProvider = Objects.requireNonNull(tenantProvider, "tenantProvider");
+        this.tablePolicy = Objects.requireNonNull(tablePolicy, "tablePolicy");
+    }
+
+    /**
+     * 获取参数化租户 ID 表达式。
+     *
+     * @return LongValue；上下文缺失或非正整数时抛出异常拒绝执行
+     * @throws IllegalStateException 可信租户 ID 缺失或非正整数时抛出
+     */
+    @Override
+    public Expression getTenantId() {
+        // 优先取受控作用域的绑定，避免显式跨租户执行被外层上下文覆盖。
+        Long tenantId = scopedTenantId.get();
+        if (tenantId == null) {
+            // 无作用域绑定时只信任 TenantProvider 提供的已认证租户。
+            tenantId = tenantProvider.currentTenantId();
+        }
+        // 缺失或非法租户 ID 直接抛错（fail closed），不生成无条件或可绕过的 SQL。
+        if (tenantId == null || tenantId <= 0) {
+            throw new IllegalStateException("Trusted tenant context is missing or invalid");
+        }
+        return new LongValue(tenantId);
+    }
+
+    /**
+     * 在受控作用域内临时绑定目标租户；仅由同包受控执行入口调用，不开放给普通业务自行切换租户。
+     *
+     * @param tenantId 已授权的目标租户
+     * @param action 在该租户上下文中执行的普通 Mapper 调用
+     * @param <T> 返回类型
+     * @return 动作返回值
+     * @throws RuntimeException 动作抛出的运行时异常原样传播，且绑定仍会恢复
+     */
+    <T> T runWithTenant(long tenantId, Supplier<T> action) {
+        // 保存当前线程的原绑定，供 finally 精确恢复（可能为 null 或外层租户）。
+        Long previous = scopedTenantId.get();
+        scopedTenantId.set(tenantId);
+        try {
+            return action.get();
+        } finally {
+            // 原来无绑定则 remove，避免线程池复用残留；原有绑定则恢复为外层值。
+            if (previous == null) {
+                scopedTenantId.remove();
+            } else {
+                scopedTenantId.set(previous);
+            }
+        }
+    }
+
+    /**
+     * 返回所有受保护表统一的租户列名。
+     *
+     * @return 固定列名 {@value #TENANT_COLUMN}
+     */
+    @Override
+    public String getTenantIdColumn() {
+        return TENANT_COLUMN;
+    }
+
+    /**
+     * 判断表是否绕过租户条件；仅精确命中平台表白名单时忽略。
+     *
+     * @param tableName SQL 中的表名，可带引用符或 Schema 前缀
+     * @return 白名单平台表返回 true，其余受保护表返回 false
+     */
+    @Override
+    public boolean ignoreTable(String tableName) {
+        return tablePolicy.isPlatformTable(tableName);
+    }
+
+    /**
+     * 不关闭 INSERT 的租户列注入；显式携带的 tenant_id 由子类清理后再统一注入可信值。
+     *
+     * @param columns 待插入列
+     * @param tenantIdColumn 租户列名
+     * @return 恒为 false，始终由拦截器注入租户列
+     */
+    @Override
+    public boolean ignoreInsert(List<Column> columns, String tenantIdColumn) {
+        // 插入列与值由 SnailTenantLineInnerInterceptor 清理后统一注入，不能关闭注入。
+        return false;
+    }
+}
