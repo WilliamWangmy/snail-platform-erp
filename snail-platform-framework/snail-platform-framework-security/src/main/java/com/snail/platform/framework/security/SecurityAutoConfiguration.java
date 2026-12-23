@@ -1,10 +1,355 @@
 package com.snail.platform.framework.security;
 
+import com.snail.platform.framework.data.audit.AuditActorProvider;
+import com.snail.platform.framework.data.tenant.TenantAccessAuthorizer;
+import com.snail.platform.framework.data.tenant.TenantProvider;
+import com.snail.platform.framework.security.config.SnailSecurityProperties;
+import com.snail.platform.framework.security.context.DefaultSecurityContextFacade;
+import com.snail.platform.framework.security.context.SecurityContextFacade;
+import com.snail.platform.framework.security.data.DataPermissionProvider;
+import com.snail.platform.framework.security.data.DataPermissionService;
+import com.snail.platform.framework.security.data.SecurityAuditActorProvider;
+import com.snail.platform.framework.security.data.SecurityTenantAccessAuthorizer;
+import com.snail.platform.framework.security.data.SecurityTenantProvider;
+import com.snail.platform.framework.security.jwt.MultiIssuerJwtDecoder;
+import com.snail.platform.framework.security.jwt.TrustedIssuerRegistry;
+import com.snail.platform.framework.security.permission.PermissionChecker;
+import com.snail.platform.framework.security.permission.PrincipalPermissionChecker;
+import com.snail.platform.framework.security.principal.PlatformPrincipalConverter;
+import com.snail.platform.framework.security.task.SystemIdentityManager;
+import com.snail.platform.framework.web.WebFilterOrder;
+import com.snail.platform.framework.web.error.SnailErrorWriter;
+import java.util.List;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingClass;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 /**
- * 安全基础设施自动装配占位：后续接入 Spring Security Resource Server、JWT 校验与数据权限。
+ * 安全基础设施自动装配。
+ *
+ * <p>装配约束：</p>
+ * <ul>
+ * <li>仅在存在 Spring Security 且 snail.security.enabled=true 时生效；
+ * 未引入本模块或显式关闭安全的应用不受任何安全约束；</li>
+ * <li>排在 Boot Servlet 安全自动装配之前：本模块注册 SecurityFilterChain 后，
+ * Boot 默认安全链自动让位，避免双链并存导致默认链优先匹配；</li>
+ * <li>核心 Bean（上下文门面、权限检查器、解码器等）使用
+ * {@code @ConditionalOnMissingBean} 允许应用显式覆盖；</li>
+ * <li>Servlet 安全链与 Web/Data 集成适配按对应类路径条件装配；
+ * Servlet Web 应用启用安全却缺少 framework-web 错误出口时启动失败，
+ * 不复制错误响应、不退化为静默放行；</li>
+ * <li>配置不合法时启动失败，错误信息包含属性路径与发行方逻辑名，
+ * 不输出令牌、密钥或证书内容。</li>
+ * </ul>
  */
-@AutoConfiguration
+@AutoConfiguration(before =
+        org.springframework.boot.security.autoconfigure.web.servlet.ServletWebSecurityAutoConfiguration.class)
+@ConditionalOnClass(JwtDecoder.class)
+@ConditionalOnProperty(prefix = "snail.security", name = "enabled", havingValue = "true", matchIfMissing = true)
+@EnableConfigurationProperties(SnailSecurityProperties.class)
 public class SecurityAutoConfiguration {
+
+    /**
+     * 注册只读安全上下文门面。
+     *
+     * @return 安全上下文门面
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public SecurityContextFacade snailSecurityContextFacade() {
+        return new DefaultSecurityContextFacade();
+    }
+
+    /**
+     * 注册功能权限检查器。
+     *
+     * @param securityContextFacade 安全上下文门面
+     * @return 权限检查器
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public PermissionChecker snailPermissionChecker(SecurityContextFacade securityContextFacade) {
+        return new PrincipalPermissionChecker(securityContextFacade);
+    }
+
+    /**
+     * 注册已验签令牌到平台主体的转换器。
+     *
+     * @return 主体转换器
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public PlatformPrincipalConverter snailPlatformPrincipalConverter() {
+        return new PlatformPrincipalConverter();
+    }
+
+    /**
+     * 注册本地可信发行方注册表；JWK 生命周期按配置约束构建。
+     *
+     * @param properties 安全配置
+     * @return 发行方注册表
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public TrustedIssuerRegistry snailTrustedIssuerRegistry(SnailSecurityProperties properties) {
+        return TrustedIssuerRegistry.from(properties);
+    }
+
+    /**
+     * 注册多发行方 JWT 解码器；JwtDecoder Bean 存在同时令 Boot 默认用户装配让位。
+     *
+     * @param registry 发行方注册表
+     * @return 多发行方解码器
+     */
+    @Bean
+    @ConditionalOnMissingBean(JwtDecoder.class)
+    public MultiIssuerJwtDecoder snailMultiIssuerJwtDecoder(TrustedIssuerRegistry registry) {
+        return new MultiIssuerJwtDecoder(registry);
+    }
+
+    /**
+     * 注册无用户系统任务系统主体管理器。
+     *
+     * @param properties 安全配置
+     * @return 系统主体管理器
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public SystemIdentityManager snailSystemIdentityManager(SnailSecurityProperties properties) {
+        return new SystemIdentityManager(properties);
+    }
+
+    /**
+     * 注册数据权限默认拒绝判定服务；未注册提供者时所有需要数据权限的访问均被拒绝。
+     *
+     * @param providers 应用注册的数据权限提供者
+     * @return 数据权限服务
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public DataPermissionService snailDataPermissionService(ObjectProvider<DataPermissionProvider> providers) {
+        return new DataPermissionService(providers.stream().toList());
+    }
+
+    /**
+     * Servlet Web 安全链装配：仅在 Servlet 环境生效。
+     */
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
+    @ConditionalOnClass(SecurityFilterChain.class)
+    static class ServletSecurityConfiguration {
+
+        /**
+         * 带 framework-web 错误出口的完整安全链装配。
+         */
+        @Configuration(proxyBeanMethods = false)
+        @ConditionalOnClass(SnailErrorWriter.class)
+        static class WebErrorIntegrationConfiguration {
+
+            /**
+             * 注册认证入口（401）。
+             *
+             * @param errorWriter 统一错误写出器
+             * @return 认证入口
+             */
+            @Bean
+            @ConditionalOnMissingBean
+            public com.snail.platform.framework.security.web.SnailAuthenticationEntryPoint snailAuthenticationEntryPoint(
+                    SnailErrorWriter errorWriter) {
+                return new com.snail.platform.framework.security.web.SnailAuthenticationEntryPoint(errorWriter);
+            }
+
+            /**
+             * 注册拒权处理器（403）。
+             *
+             * @param errorWriter 统一错误写出器
+             * @return 拒权处理器
+             */
+            @Bean
+            @ConditionalOnMissingBean
+            public com.snail.platform.framework.security.web.SnailAccessDeniedHandler snailAccessDeniedHandler(
+                    SnailErrorWriter errorWriter) {
+                return new com.snail.platform.framework.security.web.SnailAccessDeniedHandler(errorWriter);
+            }
+
+            /**
+             * 注册功能权限拦截器。
+             *
+             * @param permissionChecker 权限检查器
+             * @param errorWriter 统一错误写出器
+             * @return 权限拦截器
+             */
+            @Bean
+            @ConditionalOnMissingBean
+            public com.snail.platform.framework.security.web.SnailPermissionInterceptor snailPermissionInterceptor(
+                    PermissionChecker permissionChecker, SnailErrorWriter errorWriter) {
+                return new com.snail.platform.framework.security.web.SnailPermissionInterceptor(
+                        permissionChecker, errorWriter);
+            }
+
+            /**
+             * 将权限拦截器挂载到 MVC 拦截器链。
+             *
+             * @param interceptor 权限拦截器
+             * @return MVC 配置器
+             */
+            @Bean
+            @ConditionalOnMissingBean(name = "snailPermissionInterceptorConfigurer")
+            public WebMvcConfigurer snailPermissionInterceptorConfigurer(
+                    com.snail.platform.framework.security.web.SnailPermissionInterceptor interceptor) {
+                return new WebMvcConfigurer() {
+                    @Override
+                    public void addInterceptors(InterceptorRegistry registry) {
+                        registry.addInterceptor(interceptor);
+                    }
+                };
+            }
+
+            /**
+             * 注册显式身份绑定兜底清理过滤器，固定早于 Security 过滤链之后的顺序。
+             *
+             * @return 过滤器注册
+             */
+            @Bean
+            @ConditionalOnMissingBean(name = "snailSecurityContextCleanupFilterRegistration")
+            public FilterRegistrationBean<com.snail.platform.framework.security.web.SnailSecurityContextCleanupFilter>
+                    snailSecurityContextCleanupFilterRegistration() {
+                FilterRegistrationBean<com.snail.platform.framework.security.web.SnailSecurityContextCleanupFilter>
+                        registration =
+                        new FilterRegistrationBean<>(
+                                new com.snail.platform.framework.security.web.SnailSecurityContextCleanupFilter());
+                registration.setName("snailSecurityContextCleanupFilter");
+                registration.setOrder(WebFilterOrder.SECURITY_CONTEXT_CLEANUP);
+                return registration;
+            }
+
+            /**
+             * 装配无状态默认安全链：仅 Bearer 访问令牌、精确放行规则、
+             * 统一 401/403 错误出口；禁用表单登录、HTTP Basic、默认用户与 Session。
+             *
+             * @param http HttpSecurity 构建器
+             * @param properties 安全配置
+             * @param principalConverter 主体转换器
+             * @param multiIssuerJwtDecoder 多发行方解码器
+             * @param authenticationEntryPoint 认证入口
+             * @param accessDeniedHandler 拒权处理器
+             * @return 安全过滤链
+             * @throws Exception 构建失败
+             */
+            @Bean
+            @ConditionalOnMissingBean(SecurityFilterChain.class)
+            public SecurityFilterChain snailSecurityFilterChain(
+                    HttpSecurity http,
+                    SnailSecurityProperties properties,
+                    PlatformPrincipalConverter principalConverter,
+                    MultiIssuerJwtDecoder multiIssuerJwtDecoder,
+                    com.snail.platform.framework.security.web.SnailAuthenticationEntryPoint authenticationEntryPoint,
+                    com.snail.platform.framework.security.web.SnailAccessDeniedHandler accessDeniedHandler)
+                    throws Exception {
+                List<String> permitPaths = properties.getPermitPaths();
+                http
+                        // 无状态资源服务器：不使用 CSRF 与应用会话
+                        .csrf(AbstractHttpConfigurer::disable)
+                        .formLogin(AbstractHttpConfigurer::disable)
+                        .httpBasic(AbstractHttpConfigurer::disable)
+                        .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                        .authorizeHttpRequests(auth -> {
+                            if (!permitPaths.isEmpty()) {
+                                // 仅配置的精确路径免认证；没有隐式业务白名单
+                                auth.requestMatchers(permitPaths.toArray(new String[0])).permitAll();
+                            }
+                            auth.anyRequest().authenticated();
+                        })
+                        .oauth2ResourceServer(rs -> rs
+                                .authenticationEntryPoint(authenticationEntryPoint)
+                                .accessDeniedHandler(accessDeniedHandler)
+                                .jwt(jwt -> jwt
+                                        .decoder(multiIssuerJwtDecoder)
+                                        .jwtAuthenticationConverter(principalConverter)));
+                return http.build();
+            }
+        }
+
+        /**
+         * 启用安全但缺失 framework-web 错误出口时的启动失败守卫。
+         */
+        @Configuration(proxyBeanMethods = false)
+        @ConditionalOnMissingClass("com.snail.platform.framework.web.error.SnailErrorWriter")
+        static class MissingWebIntegrationGuardConfiguration {
+
+            /**
+             * 守卫 Bean：创建即失败，阻止应用以静默放行启动。
+             *
+             * @return 永不返回
+             */
+            @Bean
+            public Object snailWebErrorIntegrationMissingGuard() {
+                throw new IllegalStateException(
+                        "Servlet Web 应用启用 snail.security 时必须引入 framework-web 以复用统一错误出口 "
+                                + "SnailErrorWriter；缺失该集成时启动失败，不得复制错误响应或退化为静默放行");
+            }
+        }
+    }
+
+    /**
+     * framework-data 窄接口适配装配：仅当类路径存在 framework-data 时生效。
+     */
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(AuditActorProvider.class)
+    static class DataIntegrationConfiguration {
+
+        /**
+         * 注册审计主体提供者。
+         *
+         * @param securityContextFacade 安全上下文门面
+         * @return 审计主体提供者
+         */
+        @Bean
+        @ConditionalOnMissingBean(AuditActorProvider.class)
+        public AuditActorProvider snailSecurityAuditActorProvider(SecurityContextFacade securityContextFacade) {
+            return new SecurityAuditActorProvider(securityContextFacade);
+        }
+
+        /**
+         * 注册可信租户提供者。
+         *
+         * @param securityContextFacade 安全上下文门面
+         * @return 可信租户提供者
+         */
+        @Bean
+        @ConditionalOnMissingBean(TenantProvider.class)
+        public TenantProvider snailSecurityTenantProvider(SecurityContextFacade securityContextFacade) {
+            return new SecurityTenantProvider(securityContextFacade);
+        }
+
+        /**
+         * 注册受控跨租户授权器。
+         *
+         * @param securityContextFacade 安全上下文门面
+         * @param systemIdentityManager 系统主体管理器
+         * @return 跨租户授权器
+         */
+        @Bean
+        @ConditionalOnMissingBean(TenantAccessAuthorizer.class)
+        public TenantAccessAuthorizer snailSecurityTenantAccessAuthorizer(
+                SecurityContextFacade securityContextFacade,
+                SystemIdentityManager systemIdentityManager) {
+            return new SecurityTenantAccessAuthorizer(securityContextFacade, systemIdentityManager);
+        }
+    }
 }

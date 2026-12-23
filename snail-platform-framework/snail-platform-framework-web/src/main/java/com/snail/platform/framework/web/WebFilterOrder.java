@@ -25,6 +25,12 @@ public final class WebFilterOrder {
      */
     public static final int LOCALE_FILTER = -104;
 
+    /**
+     * 安全显式身份绑定兜底清理过滤器顺序：位于 Security 过滤链（-100）之后，
+     * 在请求退出时清理框架显式身份绑定，防止线程复用残留身份。
+     */
+    public static final int SECURITY_CONTEXT_CLEANUP = -90;
+
     private WebFilterOrder() {
     }
 }

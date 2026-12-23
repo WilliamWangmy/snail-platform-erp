@@ -20,5 +20,49 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-autoconfigure</artifactId>
         </dependency>
+        <!-- Spring Boot Security Starter：提供 HttpSecurity/FilterChainProxy 自动装配与过滤器注册 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-security</artifactId>
+        </dependency>
+        <!-- Spring Security OAuth2 Resource Server：Bearer 访问令牌校验与资源服务器过滤链 -->
+        <dependency>
+            <groupId>org.springframework.security</groupId>
+            <artifactId>spring-security-oauth2-resource-server</artifactId>
+        </dependency>
+        <!-- Spring Security OAuth2 JOSE（Nimbus）：JWT 解码、算法白名单与声明校验 -->
+        <dependency>
+            <groupId>org.springframework.security</groupId>
+            <artifactId>spring-security-oauth2-jose</artifactId>
+        </dependency>
+        <!-- Spring Security Config：无状态 SecurityFilterChain 装配 DSL -->
+        <dependency>
+            <groupId>org.springframework.security</groupId>
+            <artifactId>spring-security-config</artifactId>
+        </dependency>
+        <!-- 可选集成 framework-web：复用 SnailErrorWriter 统一错误出口，按类路径条件装配隔离 -->
+        <dependency>
+            <groupId>com.snail</groupId>
+            <artifactId>snail-platform-framework-web</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <!-- 可选集成 framework-data：审计主体、租户与跨租户授权窄接口实现 -->
+        <dependency>
+            <groupId>com.snail</groupId>
+            <artifactId>snail-platform-framework-data</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <!-- 单元与自动装配测试 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- MockMvc 测试自动装配 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-webmvc-test</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 </project>

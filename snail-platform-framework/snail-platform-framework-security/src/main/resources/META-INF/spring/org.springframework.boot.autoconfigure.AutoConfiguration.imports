@@ -1,1 +1,2 @@
 com.snail.platform.framework.security.SecurityAutoConfiguration
+com.snail.platform.framework.security.SnailSecurityDisabledWarningAutoConfiguration
