@@ -56,6 +56,12 @@ public record PlatformPrincipal(
         } else if (principalType == PrincipalType.CLIENT && userId != null) {
             // client 令牌不得携带 uid 冒充用户
             throw new IllegalArgumentException("client principal must not carry userId");
+        } else if (principalType == PrincipalType.SYSTEM) {
+            // 系统主体必须具有正整数操作者 ID 与非空显示名，防止伪造任意系统主体
+            requirePositive(userId, "userId");
+            if (displayName == null || displayName.isBlank()) {
+                throw new IllegalArgumentException("system principal displayName must not be blank");
+            }
         }
         if (subject == null || subject.isBlank()) {
             throw new IllegalArgumentException("subject must not be blank");

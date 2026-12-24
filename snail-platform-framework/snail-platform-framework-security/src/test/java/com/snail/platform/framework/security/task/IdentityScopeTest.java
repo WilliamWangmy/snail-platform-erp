@@ -86,6 +86,8 @@ class IdentityScopeTest {
             executor.shutdownNow();
             scope.close();
         }
+        // 跨线程关闭失败不得把 closed 置位，原线程仍须能够清理绑定
+        assertThat(SnailIdentityHolder.get()).isNull();
     }
 
     @Test

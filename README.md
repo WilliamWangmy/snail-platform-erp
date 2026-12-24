@@ -111,7 +111,7 @@ snail-platform-erp/
 │   ├── snail-platform-framework-bootstrap/       # 启动装配、模块元数据与依赖闭包校验
 │   ├── snail-platform-framework-web/             # Servlet MVC HTTP 适配与统一异常出口
 │   ├── snail-platform-framework-data/            # 模块数据源、Flyway、MyBatis-Plus、多租户
-│   ├── snail-platform-framework-security/        # 安全基础设施（占位）
+│   ├── snail-platform-framework-security/        # 无状态安全基础：多发行方 JWT、安全上下文、权限与数据/租户适配
 │   ├── snail-platform-framework-i18n/            # 国际化配置、消息解析与 Locale 上下文
 │   ├── snail-platform-framework-event/           # 领域事件信封与发布端口
 │   ├── snail-platform-framework-remote/          # 服务调用模式抽象
@@ -157,7 +157,7 @@ snail-erp-purchase/
 | `framework-i18n` | 语言配置与校验、统一 `MessageSource`、语言标签规范化与 Locale 匹配、消息解析、Locale 上下文与异步快照 | 已实现 |
 | `framework-web` | `Accept-Language` 协商、`Content-Language`、MVC `LocaleResolver` 桥接、统一异常处理与错误响应、traceId 过滤器 | 已实现 |
 | `framework-data` | 模块 Schema 解析、共享/独立数据源与本地事务、Flyway 迁移注册、MyBatis-Plus 持久化底座、分页与安全排序、多租户行级隔离、审计填充、运行观测 | 已实现（H2 自动化测试通过，真实 MySQL 集成验收待执行） |
-| `framework-security` | JWT 资源服务器、权限点与数据权限扩展点 | 占位 |
+| `framework-security` | 多发行方 JWT 资源服务器、不可变主体与只读安全上下文、功能权限与资源实例权限扩展、数据/审计/租户适配、数据权限扩展 SPI、异步与系统任务身份绑定 | 已实现（自动化测试通过，真实 Keycloak/JWKS 端到端验收待执行） |
 | `framework-event` | 领域事件信封与发布端口 | 端口已定义 |
 | `framework-remote` | 本地/直连/Nacos 调用模式抽象 | 模式枚举已定义 |
 | `framework-remote-nacos` / `framework-config-nacos` | Nacos 服务发现与配置中心可选适配 | 占位 |
@@ -343,8 +343,8 @@ bash scripts/bump-version.sh service snail-erp-purchase 1.2.0-SNAPSHOT
 本项目当前处于 **M0 工程骨架与框架内核建设阶段**：
 
 - 已完成 Monorepo 工程骨架、BOM 版本治理、模块模板、模块元数据与装配组合骨架；
-- 已实现 `framework-core`、`framework-bootstrap`、`framework-i18n`、`framework-web` 与 `framework-data`，并提供自动化测试；`framework-data` 的真实 MySQL 8.4 Testcontainers 验收待执行；
-- `framework-security`、事件/远程适配器、测试基座与部分 ArchUnit 规则仍为占位或基础版本；
+- 已实现 `framework-core`、`framework-bootstrap`、`framework-i18n`、`framework-web`、`framework-data` 与 `framework-security`，并提供自动化测试；`framework-data` 的真实 MySQL 8.4 Testcontainers 验收与 `framework-security` 的真实 Keycloak/JWKS 端到端验收待执行；
+- 事件/远程适配器、测试基座与部分 ArchUnit 规则仍为占位或基础版本；
 - 平台底座与 ERP 业务服务模块当前仅保留契约包结构、自动装配入口与元数据，业务功能待专项详细设计后实现。
 
 后续建设按依赖驱动分批次推进（详见《系统划分与服务建设方案》）：

@@ -167,6 +167,73 @@ class MultiIssuerJwtDecoderTest {
     void shouldRejectMissingRequiredClaim() throws Exception {
         MultiIssuerJwtDecoder decoder = new MultiIssuerJwtDecoder(registry(300));
         // 手工构造缺少 client_id 的声明集合
+        Map<String, Object> claimsMap = userClaimsMap();
+        claimsMap.remove("client_id");
+        String token = signClaims(claimsMap);
+        assertThatThrownBy(() -> decoder.decode(token)).isInstanceOf(JwtValidationException.class);
+    }
+
+    @Test
+    void shouldRejectMissingExpiryClaim() throws Exception {
+        MultiIssuerJwtDecoder decoder = new MultiIssuerJwtDecoder(registry(300));
+        Map<String, Object> claimsMap = userClaimsMap();
+        claimsMap.remove("exp");
+        String token = signClaims(claimsMap);
+        assertThatThrownBy(() -> decoder.decode(token)).isInstanceOf(JwtValidationException.class);
+    }
+
+    @Test
+    void shouldRejectMissingNotBeforeClaim() throws Exception {
+        MultiIssuerJwtDecoder decoder = new MultiIssuerJwtDecoder(registry(300));
+        Map<String, Object> claimsMap = userClaimsMap();
+        claimsMap.remove("nbf");
+        String token = signClaims(claimsMap);
+        assertThatThrownBy(() -> decoder.decode(token)).isInstanceOf(JwtValidationException.class);
+    }
+
+    @Test
+    void shouldRejectMissingIssuedAtClaim() throws Exception {
+        MultiIssuerJwtDecoder decoder = new MultiIssuerJwtDecoder(registry(300));
+        Map<String, Object> claimsMap = userClaimsMap();
+        claimsMap.remove("iat");
+        String token = signClaims(claimsMap);
+        assertThatThrownBy(() -> decoder.decode(token)).isInstanceOf(JwtValidationException.class);
+    }
+
+    @Test
+    void shouldRejectFutureIssuedAtBeyondClockSkew() {
+        MultiIssuerJwtDecoder decoder = new MultiIssuerJwtDecoder(registry(300));
+        long now = System.currentTimeMillis();
+        com.nimbusds.jwt.JWTClaimsSet.Builder claims = JwtTestSupport.userClaims(ISSUER)
+                .issueTime(new java.util.Date(now + 600_000))
+                .notBeforeTime(new java.util.Date(now))
+                .expirationTime(new java.util.Date(now + 1_200_000));
+        String token = JwtTestSupport.sign(key1, JWSAlgorithm.RS256, claims);
+        assertThatThrownBy(() -> decoder.decode(token)).isInstanceOf(JwtValidationException.class);
+    }
+
+    @Test
+    void shouldAcceptOlderButUnexpiredIssuedAt() {
+        MultiIssuerJwtDecoder decoder = new MultiIssuerJwtDecoder(registry(300));
+        long now = System.currentTimeMillis();
+        com.nimbusds.jwt.JWTClaimsSet.Builder claims = JwtTestSupport.userClaims(ISSUER)
+                .issueTime(new java.util.Date(now - 120_000))
+                .notBeforeTime(new java.util.Date(now - 120_000))
+                .expirationTime(new java.util.Date(now + 300_000));
+        String token = JwtTestSupport.sign(key1, JWSAlgorithm.RS256, claims);
+        assertThat(decoder.decode(token)).isNotNull();
+    }
+
+    @Test
+    void shouldRejectSystemPrincipalTypeClaim() {
+        MultiIssuerJwtDecoder decoder = new MultiIssuerJwtDecoder(registry(300));
+        com.nimbusds.jwt.JWTClaimsSet.Builder claims = JwtTestSupport.userClaims(ISSUER)
+                .claim("principal_type", "system");
+        String token = JwtTestSupport.sign(key1, JWSAlgorithm.RS256, claims);
+        assertThatThrownBy(() -> decoder.decode(token)).isInstanceOf(JwtValidationException.class);
+    }
+
+    private Map<String, Object> userClaimsMap() {
         long nowSec = System.currentTimeMillis() / 1000;
         Map<String, Object> claimsMap = new java.util.LinkedHashMap<>();
         claimsMap.put("iss", ISSUER);
@@ -180,9 +247,13 @@ class MultiIssuerJwtDecoderTest {
         claimsMap.put("display_name", "张三");
         claimsMap.put("tenant_id", 10);
         claimsMap.put("legal_entity_id", 20);
+        claimsMap.put("client_id", "erp-web");
+        return claimsMap;
+    }
+
+    private String signClaims(Map<String, Object> claimsMap) throws Exception {
         com.nimbusds.jwt.JWTClaimsSet claims = com.nimbusds.jwt.JWTClaimsSet.parse(claimsMap);
-        String token = JwtTestSupport.sign(key1, JWSAlgorithm.RS256, claims);
-        assertThatThrownBy(() -> decoder.decode(token)).isInstanceOf(JwtValidationException.class);
+        return JwtTestSupport.sign(key1, JWSAlgorithm.RS256, claims);
     }
 
     @Test

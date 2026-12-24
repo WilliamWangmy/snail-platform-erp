@@ -27,7 +27,8 @@ public class SnailSecurityDisabledWarningAutoConfiguration {
     @Bean
     public InitializingBean snailSecurityDisabledWarning() {
         return () -> log.warn(
-                "snail.security.enabled=false：应用已显式关闭安全自动装配，不会注册安全过滤链，"
-                        + "所有请求（含业务接口）均无认证与授权约束；请确认该行为经过安全评审");
+                "snail.security.enabled=false：应用已显式关闭 Snail 安全自动装配，不会注册 Snail 安全过滤链，"
+                        + "也不提供 Snail 认证与授权能力；若类路径仍包含 Spring Boot 安全自动装配，"
+                        + "应用可能继续受到 Spring Boot 默认安全配置约束，请确认该行为经过安全评审");
     }
 }

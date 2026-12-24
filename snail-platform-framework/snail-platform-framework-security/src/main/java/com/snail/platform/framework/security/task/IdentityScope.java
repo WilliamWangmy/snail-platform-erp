@@ -56,11 +56,11 @@ public final class IdentityScope implements AutoCloseable {
         if (closed) {
             return;
         }
-        closed = true;
         if (Thread.currentThread() != ownerThread) {
-            // 作用域对象不得跨线程传递或在错误线程关闭
+            // 作用域对象不得跨线程传递或在错误线程关闭；失败时不得破坏原线程的关闭状态
             throw new IllegalStateException("identity scope must be closed on the thread that opened it");
         }
+        closed = true;
         SnailIdentityHolder.unbind();
         if (previous != null) {
             // 恢复进入前的完整绑定；此前无绑定则保持清空，避免线程复用残留

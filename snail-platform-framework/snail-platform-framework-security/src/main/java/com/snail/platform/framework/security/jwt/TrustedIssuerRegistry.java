@@ -17,7 +17,6 @@ import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
-import org.springframework.security.oauth2.jwt.JwtIssuedAtValidator;
 import org.springframework.security.oauth2.jwt.JwtIssuerValidator;
 import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
@@ -51,11 +50,13 @@ public final class TrustedIssuerRegistry {
         Map<String, IssuerRegistration> registrations = new LinkedHashMap<>();
         properties.getIssuers().forEach((logicalName, issuerConfig) -> {
             List<SignatureAlgorithm> algorithms = parseAlgorithms(issuerConfig.getAlgorithms());
-            JwtDecoder decoder = buildDecoder(issuerConfig, algorithms, jwkConfig);
-            registrations.put(issuerConfig.getIssuerUri(), new IssuerRegistration(
+            String issuerUri = issuerConfig.getIssuerUri().trim();
+            String jwkSetUri = issuerConfig.getJwkSetUri().trim();
+            JwtDecoder decoder = buildDecoder(issuerUri, jwkSetUri, issuerConfig, algorithms, jwkConfig);
+            registrations.put(issuerUri, new IssuerRegistration(
                     logicalName,
-                    issuerConfig.getIssuerUri(),
-                    issuerConfig.getJwkSetUri(),
+                    issuerUri,
+                    jwkSetUri,
                     List.copyOf(issuerConfig.getAudiences()),
                     algorithms,
                     issuerConfig.getClockSkew(),
@@ -86,21 +87,25 @@ public final class TrustedIssuerRegistry {
         return List.copyOf(algorithms);
     }
 
-    private static JwtDecoder buildDecoder(SnailSecurityProperties.IssuerProperties issuerConfig,
+    private static JwtDecoder buildDecoder(String issuerUri,
+                                           String jwkSetUri,
+                                           SnailSecurityProperties.IssuerProperties issuerConfig,
                                            List<SignatureAlgorithm> algorithms,
                                            SnailSecurityProperties.JwkProperties jwkConfig) {
-        JWKSource<SecurityContext> jwkSource = buildJwkSource(issuerConfig.getJwkSetUri(), jwkConfig);
+        JWKSource<SecurityContext> jwkSource = buildJwkSource(jwkSetUri, jwkConfig);
         NimbusJwtDecoder decoder = NimbusJwtDecoder.withJwkSource(jwkSource)
                 .jwsAlgorithms(set -> set.addAll(algorithms))
                 .build();
-        // 验签通过后仍须执行时间窗口、iss 精确匹配与声明契约校验
-        JwtIssuedAtValidator issuedAtValidator = new JwtIssuedAtValidator(true);
-        issuedAtValidator.setClockSkew(issuerConfig.getClockSkew());
+        // 验签通过后仍须执行时间窗口、iat 必填与未来偏差、iss 精确匹配与声明契约校验
+        JwtTimestampValidator timestampValidator = new JwtTimestampValidator(issuerConfig.getClockSkew());
+        // exp、nbf 均为 IAM 契约必填声明，缺失时不得建立认证
+        timestampValidator.setAllowEmptyExpiryClaim(false);
+        timestampValidator.setAllowEmptyNotBeforeClaim(false);
         OAuth2TokenValidator<org.springframework.security.oauth2.jwt.Jwt> validator =
                 new DelegatingOAuth2TokenValidator<>(
-                        new JwtTimestampValidator(issuerConfig.getClockSkew()),
-                        issuedAtValidator,
-                        new JwtIssuerValidator(issuerConfig.getIssuerUri()),
+                        timestampValidator,
+                        new SnailIssuedAtValidator(issuerConfig.getClockSkew()),
+                        new JwtIssuerValidator(issuerUri),
                         new SnailJwtClaimContractValidator(issuerConfig.getAudiences()));
         decoder.setJwtValidator(validator);
         return decoder;

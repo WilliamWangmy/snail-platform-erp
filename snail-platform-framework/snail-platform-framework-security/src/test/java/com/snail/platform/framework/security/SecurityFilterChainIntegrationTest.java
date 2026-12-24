@@ -64,6 +64,7 @@ class SecurityFilterChainIntegrationTest {
         registry.add("snail.security.issuers.iam.audiences", () -> AUDIENCE);
         registry.add("snail.security.issuers.iam.algorithms", () -> "RS256");
         registry.add("snail.security.permit-paths", () -> "/security-probe/health");
+        registry.add("snail.security.allow-insecure-localhost", () -> "true");
     }
 
     @Autowired
@@ -123,6 +124,14 @@ class SecurityFilterChainIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("0"))
                 .andExpect(jsonPath("$.data").value(1001));
+    }
+
+    @Test
+    void shouldReturn403ForExplicitlyEmptyPermissionDeclaration() throws Exception {
+        mockMvc.perform(get("/security-probe/empty-perm")
+                        .header("Authorization", "Bearer " + tokenWithPermission("order.read")))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("snail.common.error.forbidden"));
     }
 
     @Test
@@ -188,6 +197,15 @@ class SecurityFilterChainIntegrationTest {
                 return com.snail.platform.framework.core.response.ApiResponse.success(
                         new com.snail.platform.framework.security.context.DefaultSecurityContextFacade()
                                 .currentPrincipal().orElseThrow().userId());
+            }
+
+            /**
+             * 非法空权限声明端点：显式空集合必须按失败关闭返回 403。
+             */
+            @RequiresPermission({})
+            @GetMapping("/security-probe/empty-perm")
+            public com.snail.platform.framework.core.response.ApiResponse<String> emptyPerm() {
+                return com.snail.platform.framework.core.response.ApiResponse.success("empty");
             }
         }
     }

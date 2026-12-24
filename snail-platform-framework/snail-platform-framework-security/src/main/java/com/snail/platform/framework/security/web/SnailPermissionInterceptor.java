@@ -54,9 +54,16 @@ public final class SnailPermissionInterceptor implements HandlerInterceptor {
             // 方法未声明时回退类级声明
             required = handlerMethod.getBeanType().getAnnotation(RequiresPermission.class);
         }
-        if (required == null || required.value().length == 0) {
+        if (required == null) {
             // 未声明权限校验的接口不能被当作已授权，仍须独立满足认证和业务访问控制
             return true;
+        }
+        if (required.value().length == 0) {
+            // 显式声明了空的权限集合属于非法授权声明，按失败关闭拒绝
+            log.warn("Permission denied: empty permission declaration; path={}; traceId={}",
+                    request.getRequestURI(), TraceContext.get());
+            errorWriter.write(response, CommonErrorCode.FORBIDDEN.defaultHttpStatus(), CommonErrorCode.FORBIDDEN);
+            return false;
         }
         if (permissionChecker.hasAllPermissions(Arrays.asList(required.value()))) {
             return true;

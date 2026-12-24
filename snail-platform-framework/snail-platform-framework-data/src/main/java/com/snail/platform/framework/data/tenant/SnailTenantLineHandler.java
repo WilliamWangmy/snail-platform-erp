@@ -56,6 +56,18 @@ public final class SnailTenantLineHandler implements TenantLineHandler {
     }
 
     /**
+     * 返回当前线程由受控跨租户执行入口绑定的目标租户 ID。
+     *
+     * <p>仅用于框架安全适配层读取受控执行的当前租户；普通业务代码不得依赖该值绕过
+     * TenantProvider，未处于受控绑定作用域时返回 null。</p>
+     *
+     * @return 受控绑定的目标租户 ID，未绑定时为 null
+     */
+    public Long currentScopedTenantId() {
+        return scopedTenantId.get();
+    }
+
+    /**
      * 在受控作用域内临时绑定目标租户；仅由同包受控执行入口调用，不开放给普通业务自行切换租户。
      *
      * @param tenantId 已授权的目标租户

@@ -1,6 +1,7 @@
 package com.snail.platform.framework.security;
 
 import com.snail.platform.framework.data.audit.AuditActorProvider;
+import com.snail.platform.framework.data.tenant.SnailTenantLineHandler;
 import com.snail.platform.framework.data.tenant.TenantAccessAuthorizer;
 import com.snail.platform.framework.data.tenant.TenantProvider;
 import com.snail.platform.framework.security.config.SnailSecurityProperties;
@@ -15,13 +16,17 @@ import com.snail.platform.framework.security.jwt.MultiIssuerJwtDecoder;
 import com.snail.platform.framework.security.jwt.TrustedIssuerRegistry;
 import com.snail.platform.framework.security.permission.PermissionChecker;
 import com.snail.platform.framework.security.permission.PrincipalPermissionChecker;
+import com.snail.platform.framework.security.permission.ResourceInstancePermissionChecker;
+import com.snail.platform.framework.security.permission.ResourceInstancePermissionService;
 import com.snail.platform.framework.security.principal.PlatformPrincipalConverter;
 import com.snail.platform.framework.security.task.SystemIdentityManager;
 import com.snail.platform.framework.web.WebFilterOrder;
 import com.snail.platform.framework.web.error.SnailErrorWriter;
 import java.util.List;
+import java.util.function.Supplier;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.AutoConfigureBefore;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingClass;
@@ -59,6 +64,10 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
  */
 @AutoConfiguration(before =
         org.springframework.boot.security.autoconfigure.web.servlet.ServletWebSecurityAutoConfiguration.class)
+@AutoConfigureBefore(name = {
+        "com.snail.platform.framework.data.DataAutoConfiguration",
+        "com.snail.platform.framework.data.SnailMybatisAutoConfiguration"
+})
 @ConditionalOnClass(JwtDecoder.class)
 @ConditionalOnProperty(prefix = "snail.security", name = "enabled", havingValue = "true", matchIfMissing = true)
 @EnableConfigurationProperties(SnailSecurityProperties.class)
@@ -85,6 +94,19 @@ public class SecurityAutoConfiguration {
     @ConditionalOnMissingBean
     public PermissionChecker snailPermissionChecker(SecurityContextFacade securityContextFacade) {
         return new PrincipalPermissionChecker(securityContextFacade);
+    }
+
+    /**
+     * 注册资源实例权限默认拒绝判定服务；未注册检查器时所有资源实例权限请求均被拒绝。
+     *
+     * @param checkers 应用注册的资源实例权限检查器
+     * @return 资源实例权限服务
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public ResourceInstancePermissionService snailResourceInstancePermissionService(
+            ObjectProvider<ResourceInstancePermissionChecker> checkers) {
+        return new ResourceInstancePermissionService(checkers.stream().toList());
     }
 
     /**
@@ -244,22 +266,22 @@ public class SecurityAutoConfiguration {
              *
              * @param http HttpSecurity 构建器
              * @param properties 安全配置
-             * @param principalConverter 主体转换器
-             * @param multiIssuerJwtDecoder 多发行方解码器
-             * @param authenticationEntryPoint 认证入口
-             * @param accessDeniedHandler 拒权处理器
-             * @return 安全过滤链
-             * @throws Exception 构建失败
-             */
-            @Bean
-            @ConditionalOnMissingBean(SecurityFilterChain.class)
-            public SecurityFilterChain snailSecurityFilterChain(
-                    HttpSecurity http,
-                    SnailSecurityProperties properties,
-                    PlatformPrincipalConverter principalConverter,
-                    MultiIssuerJwtDecoder multiIssuerJwtDecoder,
-                    com.snail.platform.framework.security.web.SnailAuthenticationEntryPoint authenticationEntryPoint,
-                    com.snail.platform.framework.security.web.SnailAccessDeniedHandler accessDeniedHandler)
+     * @param principalConverter 主体转换器
+     * @param jwtDecoder JWT 解码器（默认多发行方解码器，可由应用显式覆盖）
+     * @param authenticationEntryPoint 认证入口
+     * @param accessDeniedHandler 拒权处理器
+     * @return 安全过滤链
+     * @throws Exception 构建失败
+     */
+    @Bean
+    @ConditionalOnMissingBean(SecurityFilterChain.class)
+    public SecurityFilterChain snailSecurityFilterChain(
+            HttpSecurity http,
+            SnailSecurityProperties properties,
+            PlatformPrincipalConverter principalConverter,
+            JwtDecoder jwtDecoder,
+            com.snail.platform.framework.security.web.SnailAuthenticationEntryPoint authenticationEntryPoint,
+            com.snail.platform.framework.security.web.SnailAccessDeniedHandler accessDeniedHandler)
                     throws Exception {
                 List<String> permitPaths = properties.getPermitPaths();
                 http
@@ -279,7 +301,7 @@ public class SecurityAutoConfiguration {
                                 .authenticationEntryPoint(authenticationEntryPoint)
                                 .accessDeniedHandler(accessDeniedHandler)
                                 .jwt(jwt -> jwt
-                                        .decoder(multiIssuerJwtDecoder)
+                                        .decoder(jwtDecoder)
                                         .jwtAuthenticationConverter(principalConverter)));
                 return http.build();
             }
@@ -326,15 +348,22 @@ public class SecurityAutoConfiguration {
         }
 
         /**
-         * 注册可信租户提供者。
+         * 注册可信租户提供者；受控跨租户执行入口绑定目标租户时，优先返回该受控绑定租户。
          *
          * @param securityContextFacade 安全上下文门面
+         * @param tenantHandlerProvider 数据层租户处理器，按需延迟解析以避免循环依赖
          * @return 可信租户提供者
          */
         @Bean
         @ConditionalOnMissingBean(TenantProvider.class)
-        public TenantProvider snailSecurityTenantProvider(SecurityContextFacade securityContextFacade) {
-            return new SecurityTenantProvider(securityContextFacade);
+        public TenantProvider snailSecurityTenantProvider(
+                SecurityContextFacade securityContextFacade,
+                ObjectProvider<SnailTenantLineHandler> tenantHandlerProvider) {
+            Supplier<Long> controlledTenantSupplier = () -> {
+                SnailTenantLineHandler handler = tenantHandlerProvider.getIfAvailable();
+                return handler == null ? null : handler.currentScopedTenantId();
+            };
+            return new SecurityTenantProvider(securityContextFacade, controlledTenantSupplier);
         }
 
         /**

@@ -93,6 +93,20 @@ class PlatformPrincipalTest {
     }
 
     @Test
+    void shouldRejectInvalidSystemPrincipalFields() {
+        assertThatThrownBy(() -> new PlatformPrincipal(
+                PrincipalType.SYSTEM, null, "system-principal", "local", "maintenance",
+                null, null, "system", null, Set.of(), Set.of()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("userId");
+        assertThatThrownBy(() -> new PlatformPrincipal(
+                PrincipalType.SYSTEM, 99L, "system-principal", "local", " ",
+                null, null, "system", null, Set.of(), Set.of()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("displayName");
+    }
+
+    @Test
     void shouldDefaultCollectionsToEmpty() {
         PlatformPrincipal principal = new PlatformPrincipal(
                 PrincipalType.CLIENT, null, "sub", "https://iam.example.com", null,

@@ -88,6 +88,18 @@ class SecurityDataAdaptersTest {
     }
 
     @Test
+    void tenantProviderShouldPreferDataLayerControlledScopedTenant() {
+        try (IdentityScope scope = IdentityScope.open(user(1L, 10L, Set.of(), Set.of()))) {
+            TenantProvider provider = new SecurityTenantProvider(facade, () -> 30L);
+            assertThat(provider.currentTenantId()).isEqualTo(30L);
+            // 无受控绑定时回退主体自身租户
+            TenantProvider withoutControlled =
+                    new SecurityTenantProvider(facade, () -> null);
+            assertThat(withoutControlled.currentTenantId()).isEqualTo(10L);
+        }
+    }
+
+    @Test
     void tenantAccessAuthorizerShouldAllowOnlyCurrentOrAuthorizedTenants() {
         SystemIdentityManager systemIdentityManager = systemManager();
         TenantAccessAuthorizer authorizer = new SecurityTenantAccessAuthorizer(facade, systemIdentityManager);

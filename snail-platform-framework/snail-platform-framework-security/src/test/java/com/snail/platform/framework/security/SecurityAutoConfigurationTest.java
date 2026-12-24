@@ -11,6 +11,7 @@ import com.snail.platform.framework.security.data.DataPermissionService;
 import com.snail.platform.framework.security.jwt.MultiIssuerJwtDecoder;
 import com.snail.platform.framework.security.jwt.TrustedIssuerRegistry;
 import com.snail.platform.framework.security.permission.PermissionChecker;
+import com.snail.platform.framework.security.permission.ResourceInstancePermissionService;
 import com.snail.platform.framework.security.principal.PlatformPrincipalConverter;
 import com.snail.platform.framework.security.task.SystemIdentityManager;
 import com.snail.platform.framework.web.WebFilterOrder;
@@ -24,6 +25,8 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.security.oauth2.jwt.BadJwtException;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.web.SecurityFilterChain;
 
 /**
@@ -35,7 +38,8 @@ class SecurityAutoConfigurationTest {
             "snail.security.issuers.iam.issuer-uri=https://iam.test",
             "snail.security.issuers.iam.jwk-set-uri=http://127.0.0.1:1/jwks",
             "snail.security.issuers.iam.audiences=erp-platform",
-            "snail.security.issuers.iam.algorithms=RS256"};
+            "snail.security.issuers.iam.algorithms=RS256",
+            "snail.security.allow-insecure-localhost=true"};
 
     private final WebApplicationContextRunner servletRunner = new WebApplicationContextRunner()
             .withConfiguration(AutoConfigurations.of(
@@ -63,6 +67,7 @@ class SecurityAutoConfigurationTest {
             assertThat(context).hasNotFailed();
             assertThat(context).hasSingleBean(SecurityContextFacade.class);
             assertThat(context).hasSingleBean(PermissionChecker.class);
+            assertThat(context).hasSingleBean(ResourceInstancePermissionService.class);
             assertThat(context).hasSingleBean(PlatformPrincipalConverter.class);
             assertThat(context).hasSingleBean(TrustedIssuerRegistry.class);
             assertThat(context).hasSingleBean(MultiIssuerJwtDecoder.class);
@@ -119,6 +124,20 @@ class SecurityAutoConfigurationTest {
                 .run(context -> {
                     assertThat(context).hasNotFailed();
                     assertThat(context.getBean(SecurityContextFacade.class)).isSameAs(custom);
+                });
+    }
+
+    @Test
+    void shouldUseUserProvidedJwtDecoderWithoutStartingFailure() {
+        JwtDecoder custom = token -> {
+            throw new BadJwtException("custom decoder");
+        };
+        servletRunner.withBean("customJwtDecoder", JwtDecoder.class, () -> custom)
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context).hasSingleBean(JwtDecoder.class);
+                    assertThat(context.getBean(JwtDecoder.class)).isSameAs(custom);
+                    assertThat(context).hasSingleBean(SecurityFilterChain.class);
                 });
     }
 

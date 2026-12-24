@@ -33,18 +33,20 @@ public enum PrincipalType {
     }
 
     /**
-     * 按令牌声明编码解析主体类型；未知编码直接拒绝。
+     * 按令牌声明编码解析主体类型；令牌只接受 user 与 client，未知编码与 system 编码均拒绝。
      *
      * @param code 令牌声明编码
      * @return 主体类型
      * @throws IllegalArgumentException 编码不在 user/client 白名单内时抛出
      */
     public static PrincipalType fromClaim(String code) {
-        for (PrincipalType type : values()) {
-            if (type.code.equals(code)) {
-                return type;
-            }
+        if (USER.code.equals(code)) {
+            return USER;
         }
+        if (CLIENT.code.equals(code)) {
+            return CLIENT;
+        }
+        // SYSTEM 只能由本地受信任系统主体管理器构造，不得来自任何令牌声明
         throw new IllegalArgumentException("principal_type claim must be user or client");
     }
 }

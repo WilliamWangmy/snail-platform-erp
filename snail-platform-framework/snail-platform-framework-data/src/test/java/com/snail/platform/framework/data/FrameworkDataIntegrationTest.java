@@ -278,14 +278,16 @@ class FrameworkDataIntegrationTest {
                 events::add,
                 testClock());
 
-        // 执行期间外部提供者仍为租户 11，Mapper 则按作用域绑定的目标租户 22 查询；用途两端空白应被规范化。
+        // 执行期间外部提供者仍为租户 11，数据层受控绑定为 22，Mapper 按目标租户查询；用途两端空白应被规范化。
         List<Item> report = executor.execute(
                 22L, "  report  ", "quarterly settlement", () -> {
                     assertThat(tenant.get()).isEqualTo(11L);
+                    assertThat(tenantHandler.currentScopedTenantId()).isEqualTo(22L);
                     return mapper.selectList(null);
                 });
 
-        // 目标租户下查询为空；退出后作用域恢复为租户 11，能再次看到 tenant-a。
+        // 目标租户下查询为空；退出后受控绑定清理、作用域恢复为租户 11，能再次看到 tenant-a。
+        assertThat(tenantHandler.currentScopedTenantId()).isNull();
         assertThat(report).isEmpty();
         assertThat(mapper.selectList(null)).extracting(Item::getName).containsExactly("tenant-a");
         // 成功事件记录规范化后的主体、用途、原因、目标租户与测试时刻。

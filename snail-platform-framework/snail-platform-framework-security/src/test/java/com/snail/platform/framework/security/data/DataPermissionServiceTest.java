@@ -162,6 +162,6 @@ class DataPermissionServiceTest {
                 .isInstanceOf(IllegalArgumentException.class);
         assertThat(new DataPermissionDecision(false, List.of()).scopes()).isEmpty();
         assertThat(new DataPermissionScope.Organizations(Set.of(3L, 4L)).organizationIds())
-                .containsExactly(3L, 4L);
+                .containsExactlyInAnyOrder(3L, 4L);
     }
 }

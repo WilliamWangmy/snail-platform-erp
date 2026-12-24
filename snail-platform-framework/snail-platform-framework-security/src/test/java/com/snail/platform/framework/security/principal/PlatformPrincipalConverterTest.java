@@ -114,4 +114,12 @@ class PlatformPrincipalConverterTest {
         assertThatThrownBy(() -> converter.convert(jwt(claims)))
                 .isInstanceOf(InvalidBearerTokenException.class);
     }
+
+    @Test
+    void shouldRejectSystemPrincipalTypeClaim() {
+        Map<String, Object> claims = userClaims();
+        claims.put("principal_type", "system");
+        assertThatThrownBy(() -> converter.convert(jwt(claims)))
+                .isInstanceOf(InvalidBearerTokenException.class);
+    }
 }

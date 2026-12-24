@@ -71,12 +71,38 @@ class SnailSecurityPropertiesTest {
     }
 
     @Test
-    void shouldAllowHttpOnlyForLocalhostTestConfiguration() {
+    void shouldRejectInsecureLocalhostUnlessExplicitlyAllowed() {
         SnailSecurityProperties properties = validProperties();
         SnailSecurityProperties.IssuerProperties issuer = properties.getIssuers().get("iam");
         issuer.setIssuerUri("http://localhost:8081");
         issuer.setJwkSetUri("http://127.0.0.1:8081/jwks");
+        assertThatThrownBy(properties::validate)
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("snail.security.allow-insecure-localhost");
+    }
+
+    @Test
+    void shouldAllowHttpOnlyForLocalhostTestConfiguration() {
+        SnailSecurityProperties properties = validProperties();
+        properties.setAllowInsecureLocalhost(true);
+        SnailSecurityProperties.IssuerProperties issuer = properties.getIssuers().get("iam");
+        issuer.setIssuerUri("http://localhost:8081");
+        issuer.setJwkSetUri("http://127.0.0.1:8081/jwks");
         assertThatCode(properties::validate).doesNotThrowAnyException();
+    }
+
+    @Test
+    void shouldRejectDuplicateIssuerUriAfterTrim() {
+        SnailSecurityProperties properties = validProperties();
+        SnailSecurityProperties.IssuerProperties second = new SnailSecurityProperties.IssuerProperties();
+        second.setIssuerUri(" https://iam.example.com ");
+        second.setJwkSetUri("https://other.example.com/jwks");
+        second.setAudiences(List.of("other"));
+        second.setAlgorithms(List.of("RS256"));
+        properties.getIssuers().put("other", second);
+        assertThatThrownBy(properties::validate)
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("重复");
     }
 
     @Test
@@ -146,6 +172,16 @@ class SnailSecurityPropertiesTest {
         properties.getJwk().setConnectTimeout(Duration.ofSeconds(11));
         assertThatThrownBy(properties::validate)
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void shouldRejectCacheTtlNotGreaterThanMinRefreshInterval() {
+        SnailSecurityProperties properties = validProperties();
+        properties.getJwk().setCacheTtl(Duration.ofSeconds(30));
+        properties.getJwk().setMinRefreshInterval(Duration.ofSeconds(30));
+        assertThatThrownBy(properties::validate)
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("snail.security.jwk.cache-ttl");
     }
 
     @Test

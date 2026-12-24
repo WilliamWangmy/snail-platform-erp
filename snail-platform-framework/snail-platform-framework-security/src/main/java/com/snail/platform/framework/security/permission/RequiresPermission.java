@@ -19,7 +19,7 @@ import java.lang.annotation.Target;
 public @interface RequiresPermission {
 
     /**
-     * 所需权限码集合；全部满足才放行，空集视为未声明、仍须独立满足认证与业务访问控制要求。
+     * 所需权限码集合；全部满足才放行，显式空集按失败关闭拒绝。
      *
      * @return 权限码数组
      */

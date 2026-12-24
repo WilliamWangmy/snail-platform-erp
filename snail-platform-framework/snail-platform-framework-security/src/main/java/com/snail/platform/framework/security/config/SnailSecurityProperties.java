@@ -60,6 +60,12 @@ public class SnailSecurityProperties implements InitializingBean {
     /** 无用户系统任务的显式系统主体；未配置时相关任务必须拒绝执行。 */
     private SystemPrincipalProperties systemPrincipal;
 
+    /**
+     * 是否显式允许本机回环地址使用 HTTP 作为 issuer-uri / jwk-set-uri；
+     * 默认 false，仅测试配置可显式开启，生产配置必须使用 HTTPS。
+     */
+    private boolean allowInsecureLocalhost = false;
+
     @Override
     public void afterPropertiesSet() {
         validate();
@@ -112,6 +118,11 @@ public class SnailSecurityProperties implements InitializingBean {
                 MAX_JWK_CACHE_TTL, "必须为正有限值");
         requirePositiveDuration("snail.security.jwk.min-refresh-interval", jwk.getMinRefreshInterval(),
                 MAX_JWK_MIN_REFRESH_INTERVAL, "必须为正有限值");
+        if (jwk.getCacheTtl().compareTo(jwk.getMinRefreshInterval()) <= 0) {
+            // Nimbus JWKSourceBuilder 要求限频间隔严格小于缓存 TTL，提前按配置路径报错
+            throw invalidValue("snail.security.jwk.cache-ttl", jwk.getCacheTtl(),
+                    "必须大于 snail.security.jwk.min-refresh-interval");
+        }
     }
 
     private void validateSystemPrincipal() {
@@ -170,7 +181,7 @@ public class SnailSecurityProperties implements InitializingBean {
             URI jwkSetUri = requireAbsoluteUri(issuerPath + ".jwk-set-uri", issuer.getJwkSetUri());
             requireHttps(issuerPath + ".issuer-uri", issuerUri);
             requireHttps(issuerPath + ".jwk-set-uri", jwkSetUri);
-            if (!issuerUris.add(issuer.getIssuerUri())) {
+            if (!issuerUris.add(issuer.getIssuerUri().trim())) {
                 throw new IllegalArgumentException(
                         "配置项 " + issuerPath + ".issuer-uri 与其他发行方重复，一个 issuer-uri 只能属于一个发行方逻辑名");
             }
@@ -206,11 +217,13 @@ public class SnailSecurityProperties implements InitializingBean {
     private void requireHttps(String propertyPath, URI uri) {
         String host = uri.getHost();
         boolean localhost = "localhost".equalsIgnoreCase(host) || "127.0.0.1".equals(host);
-        // 生产配置必须使用 HTTPS；测试环境的例外只能来自显式配置的本地地址
-        if ("https".equalsIgnoreCase(uri.getScheme()) || (localhost && "http".equalsIgnoreCase(uri.getScheme()))) {
+        // 生产配置必须使用 HTTPS；测试环境的例外必须由显式配置 allow-insecure-localhost 开启
+        boolean insecureLocalhostAllowed = allowInsecureLocalhost && localhost;
+        if ("https".equalsIgnoreCase(uri.getScheme())
+                || (insecureLocalhostAllowed && "http".equalsIgnoreCase(uri.getScheme()))) {
             return;
         }
-        throw invalidValue(propertyPath, uri, "必须使用 HTTPS（仅本机测试配置允许 http）");
+        throw invalidValue(propertyPath, uri, "必须使用 HTTPS（测试环境需显式开启 snail.security.allow-insecure-localhost）");
     }
 
     private void requireNonEmptyList(String propertyPath, List<String> values, String reason) {
@@ -283,6 +296,14 @@ public class SnailSecurityProperties implements InitializingBean {
 
     public void setSystemPrincipal(SystemPrincipalProperties systemPrincipal) {
         this.systemPrincipal = systemPrincipal;
+    }
+
+    public boolean isAllowInsecureLocalhost() {
+        return allowInsecureLocalhost;
+    }
+
+    public void setAllowInsecureLocalhost(boolean allowInsecureLocalhost) {
+        this.allowInsecureLocalhost = allowInsecureLocalhost;
     }
 
     /** 单个可信发行方配置。 */
