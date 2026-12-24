@@ -1,5 +1,6 @@
 package com.snail.platform.framework.bootstrap.deployment;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -174,6 +175,12 @@ public class SnailDeploymentProperties {
         /** direct 模式下的服务地址。 */
         private String url;
 
+        /** 建立远程连接的最长等待时间，直连和发现模式必填。 */
+        private Duration connectTimeout;
+
+        /** 单次远程调用的响应等待时间，直连和发现模式必填。 */
+        private Duration responseTimeout;
+
         public String getMode() {
             return mode;
         }
@@ -188,6 +195,22 @@ public class SnailDeploymentProperties {
 
         public void setUrl(String url) {
             this.url = url;
+        }
+
+        public Duration getConnectTimeout() {
+            return connectTimeout;
+        }
+
+        public void setConnectTimeout(Duration connectTimeout) {
+            this.connectTimeout = connectTimeout;
+        }
+
+        public Duration getResponseTimeout() {
+            return responseTimeout;
+        }
+
+        public void setResponseTimeout(Duration responseTimeout) {
+            this.responseTimeout = responseTimeout;
         }
     }
 
