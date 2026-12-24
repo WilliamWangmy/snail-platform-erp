@@ -114,11 +114,6 @@ snail-platform-erp/
 │   ├── snail-platform-framework-security/        # 无状态安全基础：多发行方 JWT、安全上下文、权限与数据/租户适配
 │   ├── snail-platform-framework-i18n/            # 国际化配置、消息解析与 Locale 上下文
 │   ├── snail-platform-framework-event/           # 领域事件信封与发布端口
-│   ├── snail-platform-framework-remote/          # 服务调用模式抽象
-│   ├── snail-platform-framework-remote-nacos/    # Nacos 服务发现适配（可选）
-│   ├── snail-platform-framework-event-rabbitmq/  # RabbitMQ 事件总线适配（可选）
-│   ├── snail-platform-framework-event-rocketmq/  # RocketMQ 事件总线适配（可选）
-│   ├── snail-platform-framework-config-nacos/    # Nacos 配置中心适配（可选）
 │   ├── snail-platform-framework-archunit/        # 可复用 ArchUnit 架构规则
 │   └── snail-platform-framework-test/            # 测试基座
 ├── snail-platform-modules/                  # 业务与平台服务模块
@@ -159,9 +154,6 @@ snail-erp-purchase/
 | `framework-data` | 模块 Schema 解析、共享/独立数据源与本地事务、Flyway 迁移注册、MyBatis-Plus 持久化底座、分页与安全排序、多租户行级隔离、审计填充、运行观测 | 已实现（H2 自动化测试通过，真实 MySQL 集成验收待执行） |
 | `framework-security` | 多发行方 JWT 资源服务器、不可变主体与只读安全上下文、功能权限与资源实例权限扩展、数据/审计/租户适配、数据权限扩展 SPI、异步与系统任务身份绑定 | 已实现（自动化测试通过，真实 Keycloak/JWKS 端到端验收待执行） |
 | `framework-event` | 领域事件信封与发布端口 | 端口已定义 |
-| `framework-remote` | 本地/直连/Nacos 调用模式抽象 | 模式枚举已定义 |
-| `framework-remote-nacos` / `framework-config-nacos` | Nacos 服务发现与配置中心可选适配 | 占位 |
-| `framework-event-rabbitmq` / `framework-event-rocketmq` | RabbitMQ / RocketMQ 事件总线可选适配 | 占位 |
 | `framework-archunit` | 可复用架构约束规则 | 基础规则已定义 |
 | `framework-test` | 测试 Profile 与公共测试配置入口 | 占位 |
 
@@ -344,7 +336,7 @@ bash scripts/bump-version.sh service snail-erp-purchase 1.2.0-SNAPSHOT
 
 - 已完成 Monorepo 工程骨架、BOM 版本治理、模块模板、模块元数据与装配组合骨架；
 - 已实现 `framework-core`、`framework-bootstrap`、`framework-i18n`、`framework-web`、`framework-data` 与 `framework-security`，并提供自动化测试；`framework-data` 的真实 MySQL 8.4 Testcontainers 验收与 `framework-security` 的真实 Keycloak/JWKS 端到端验收待执行；
-- 事件/远程适配器、测试基座与部分 ArchUnit 规则仍为占位或基础版本；
+- 领域事件端口、测试基座与部分 ArchUnit 规则仍为占位或基础版本；消息中间件与配置中心由业务应用按需引入官方客户端，框架不再保留独立适配占位模块；
 - 平台底座与 ERP 业务服务模块当前仅保留契约包结构、自动装配入口与元数据，业务功能待专项详细设计后实现。
 
 后续建设按依赖驱动分批次推进（详见《系统划分与服务建设方案》）：
@@ -355,7 +347,7 @@ bash scripts/bump-version.sh service snail-erp-purchase 1.2.0-SNAPSHOT
 4. **第四批 · 执行与协同**：erp-wms、erp-mom、erp-scm
 5. **第五批 · 数据洞察**：platform-data（CDC 接入后建设指标与看板）
 
-框架侧后续重点包括安全认证鉴权、领域事件与 Outbox、远程调用适配、Nacos/RabbitMQ/RocketMQ 可选适配器以及测试基座完善。
+框架侧后续重点包括安全认证鉴权、领域事件与 Outbox、远程调用服务端协议及治理、测试基座完善；Nacos、RabbitMQ、RocketMQ 由业务应用按需引入官方客户端，不再预设独立框架适配模块。
 
 ## 贡献指南
 
@@ -366,7 +358,7 @@ bash scripts/bump-version.sh service snail-erp-purchase 1.2.0-SNAPSHOT
    - 服务间只能依赖其他服务的 `api` 模块，禁止依赖其他服务的 `core`；
    - `api` 模块保持轻依赖，不得依赖持久化框架、Web 实现或数据库实体；
    - 禁止跨 Schema 联表、跨服务外键与直接写其他服务的表；
-   - 可选基础设施依赖只能出现在对应可选适配模块或构建 Profile 中。
+   - 基础设施客户端（Nacos、RabbitMQ、RocketMQ）不在框架模块内预设独立适配层；确需集成时由业务应用或独立适配层按需引入，框架核心与业务 `core` 不得形成对它们的必选依赖。
 3. **保持分层结构**：`core` 模块按 `application / domain / infrastructure / config` 组织；Starter 只负责自动装配、配置属性与模块元数据。
 4. **测试与门禁**：提交前请确保 `mvn -B test` 与 `bash scripts/verify-arch.sh` 通过；新增框架能力应补充对应单元测试或集成测试。
 5. **国际化与契约**：错误响应使用稳定错误码与本地化消息；业务逻辑不得依赖中文文案进行判断；消息资源按 `zh-CN` / `en-US` 同步维护。

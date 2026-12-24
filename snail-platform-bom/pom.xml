@@ -292,41 +292,6 @@
                 <version>${revision}</version>
             </dependency>
 
-            <!-- 框架远程调用：本地/直连/Nacos 调用模式抽象 -->
-            <dependency>
-                <groupId>com.snail</groupId>
-                <artifactId>snail-platform-framework-remote</artifactId>
-                <version>${revision}</version>
-            </dependency>
-
-            <!-- 框架远程调用 Nacos 适配（可选） -->
-            <dependency>
-                <groupId>com.snail</groupId>
-                <artifactId>snail-platform-framework-remote-nacos</artifactId>
-                <version>${revision}</version>
-            </dependency>
-
-            <!-- 框架事件 RabbitMQ 适配（可选） -->
-            <dependency>
-                <groupId>com.snail</groupId>
-                <artifactId>snail-platform-framework-event-rabbitmq</artifactId>
-                <version>${revision}</version>
-            </dependency>
-
-            <!-- 框架事件 RocketMQ 适配（可选） -->
-            <dependency>
-                <groupId>com.snail</groupId>
-                <artifactId>snail-platform-framework-event-rocketmq</artifactId>
-                <version>${revision}</version>
-            </dependency>
-
-            <!-- 框架配置中心 Nacos 适配（可选） -->
-            <dependency>
-                <groupId>com.snail</groupId>
-                <artifactId>snail-platform-framework-config-nacos</artifactId>
-                <version>${revision}</version>
-            </dependency>
-
             <!-- 框架 ArchUnit：可复用架构约束规则 -->
             <dependency>
                 <groupId>com.snail</groupId>

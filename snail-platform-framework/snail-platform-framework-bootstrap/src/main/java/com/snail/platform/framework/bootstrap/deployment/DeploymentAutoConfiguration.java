@@ -39,20 +39,6 @@ public class DeploymentAutoConfiguration {
     }
 
     /**
-     * 注册由启动校验生成的唯一调用计划，供远程模块与运行时共用。
-     *
-     * @param properties 部署配置
-     * @param validator 配置属性校验器
-     * @return 已冻结的有效调用计划
-     */
-    @Bean
-    @ConditionalOnMissingBean
-    public EffectiveTransportPlan snailEffectiveTransportPlan(
-            SnailDeploymentProperties properties, DeploymentPropertiesValidator validator) {
-        return validator.validateAndPlan(properties);
-    }
-
-    /**
      * 注册模块元数据校验器。
      *
      * @return 元数据校验器

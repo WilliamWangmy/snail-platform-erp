@@ -58,15 +58,15 @@ Snail Platform ERP 的框架启动期装配与校验模块。
 | 采购模块缺少强依赖 MDM | 应用可能正常启动，直到执行业务才报空指针或表不存在 | 启动直接失败，明确提示 `snail-erp-purchase -> snail-platform-mdm` |
 | 采购模块缺少可选依赖审批 | 运行到审批功能时才发现不可用 | 启动成功并输出 WARN，报告标记能力降级 |
 | 两个模块声明同一个 Schema | 数据表混用或互相覆盖 | 装配阶段检测 Schema 冲突并拒绝启动 |
-| 调用模式拼写错误（如 `locl`） | 远程调用时才失败 | 启动阶段校验枚举并快速失败 |
+| 事件模式拼写错误（如 `outbox-lcal`） | 运行到事件发布时才发现不可用 | 启动阶段校验枚举并快速失败 |
 | 需要确认本次部署装配内容 | 只能翻 POM 和配置文件核对 | 启动日志输出模块、Schema、依赖与能力摘要 |
 
 ## 功能一览
 
 | 能力 | 说明 |
 | --- | --- |
-| 配置属性绑定 | `snail.deployment`、`snail.transport`、`snail.event`、`snail.gateway` |
-| 配置属性校验 | 模式枚举、`direct` 必填 URL、服务发现必填项、模块列表重复项 |
+| 配置属性绑定 | `snail.deployment`、`snail.event`、`snail.gateway` |
+| 配置属性校验 | 事件/网关模式枚举、模块列表重复项 |
 | 元数据加载 | 扫描 `classpath*:META-INF/snail-module.yml` 并解析 YAML |
 | 元数据注册 | 模块 id 唯一索引、重复/缺失 id 检测、扫描顺序保持 |
 | 元数据合法性校验 | 模块 id、能力、强弱依赖、Schema、迁移路径校验 |
@@ -131,8 +131,6 @@ snail:
       - snail-erp-inventory
       - snail-erp-common
       - snail-erp-bff-admin
-  transport:
-    default: local
   event:
     mode: outbox-local
   gateway:
@@ -144,7 +142,6 @@ snail:
 ```text
 === Snail Deployment Report ===
 deployment        : snail-trade-app
-transport mode    : local
 event mode        : outbox-local
 gateway provider  : nginx
 modules(6)        : snail-platform-iam, snail-platform-mdm, snail-erp-purchase, ...
@@ -164,7 +161,6 @@ result            : VALID
 com.snail.platform.framework.bootstrap
 ├── deployment
 │   ├── SnailDeploymentProperties      部署装配配置属性
-│   ├── TransportMode                  服务调用模式枚举
 │   ├── EventMode                      事件模式枚举
 │   ├── GatewayProvider                网关形态枚举
 │   ├── DeploymentPropertiesValidator  配置属性校验器
@@ -240,17 +236,6 @@ snail:
 | `snail.deployment.modules` | List\<String> | 空列表 | 启用模块 id 列表，不允许重复，至少一个 |
 | `snail.deployment.metadata-locations` | List\<String> | `classpath*:META-INF/snail-module.yml` | 模块元数据扫描位置 |
 
-### `snail.transport`
-
-| 属性 | 类型 | 默认值 | 说明 |
-| --- | --- | --- | --- |
-| `snail.transport.default` | String | `local` | 默认调用模式：`local` / `direct` / `nacos` |
-| `snail.transport.services.<service>.mode` | String | 继承默认模式 | 按依赖服务覆盖调用模式 |
-| `snail.transport.services.<service>.url` | String | 空 | `direct` 模式地址，声明 `direct` 时必填 |
-| `snail.transport.discovery.enabled` | Boolean | `false` | 是否启用服务发现 |
-| `snail.transport.discovery.provider` | String | 空 | 服务发现提供者，当前支持 `nacos` |
-| `snail.transport.discovery.server-addr` | String | 空 | 服务发现地址，启用发现时必填 |
-
 ### `snail.event` 与 `snail.gateway`
 
 | 属性 | 类型 | 默认值 | 说明 |
@@ -258,7 +243,7 @@ snail:
 | `snail.event.mode` | String | `outbox-local` | 事件模式：`outbox-local` / `mq` |
 | `snail.gateway.provider` | String | `none` | 网关形态：`nginx` / `apisix` / `none` |
 
-配置中存在非法模式值、`direct` 缺少 URL、启用服务发现缺少必填项时，应用启动阶段直接失败。
+配置中存在非法事件模式或网关形态时，应用启动阶段直接失败。
 
 ## 功能说明
 
@@ -320,7 +305,7 @@ snail:
 | 弱依赖缺失 | 启动成功，输出 WARN 并标记降级能力 |
 | 存在循环依赖 | 启动失败并输出环路径 |
 | 多个模块声明相同 Schema | 启动失败并列出冲突 |
-| 配置模式非法 / direct 缺 URL / discovery 缺必填项 | 启动失败并指出属性名 |
+| 事件模式或网关形态非法 | 启动失败并指出属性名 |
 | 扫描到未启用模块 | 启动成功，输出 WARN 提示配置漂移 |
 
 ### 通用上下文传播装配
@@ -373,7 +358,6 @@ executor.submit(() -> {
 | Web 过滤器、统一异常处理、HTTP 响应 | `framework-web` |
 | 数据源、Schema 创建、Flyway 迁移 | `framework-data` |
 | 登录人/租户/法人上下文、权限校验 | `framework-security` |
-| Feign/Nacos 远程调用实现 | `framework-remote` 及适配器 |
 | Outbox、MQ 发布消费 | `framework-event` 及适配器 |
 
 `framework-bootstrap` 不创建业务 Bean，不执行数据库迁移，也不连接消息队列或注册中心；除启动期的装配读取、校验与报告外，还为运行期异步任务提供通用上下文传播器的一次性装配。

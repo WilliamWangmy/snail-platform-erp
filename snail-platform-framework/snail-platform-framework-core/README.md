@@ -73,8 +73,7 @@ snail-platform-framework-core
         ├── framework-web
         ├── framework-data
         ├── framework-security
-        ├── framework-event
-        └── framework-remote
+        └── framework-event
         ▲
         └── 业务服务模块（core / starter）
 ```
@@ -426,7 +425,6 @@ boolean valid = CryptoUtils.sm2Verify(kp.getPublic(), data, signature);
 | 模块元数据、依赖闭包校验、部署报告 | `framework-bootstrap` |
 | MyBatis-Plus、数据源、Flyway、分页装配 | `framework-data` |
 | 事件信封、Outbox、MQ 适配 | `framework-event` 及适配器 |
-| local/direct/nacos 调用模式 | `framework-remote` 及适配器 |
 
 `framework-core` 禁止依赖 Web/Servlet、Security、JDBC/MyBatis/Flyway、Nacos/MQ/Redis 等基础设施模块，也不包含业务枚举、业务状态与业务值对象。
 

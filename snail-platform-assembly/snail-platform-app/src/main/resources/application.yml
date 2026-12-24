@@ -14,8 +14,6 @@ snail:
       - snail-platform-mdm
       - snail-platform-ipaas
       - snail-platform-data
-  transport:
-    default: local
   event:
     mode: outbox-local
   gateway:

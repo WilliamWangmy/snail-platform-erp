@@ -56,7 +56,6 @@ class DataObservabilityIntegrationTest {
                 MODULE, "Demo", null, null, null, List.of(SCHEMA), null);
         DeploymentReport report = new DeploymentReport(
                 "demo",
-                "monolith",
                 "none",
                 "none",
                 List.of(MODULE),

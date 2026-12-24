@@ -20,11 +20,6 @@
         <module>snail-platform-framework-security</module>
         <module>snail-platform-framework-i18n</module>
         <module>snail-platform-framework-event</module>
-        <module>snail-platform-framework-remote</module>
-        <module>snail-platform-framework-remote-nacos</module>
-        <module>snail-platform-framework-event-rabbitmq</module>
-        <module>snail-platform-framework-event-rocketmq</module>
-        <module>snail-platform-framework-config-nacos</module>
         <module>snail-platform-framework-archunit</module>
         <module>snail-platform-framework-test</module>
     </modules>

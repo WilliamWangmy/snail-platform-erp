@@ -287,14 +287,14 @@ TraceFilter(-300) → RequestContextFilter(-105, Boot 内置) → LocaleFilter(-
 | 认证、JWT、权限点、租户/法人上下文 | `framework-security` 与 IAM（复用 `SnailErrorWriter` 输出错误） |
 | 路由、限流熔断、灰度、WAF、跨域治理 | APISIX/Nginx/Sentinel 网关层 |
 | 页面聚合、字段裁剪、导出打印 | BFF admin/mobile |
-| 跨进程 Locale/traceId 传播载体 | `framework-remote`、`framework-event` |
+| 跨进程 Locale/traceId 传播载体 | `framework-event` |
 
 本模块不包含业务 Controller、不解析业务规则，也不依赖持久化、消息队列或注册中心。
 
 ## 设计约定
 
 - Locale 上下文以 Spring `LocaleContextHolder` 为唯一事实源，经 `SnailLocaleContext` 单次写入，不维护第二套 Locale 状态；
-- 请求语言本期唯一来源为 `Accept-Language`，跨进程传播由 framework-remote/event 按 canonical BCP 47 字符串处理；
+- 请求语言本期唯一来源为 `Accept-Language`，跨进程传播由 framework-event 按 canonical BCP 47 字符串处理；
 - 异常只携带错误码与占位参数，文案由本模块按 Locale 解析填充，禁止拼接错误响应体；
 - 模块错误文案随模块自带（`i18n/web/messages`），经 `snail.i18n.message-basename` 并入项目 MessageSource，不把框架文案写入 framework-i18n 公共资源包，也不占用业务模块资源路径；
 - 响应不泄漏异常堆栈、SQL、类名、内部路径或被拒绝的敏感值；

@@ -28,8 +28,6 @@ snail:
       - snail-erp-integration-adapter
       - snail-erp-bff-admin
       - snail-erp-bff-mobile
-  transport:
-    default: local
   event:
     mode: outbox-local
   gateway:

@@ -125,7 +125,6 @@ public final class DeploymentAssembler {
         // 组装完整装配报告；强依赖缺失与否由调用方通过 requireValid() 判定
         return new DeploymentReport(
                 properties.getDeployment().getName(),
-                properties.getTransport().getDefault(),
                 properties.getEvent().getMode(),
                 properties.getGateway().getProvider(),
                 List.copyOf(enabledIds),

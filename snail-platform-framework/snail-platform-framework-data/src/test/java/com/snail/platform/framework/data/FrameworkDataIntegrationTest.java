@@ -86,7 +86,7 @@ class FrameworkDataIntegrationTest {
         // 使用默认数据属性，并声明仅包含当前模块的单体部署报告。
         SnailDataProperties props = new SnailDataProperties();
         ModuleMetadata metadata = new ModuleMetadata(MODULE, "Demo", null, null, null, List.of(SCHEMA), null);
-        DeploymentReport report = new DeploymentReport("demo", "monolith", "none", "none",
+        DeploymentReport report = new DeploymentReport("demo", "none", "none",
                 List.of(MODULE), List.of(metadata), List.of(), List.of(), List.of(), List.of(SCHEMA),
                 Map.of(MODULE, List.of(SCHEMA)), List.of(), Set.of(), Set.of());
         ModuleSchemaRegistry schemas = new ModuleSchemaRegistry(report, props);

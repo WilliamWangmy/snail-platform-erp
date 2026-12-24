@@ -12,12 +12,11 @@ import java.util.StringJoiner;
 /**
  * 部署装配报告：一次装配校验产生的完整快照，用于启动日志输出与快速失败判定。
  *
- * <p>报告包含部署名称、运行模式、启用模块清单、依赖闭包结果、Schema 归属、
+ * <p>报告包含部署名称、事件模式、网关形态、启用模块清单、依赖闭包结果、Schema 归属、
  * 未启用模块、能力与降级能力信息。强依赖缺失或存在循环依赖时 {@link #requireValid()}
  * 抛出异常，使应用在上下文刷新阶段即启动失败。</p>
  *
  * @param deploymentName 部署单元名称（snail.deployment.name）
- * @param transportMode 服务调用模式（snail.transport.default）
  * @param eventMode 事件模式（snail.event.mode）
  * @param gatewayProvider 网关形态（snail.gateway.provider）
  * @param enabledModuleIds 启用模块 id 列表（保持配置顺序）
@@ -33,7 +32,6 @@ import java.util.StringJoiner;
  */
 public record DeploymentReport(
         String deploymentName,
-        String transportMode,
         String eventMode,
         String gatewayProvider,
         List<String> enabledModuleIds,
@@ -118,7 +116,6 @@ public record DeploymentReport(
         // 逐行组织摘要内容
         return "\n=== Snail Deployment Report ==="
                 + "\ndeployment        : " + deploymentName
-                + "\ntransport mode    : " + transportMode
                 + "\nevent mode        : " + eventMode
                 + "\ngateway provider  : " + gatewayProvider
                 + "\nmodules(" + enabledModuleIds.size() + ")        : " + moduleJoiner
