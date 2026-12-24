@@ -1,0 +1,339 @@
+package com.snail.platform.framework.event.relay;
+
+import com.snail.platform.framework.core.context.TraceContext;
+import com.snail.platform.framework.event.EventContractException;
+import com.snail.platform.framework.event.EventEnvelope;
+import com.snail.platform.framework.event.EventPermanentException;
+import com.snail.platform.framework.event.EventScope;
+import com.snail.platform.framework.event.config.EventModuleResources;
+import com.snail.platform.framework.event.config.SnailEventProperties;
+import com.snail.platform.framework.event.context.EventLocaleContext;
+import com.snail.platform.framework.event.context.EventTenantContext;
+import com.snail.platform.framework.event.retry.RetryPolicy;
+import com.snail.platform.framework.event.serial.EventJsonCodec;
+import com.snail.platform.framework.event.store.ClaimedDelivery;
+import com.snail.platform.framework.event.store.OutboxRepository;
+import com.snail.platform.framework.event.subscribe.EventSubscription;
+import com.snail.platform.framework.event.subscribe.EventSubscriptionRegistry;
+import com.snail.platform.framework.event.subscribe.InboxRepository;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.random.RandomGenerator;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * Outbox 中继：短事务领取、无事务分发、owner 栅栏回写与持久化失败退避。
+ */
+public final class OutboxRelay implements AutoCloseable {
+
+    /** 中继安全日志，只记录受控标识与异常类别。 */
+    private static final Logger LOGGER = LoggerFactory.getLogger(OutboxRelay.class);
+
+    /** 各业务模块事件数据资源。 */
+    private final Map<String, EventModuleResources> modules;
+    /** 冻结的本地订阅关系。 */
+    private final EventSubscriptionRegistry subscriptions;
+    /** JSON 编解码器。 */
+    private final EventJsonCodec codec;
+    /** 事件配置。 */
+    private final SnailEventProperties properties;
+    /** 可选租户适配。 */
+    private final EventTenantContext tenantContext;
+    /** 可选 Locale 适配。 */
+    private final EventLocaleContext localeContext;
+    /** 退避策略。 */
+    private final RetryPolicy retryPolicy;
+    /** 时钟。 */
+    private final Clock clock;
+    /** 有界分发线程池。 */
+    private final ThreadPoolExecutor workers;
+    /** 作用域恢复失败后停止继续复用的失败关闭标记。 */
+    private volatile boolean poisoned;
+
+    /**
+     * 创建中继。
+     *
+     * @param resources 全部启用模块的数据资源
+     * @param subscriptions 订阅注册表
+     * @param codec 编解码器
+     * @param properties 事件配置
+     * @param tenantContext 可选租户适配
+     * @param localeContext 可选 Locale 适配
+     * @param clock 时钟
+     */
+    public OutboxRelay(
+            Collection<EventModuleResources> resources,
+            EventSubscriptionRegistry subscriptions,
+            EventJsonCodec codec,
+            SnailEventProperties properties,
+            EventTenantContext tenantContext,
+            EventLocaleContext localeContext,
+            Clock clock) {
+        Objects.requireNonNull(resources, "resources");
+        Map<String, EventModuleResources> byModule = new LinkedHashMap<>();
+        for (EventModuleResources resource : resources) {
+            if (byModule.put(resource.moduleId(), resource) != null) {
+                throw new IllegalArgumentException("duplicate event module resource: " + resource.moduleId());
+            }
+        }
+        this.modules = Map.copyOf(byModule);
+        this.subscriptions = Objects.requireNonNull(subscriptions, "subscriptions");
+        this.codec = Objects.requireNonNull(codec, "codec");
+        this.properties = Objects.requireNonNull(properties, "properties");
+        this.tenantContext = tenantContext;
+        this.localeContext = localeContext;
+        this.clock = Objects.requireNonNull(clock, "clock");
+        this.retryPolicy = new RetryPolicy(properties.getRetry());
+        int workersCount = properties.getRelay().getWorkerCount();
+        this.workers = new ThreadPoolExecutor(
+                workersCount, workersCount, 0L, TimeUnit.MILLISECONDS,
+                new ArrayBlockingQueue<>(Math.max(1, properties.getRelay().getBatchSize())),
+                daemonFactory(), new ThreadPoolExecutor.CallerRunsPolicy());
+    }
+
+    /**
+     * 扫描全部模块并分发一轮到期任务。
+     *
+     * @return 本轮成功领取的任务数量
+     */
+    public int relayOnce() {
+        if (poisoned) {
+            throw new IllegalStateException("outbox relay is poisoned after context restore failure");
+        }
+        int totalClaimed = 0;
+        for (EventModuleResources resource : modules.values()) {
+            // 领取时再取时钟，避免前一个模块的处理耗时消耗后一个模块的租约。
+            Instant now = Instant.now(clock);
+            // 只领取可直接交给空闲 worker 的数量，避免任务在本地队列中未开始执行就先耗尽租约。
+            int limit = Math.min(properties.getRelay().getBatchSize(), properties.getRelay().getWorkerCount());
+            OutboxRepository repository = new OutboxRepository(resource.jdbcTemplate());
+            TransactionTemplate claimTx = requiresNew(resource.transactionManager());
+            List<ClaimedDelivery> claimed = claimTx.execute(
+                    status -> repository.claimBatch(
+                            resource.moduleId(), now, properties.getRelay().getLeaseDuration(), limit));
+            if (claimed == null) {
+                continue;
+            }
+            totalClaimed += claimed.size();
+            if (!claimed.isEmpty()) {
+                LOGGER.debug("event delivery claimed, producerModule={}, count={}, workerCount={}",
+                        resource.moduleId(), claimed.size(), properties.getRelay().getWorkerCount());
+            }
+            List<CompletableFuture<Void>> tasks = new ArrayList<>(claimed.size());
+            for (ClaimedDelivery delivery : claimed) {
+                tasks.add(CompletableFuture.runAsync(() -> process(resource, delivery), workers));
+            }
+            try {
+                CompletableFuture.allOf(tasks.toArray(CompletableFuture[]::new)).join();
+            } catch (RuntimeException e) {
+                throw new IllegalStateException("outbox relay round failed", e);
+            }
+        }
+        return totalClaimed;
+    }
+
+    private void process(EventModuleResources producer, ClaimedDelivery claimed) {
+        OutboxRepository producerRepo = new OutboxRepository(producer.jdbcTemplate());
+        Instant now = Instant.now(clock);
+        EventSubscription<?> subscription = subscriptions.find(claimed.consumerName()).orElse(null);
+        if (subscription == null
+                || !subscription.eventType().equals(claimed.eventType())
+                || subscription.version() != claimed.eventVersion()) {
+            producerRepo.dead(claimed, now, "EventContractException:missing-or-mismatched-subscription");
+            return;
+        }
+        if (claimed.scope() == EventScope.TENANT && tenantContext == null) {
+            producerRepo.dead(claimed, now, "EventContractException:missing-tenant-context");
+            return;
+        }
+        EventEnvelope<Object> event;
+        try {
+            Object decoded = codec.decode(claimed.payloadJson(), subscription.payloadType());
+            event = new EventEnvelope<>(
+                    claimed.eventId(), claimed.eventType(), claimed.eventVersion(), claimed.occurredAt(),
+                    claimed.scope(), claimed.tenantId(), claimed.traceId(), claimed.locale(),
+                    claimed.aggregateId(), decoded);
+        } catch (EventContractException e) {
+            producerRepo.dead(claimed, now, safeError(e));
+            return;
+        }
+        EventModuleResources consumer = modules.get(subscription.moduleId());
+        if (consumer == null) {
+            producerRepo.dead(claimed, now, "EventContractException:missing-consumer-module");
+            return;
+        }
+        String previousTrace = TraceContext.capture();
+        EventTenantContext.Scope tenantScope = null;
+        EventLocaleContext.Scope localeScope = null;
+        Throwable failure = null;
+        RuntimeException restoreFailure;
+        try {
+            if (tenantContext != null) {
+                tenantScope = tenantContext.openConsumerScope(event);
+            }
+            if (localeContext != null) {
+                localeScope = localeContext.open(event.locale());
+            }
+            TraceContext.restore(event.traceId());
+            consume(consumer, subscription, event);
+        } catch (Throwable caught) {
+            failure = caught;
+        } finally {
+            restoreFailure = restoreContext(localeScope, tenantScope, previousTrace);
+        }
+        if (restoreFailure != null) {
+            // 线程可能残留旧身份或 Locale，不再复用该中继并保留可重试的任务状态。
+            poisoned = true;
+            workers.shutdownNow();
+            LOGGER.error("event consumer context restore failed, type={}", safeError(restoreFailure));
+            if (failure != null) {
+                restoreFailure.addSuppressed(failure);
+            }
+            recordFailure(producerRepo, claimed, restoreFailure);
+            throw new IllegalStateException("event consumer context restore failed", restoreFailure);
+        }
+        if (failure != null) {
+            if (failure instanceof Error error) {
+                throw error;
+            }
+            recordFailure(producerRepo, claimed, failure);
+            return;
+        }
+        if (!producerRepo.complete(claimed, Instant.now(clock))) {
+            LOGGER.warn("event delivery completion rejected by owner lease fence, eventId={}, consumer={}",
+                    event.eventId(), subscription.consumerName());
+        } else {
+            LOGGER.debug("event delivery completed, eventId={}, eventType={}, version={}, consumer={}, attempt={}, traceId={}",
+                    event.eventId(), event.eventType(), event.version(), subscription.consumerName(),
+                    claimed.attemptCount(), event.traceId());
+        }
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private void consume(EventModuleResources consumer, EventSubscription subscription, EventEnvelope<?> event) {
+        TransactionTemplate tx = requiresNew(consumer.transactionManager());
+        tx.executeWithoutResult(status -> {
+            InboxRepository inbox = new InboxRepository(consumer.jdbcTemplate());
+            if (!inbox.tryStart(subscription.consumerName(), event.eventId(), Instant.now(clock))) {
+                return;
+            }
+            ((EventSubscription) subscription).onEvent(event);
+        });
+    }
+
+    private void recordFailure(OutboxRepository repository, ClaimedDelivery claimed, Throwable failure) {
+        Instant now = Instant.now(clock);
+        boolean permanent = failure instanceof EventPermanentException
+                || failure instanceof EventContractException
+                || failure instanceof SecurityException;
+        String error = safeError(failure);
+        if (permanent || claimed.attemptCount() >= properties.getRetry().getMaxAttempts()) {
+            repository.dead(claimed, now, error);
+            LOGGER.warn("event delivery failed, eventId={}, eventType={}, version={}, consumer={}, attempt={}, result=DEAD, error={}, traceId={}",
+                    claimed.eventId(), claimed.eventType(), claimed.eventVersion(), claimed.consumerName(),
+                    claimed.attemptCount(), error, claimed.traceId());
+            return;
+        }
+        Instant next = retryPolicy.nextAttempt(now, claimed.attemptCount(), RandomGenerator.getDefault());
+        repository.retry(claimed, now, next, error);
+        LOGGER.warn("event delivery failed, eventId={}, eventType={}, version={}, consumer={}, attempt={}, result=RETRY_WAIT, error={}, traceId={}",
+                claimed.eventId(), claimed.eventType(), claimed.eventVersion(), claimed.consumerName(),
+                claimed.attemptCount(), error, claimed.traceId());
+    }
+
+    private static String safeError(Throwable failure) {
+        String name = failure.getClass().getSimpleName();
+        return name.length() <= 128 ? name : name.substring(0, 128);
+    }
+
+    private static TransactionTemplate requiresNew(PlatformTransactionManager manager) {
+        TransactionTemplate template = new TransactionTemplate(manager);
+        template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        return template;
+    }
+
+    private static RuntimeException restoreContext(
+            EventLocaleContext.Scope localeScope,
+            EventTenantContext.Scope tenantScope,
+            String previousTrace) {
+        RuntimeException failure = null;
+        try {
+            if (localeScope != null) {
+                localeScope.close();
+            }
+        } catch (RuntimeException caught) {
+            failure = caught;
+        }
+        try {
+            if (tenantScope != null) {
+                tenantScope.close();
+            }
+        } catch (RuntimeException caught) {
+            if (failure == null) {
+                failure = caught;
+            } else {
+                failure.addSuppressed(caught);
+            }
+        }
+        try {
+            TraceContext.restore(previousTrace);
+        } catch (RuntimeException caught) {
+            if (failure == null) {
+                failure = caught;
+            } else {
+                failure.addSuppressed(caught);
+            }
+        }
+        return failure;
+    }
+
+    private static java.util.concurrent.ThreadFactory daemonFactory() {
+        AtomicInteger sequence = new AtomicInteger();
+        return runnable -> {
+            Thread thread = new Thread(runnable, "snail-event-relay-" + sequence.incrementAndGet());
+            thread.setDaemon(true);
+            return thread;
+        };
+    }
+
+    @Override
+    public void close() {
+        poisoned = true;
+        workers.shutdown();
+        try {
+            if (!workers.awaitTermination(5, TimeUnit.SECONDS)) {
+                workers.shutdownNow();
+                if (!workers.awaitTermination(5, TimeUnit.SECONDS)) {
+                    LOGGER.error("event relay worker threads did not terminate after shutdown");
+                }
+            }
+        } catch (InterruptedException e) {
+            workers.shutdownNow();
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /**
+     * 是否已因作用域恢复失败或关闭而拒绝继续领取任务。
+     *
+     * @return 已失败关闭时为 true
+     */
+    public boolean isPoisoned() {
+        return poisoned;
+    }
+}

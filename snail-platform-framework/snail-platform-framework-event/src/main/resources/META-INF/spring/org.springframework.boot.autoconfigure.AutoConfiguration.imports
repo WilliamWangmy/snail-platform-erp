@@ -1,0 +1,2 @@
+com.snail.platform.framework.event.config.SnailEventAutoConfiguration
+com.snail.platform.framework.event.observe.SnailEventObservabilityAutoConfiguration

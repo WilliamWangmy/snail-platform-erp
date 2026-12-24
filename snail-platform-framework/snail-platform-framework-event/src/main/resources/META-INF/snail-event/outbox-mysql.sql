@@ -1,0 +1,45 @@
+-- snail-platform-framework-event 生产模块 Outbox 表（MySQL 8.4，经模块 Flyway 迁移执行）
+CREATE TABLE outbox_event (
+    event_id CHAR(36) NOT NULL,
+    producer_module VARCHAR(64) NOT NULL,
+    event_type VARCHAR(160) NOT NULL,
+    event_version INT NOT NULL,
+    aggregate_id VARCHAR(128) NOT NULL,
+    scope VARCHAR(16) NOT NULL,
+    tenant_id BIGINT NULL,
+    trace_id VARCHAR(64) NULL,
+    locale VARCHAR(35) NULL,
+    occurred_at DATETIME(6) NOT NULL,
+    payload JSON NOT NULL,
+    created_at DATETIME(6) NOT NULL,
+    PRIMARY KEY (event_id),
+    KEY idx_outbox_event_created (created_at, event_id),
+    CONSTRAINT ck_outbox_event_version CHECK (event_version > 0),
+    CONSTRAINT ck_outbox_event_scope CHECK (scope IN ('GLOBAL', 'TENANT')),
+    CONSTRAINT ck_outbox_event_tenant CHECK ((scope = 'TENANT' AND tenant_id > 0) OR (scope = 'GLOBAL' AND tenant_id IS NULL))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE outbox_delivery (
+    delivery_seq BIGINT NOT NULL AUTO_INCREMENT,
+    event_id CHAR(36) NOT NULL,
+    consumer_name VARCHAR(128) NOT NULL,
+    aggregate_id VARCHAR(128) NOT NULL,
+    status VARCHAR(16) NOT NULL,
+    attempt_count INT NOT NULL DEFAULT 0,
+    next_attempt_at DATETIME(6) NOT NULL,
+    lease_owner VARCHAR(128) NULL,
+    lease_until DATETIME(6) NULL,
+    last_error VARCHAR(1024) NULL,
+    created_at DATETIME(6) NOT NULL,
+    updated_at DATETIME(6) NOT NULL,
+    completed_at DATETIME(6) NULL,
+    PRIMARY KEY (event_id, consumer_name),
+    UNIQUE KEY uk_outbox_delivery_seq (delivery_seq),
+    KEY idx_outbox_delivery_due (status, next_attempt_at),
+    KEY idx_outbox_delivery_order (consumer_name, aggregate_id, delivery_seq),
+    KEY idx_outbox_delivery_lease (lease_until),
+    KEY idx_outbox_delivery_completed (completed_at),
+    CONSTRAINT fk_outbox_delivery_event FOREIGN KEY (event_id) REFERENCES outbox_event (event_id),
+    CONSTRAINT ck_outbox_delivery_status CHECK (status IN ('PENDING', 'PROCESSING', 'RETRY_WAIT', 'COMPLETED', 'DEAD', 'SKIPPED')),
+    CONSTRAINT ck_outbox_delivery_attempt CHECK (attempt_count >= 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

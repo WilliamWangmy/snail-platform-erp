@@ -16,5 +16,48 @@
             <groupId>com.snail</groupId>
             <artifactId>snail-platform-framework-core</artifactId>
         </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-autoconfigure</artifactId>
+        </dependency>
+        <!-- JDBC 与 Spring 事务：Outbox、Inbox 和条件状态迁移所需的持久化基础 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-jdbc</artifactId>
+        </dependency>
+        <!-- 可选集成 framework-data：按业务模块逻辑数据源与事务接入 -->
+        <dependency>
+            <groupId>com.snail</groupId>
+            <artifactId>snail-platform-framework-data</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <!-- 可选集成 framework-security：显式系统主体与租户上下文适配 -->
+        <dependency>
+            <groupId>com.snail</groupId>
+            <artifactId>snail-platform-framework-security</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <!-- 可选集成 framework-i18n：Locale 规范化与恢复适配 -->
+        <dependency>
+            <groupId>com.snail</groupId>
+            <artifactId>snail-platform-framework-i18n</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <!-- 运行观测为可选项：只有应用启用 Actuator/Micrometer 时才装配健康检查与投递积压指标。 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 </project>
