@@ -306,6 +306,13 @@
                 <version>${revision}</version>
             </dependency>
 
+            <!-- 框架可观测性：traceId 桥接、脱敏与低基数指标约定 -->
+            <dependency>
+                <groupId>com.snail</groupId>
+                <artifactId>snail-platform-framework-observability</artifactId>
+                <version>${revision}</version>
+            </dependency>
+
             <!-- 框架 ArchUnit：可复用架构约束规则 -->
             <dependency>
                 <groupId>com.snail</groupId>

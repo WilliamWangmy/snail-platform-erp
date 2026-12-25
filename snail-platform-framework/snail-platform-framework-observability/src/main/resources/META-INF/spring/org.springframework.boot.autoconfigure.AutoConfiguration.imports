@@ -1,0 +1,3 @@
+com.snail.platform.framework.observability.autoconfigure.SnailObservabilityAutoConfiguration
+com.snail.platform.framework.observability.autoconfigure.SnailObservabilityMetricsAutoConfiguration
+com.snail.platform.framework.observability.autoconfigure.SnailObservabilityHealthAutoConfiguration
