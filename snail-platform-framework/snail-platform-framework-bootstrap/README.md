@@ -221,7 +221,7 @@ snail:
 - `schemas` 必须符合 `^snail_[a-z0-9_]+$` 且不允许重复；
 - 模块不能依赖自身；
 - 同一依赖不能同时出现在 `requires` 与 `optional-requires` 中；
-- 声明 `migrations` 时必须声明对应的 `schemas`；
+- 声明 `migrations` 时必须声明对应的 `schemas`；路径按标识符边界包含完整 Schema 名称才视为对应（如 `snail_a` 不会匹配 `snail_abc` 或 `snail_a_backup`）；
 - 多个模块不能声明相同 Schema（一服务一 Schema）。
 
 模块元数据业务校验失败时，错误信息包含模块 id 与问题字段；资源路径保留在元数据加载阶段对缺少 id、重复 id 的错误中。`ModuleMetadataValidator.validate(metadata, source)` 可供调用方在已知来源时补充路径，批量装配当前调用不带来源的重载。
@@ -259,7 +259,7 @@ snail:
 
 - 强依赖缺失：记录 `模块 id -> 依赖 id`，启动失败；
 - 弱依赖缺失：记录缺失条目并告警，不阻断启动，对应能力标记降级；
-- 循环依赖：检测启用模块依赖图中的环，输出环路径并阻断启动。
+- 循环依赖：检测启用模块依赖图中的环，输出环路径并阻断启动。当前深度优先遍历只输出首次遇到回边形成的代表环；存在多个并行环时可能只列出其中一条，但不影响循环依赖判定与启动阻断。
 
 ### Schema 独占校验
 
@@ -292,6 +292,8 @@ snail:
 ### 能力与降级信息
 
 `ModuleCapabilityRegistry` 汇总启用模块的 `provides` 能力；当模块的 `optional-requires` 未满足时，将该模块提供的能力标记为降级能力，供 BFF/网关后续控制菜单与路由可见性。
+
+`capabilities()` 与 `degradedCapabilities()` 返回不可修改集合并保留声明顺序：能力按启用模块顺序及其 `provides` 顺序去重，降级能力按相同顺序收集。
 
 ### 启动失败与降级场景
 

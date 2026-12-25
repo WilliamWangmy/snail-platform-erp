@@ -1,5 +1,6 @@
 package com.snail.platform.framework.security.jwt;
 
+import com.snail.platform.framework.security.SnailIntegralNumbers;
 import com.snail.platform.framework.security.principal.PrincipalType;
 import java.util.ArrayList;
 import java.util.List;
@@ -94,7 +95,7 @@ public final class SnailJwtClaimContractValidator implements OAuth2TokenValidato
             errors.add(error("uid claim must be an integral number"));
             return;
         }
-        requirePositiveIntegralNumber(jwt, number, "uid", errors);
+        requirePositiveIntegralNumber(number, "uid", errors);
     }
 
     private void validateDisplayName(Jwt jwt, List<OAuth2Error> errors) {
@@ -154,7 +155,7 @@ public final class SnailJwtClaimContractValidator implements OAuth2TokenValidato
                 errors.add(error("authorized_tenant_ids claim must contain positive integers"));
                 return;
             }
-            requirePositiveIntegralNumber(jwt, number, "authorized_tenant_ids", errors);
+            requirePositiveIntegralNumber(number, "authorized_tenant_ids", errors);
         }
     }
 
@@ -168,31 +169,19 @@ public final class SnailJwtClaimContractValidator implements OAuth2TokenValidato
             errors.add(error(claim + " claim must be an integral number"));
             return;
         }
-        requirePositiveIntegralNumber(jwt, number, claim, errors);
+        requirePositiveIntegralNumber(number, claim, errors);
     }
 
-    private void requirePositiveIntegralNumber(Jwt jwt, Number number, String claim, List<OAuth2Error> errors) {
-        if (!isIntegral(number)) {
+    private void requirePositiveIntegralNumber(Number number, String claim, List<OAuth2Error> errors) {
+        Long longValue = SnailIntegralNumbers.toLong(number);
+        if (longValue == null) {
+            // 非法浮点、小数、超大整数及其他非整数类型一律拒绝
             errors.add(error(claim + " claim must be an integral number"));
             return;
         }
-        if (number.longValue() <= 0) {
+        if (longValue <= 0) {
             errors.add(error(claim + " claim must be a positive integer"));
         }
-    }
-
-    private boolean isIntegral(Number number) {
-        if (number instanceof Long || number instanceof Integer || number instanceof Short
-                || number instanceof java.math.BigInteger) {
-            return true;
-        }
-        if (number instanceof Double value) {
-            return value == Math.floor(value) && !value.isInfinite() && !value.isNaN();
-        }
-        if (number instanceof Float value) {
-            return value == Math.floor(value) && !value.isInfinite() && !value.isNaN();
-        }
-        return false;
     }
 
     private void requireNonBlankString(Jwt jwt, String claim, List<OAuth2Error> errors) {

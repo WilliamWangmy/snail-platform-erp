@@ -8,17 +8,24 @@ import com.snail.platform.framework.web.error.SnailErrorWriter;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.lang.reflect.Method;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Deque;
+import java.util.List;
 import java.util.Objects;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.HandlerInterceptor;
 
 /**
  * 功能权限拦截器：对声明了 {@link RequiresPermission} 的业务接口做精确匹配。
  *
- * <p>方法级声明优先于类级声明；权限缺失时通过 SnailErrorWriter 直接写出
+ * <p>方法级声明优先于类级声明；声明可来自当前类、父类或接口，也可通过元注解组合。
+ * 权限缺失时通过 SnailErrorWriter 直接写出
  * 403 响应（与安全链拒权处理器同一错误出口），不进入 MVC 异常解析，
  * 也不返回内部权限规则。</p>
  */
@@ -49,11 +56,7 @@ public final class SnailPermissionInterceptor implements HandlerInterceptor {
         if (!(handler instanceof HandlerMethod handlerMethod)) {
             return true;
         }
-        RequiresPermission required = handlerMethod.getMethodAnnotation(RequiresPermission.class);
-        if (required == null) {
-            // 方法未声明时回退类级声明
-            required = handlerMethod.getBeanType().getAnnotation(RequiresPermission.class);
-        }
+        RequiresPermission required = findRequiredPermission(handlerMethod);
         if (required == null) {
             // 未声明权限校验的接口不能被当作已授权，仍须独立满足认证和业务访问控制
             return true;
@@ -73,5 +76,58 @@ public final class SnailPermissionInterceptor implements HandlerInterceptor {
         // 与安全链 403 响应结构保持一致：稳定错误码、本地化消息、traceId、Content-Language
         errorWriter.write(response, CommonErrorCode.FORBIDDEN.defaultHttpStatus(), CommonErrorCode.FORBIDDEN);
         return false;
+    }
+
+    /**
+     * 方法级声明优先于类级声明；每一级都按“当前类、父类、接口”由近到远查找并合并元注解。
+     */
+    private static RequiresPermission findRequiredPermission(HandlerMethod handlerMethod) {
+        List<Class<?>> hierarchy = typeHierarchy(handlerMethod.getBeanType());
+        Method handler = handlerMethod.getMethod();
+        for (Class<?> type : hierarchy) {
+            Method candidate = findDeclaredMethod(type, handler);
+            if (candidate != null) {
+                RequiresPermission required =
+                        AnnotatedElementUtils.getMergedAnnotation(candidate, RequiresPermission.class);
+                if (required != null) {
+                    return required;
+                }
+            }
+        }
+        for (Class<?> type : hierarchy) {
+            RequiresPermission required = AnnotatedElementUtils.getMergedAnnotation(type, RequiresPermission.class);
+            if (required != null) {
+                return required;
+            }
+        }
+        return null;
+    }
+
+    /** 查找类型上声明的同签名方法，找不到返回 null。 */
+    private static Method findDeclaredMethod(Class<?> type, Method handler) {
+        try {
+            return type.getDeclaredMethod(handler.getName(), handler.getParameterTypes());
+        } catch (NoSuchMethodException ex) {
+            return null;
+        }
+    }
+
+    /** 类型层级顺序：当前类、父类链，然后是各层的接口及其父接口。 */
+    private static List<Class<?>> typeHierarchy(Class<?> beanType) {
+        List<Class<?>> hierarchy = new ArrayList<>();
+        Deque<Class<?>> interfaces = new ArrayDeque<>();
+        for (Class<?> current = beanType; current != null && current != Object.class; current = current.getSuperclass()) {
+            hierarchy.add(current);
+            interfaces.addAll(Arrays.asList(current.getInterfaces()));
+        }
+        while (!interfaces.isEmpty()) {
+            Class<?> declared = interfaces.poll();
+            if (hierarchy.contains(declared)) {
+                continue;
+            }
+            hierarchy.add(declared);
+            interfaces.addAll(Arrays.asList(declared.getInterfaces()));
+        }
+        return hierarchy;
     }
 }

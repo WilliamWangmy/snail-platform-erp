@@ -3,6 +3,7 @@ package com.snail.platform.framework.security.principal;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.math.BigInteger;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
@@ -121,5 +122,58 @@ class PlatformPrincipalConverterTest {
         claims.put("principal_type", "system");
         assertThatThrownBy(() -> converter.convert(jwt(claims)))
                 .isInstanceOf(InvalidBearerTokenException.class);
+    }
+
+    /** 非整数类型、非法浮点、越界或非正数：一律不得被转换器接受。 */
+    private static List<Object> invalidIntegralValues() {
+        return List.of(
+                1.5d,
+                1001.0d,
+                1001.0f,
+                Double.NaN,
+                Double.POSITIVE_INFINITY,
+                Double.NEGATIVE_INFINITY,
+                Float.NaN,
+                Float.POSITIVE_INFINITY,
+                Float.NEGATIVE_INFINITY,
+                1e20d,
+                1e20f,
+                BigInteger.valueOf(Long.MAX_VALUE).add(BigInteger.ONE),
+                BigInteger.ONE.shiftLeft(64).add(BigInteger.TEN),
+                0,
+                -1,
+                Long.MIN_VALUE);
+    }
+
+    @Test
+    void shouldRejectNonIntegralOrOutOfRangeNumericClaims() {
+        for (Object value : invalidIntegralValues()) {
+            for (String claim : List.of("uid", "tenant_id", "legal_entity_id")) {
+                Map<String, Object> claims = userClaims();
+                claims.put(claim, value);
+                assertThatThrownBy(() -> converter.convert(jwt(claims)))
+                        .as("%s=%s", claim, value)
+                        .isInstanceOf(InvalidBearerTokenException.class);
+            }
+            Map<String, Object> authorizedClaims = userClaims();
+            authorizedClaims.put("authorized_tenant_ids", List.of(value));
+            assertThatThrownBy(() -> converter.convert(jwt(authorizedClaims)))
+                    .as("authorized_tenant_ids=[%s]", value)
+                    .isInstanceOf(InvalidBearerTokenException.class);
+        }
+    }
+
+    @Test
+    void shouldAcceptPositiveLongBoundaryValues() {
+        Map<String, Object> claims = userClaims();
+        claims.put("uid", Long.MAX_VALUE);
+        claims.put("tenant_id", BigInteger.valueOf(Long.MAX_VALUE));
+        claims.put("legal_entity_id", Long.MAX_VALUE);
+        claims.put("authorized_tenant_ids", List.of(BigInteger.valueOf(Long.MAX_VALUE)));
+        PlatformPrincipal principal = converter.convert(jwt(claims)).platformPrincipal();
+        assertThat(principal.userId()).isEqualTo(Long.MAX_VALUE);
+        assertThat(principal.tenantId()).isEqualTo(Long.MAX_VALUE);
+        assertThat(principal.legalEntityId()).isEqualTo(Long.MAX_VALUE);
+        assertThat(principal.authorizedTenantIds()).containsExactly(Long.MAX_VALUE);
     }
 }

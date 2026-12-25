@@ -22,7 +22,7 @@ CREATE TABLE outbox_event (
 CREATE TABLE outbox_delivery (
     delivery_seq BIGINT NOT NULL AUTO_INCREMENT,
     event_id CHAR(36) NOT NULL,
-    consumer_name VARCHAR(128) NOT NULL,
+    consumer_name VARCHAR(128) COLLATE utf8mb4_0900_as_cs NOT NULL,
     aggregate_id VARCHAR(128) NOT NULL,
     status VARCHAR(16) NOT NULL,
     attempt_count INT NOT NULL DEFAULT 0,

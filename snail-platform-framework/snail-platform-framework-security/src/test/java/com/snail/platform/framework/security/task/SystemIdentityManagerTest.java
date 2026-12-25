@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.snail.platform.framework.security.config.SnailSecurityProperties;
-import com.snail.platform.framework.security.context.SnailIdentityHolder;
 import com.snail.platform.framework.security.principal.PlatformPrincipal;
 import com.snail.platform.framework.security.principal.PrincipalType;
 import java.util.List;

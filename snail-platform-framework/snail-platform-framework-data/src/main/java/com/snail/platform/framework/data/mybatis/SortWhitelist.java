@@ -77,13 +77,25 @@ public final class SortWhitelist {
             boolean asc = parseDirection(direction);
             orders.add(asc ? OrderItem.asc(field.column()) : OrderItem.desc(field.column()));
             // 记录排序中是否已包含唯一键，已包含时不再重复追加
-            hasUnique |= field.column().equalsIgnoreCase(uniqueKeyColumn);
+            // 限定名与未限定名指向同一列，忽略表限定和 ASCII 大小写后再判重。
+            hasUnique |= unqualified(field.column()).equals(unqualified(uniqueKeyColumn));
         }
         if (!hasUnique) {
             // 缺省时追加唯一键升序，作为稳定分页的终态排序键
             orders.add(OrderItem.asc(uniqueKeyColumn));
         }
         return List.copyOf(orders);
+    }
+
+    /**
+     * 取列名的未限定形式并统一大小写，用于稳定排序键的判重。
+     *
+     * @param column 已校验的列名
+     * @return 小写的未限定列名
+     */
+    private static String unqualified(String column) {
+        int separator = column.lastIndexOf('.');
+        return (separator < 0 ? column : column.substring(separator + 1)).toLowerCase(Locale.ROOT);
     }
 
     /**

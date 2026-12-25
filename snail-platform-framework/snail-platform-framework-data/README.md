@@ -9,7 +9,7 @@
 
 > 文档性质：详细设计与实现状态（V1.3，2026-12-23；对齐《snail-platform-framework 详细设计》V2.1 §7）。
 >
-> 当前实现状态：本文统一建设范围内的配置属性、Schema 注册、共享/独立模块数据源、本地事务、Flyway 迁移注册、MyBatis-Plus 持久化上下文与插件链、分页与安全排序、多租户行级隔离、表公共字段与审计填充、逻辑删除、乐观锁及运行观测均已有实现并登记自动装配。当前以 H2 完成 7 项自动化测试并通过；真实 MySQL 8.4 Testcontainers 验收用例（包括并发迁移锁、执行计划与数据库权限隔离）因本地无 Docker 尚未执行，本文其余验收条目仍是待验基线，不代表已通过真实 MySQL 验收。
+> 当前实现状态：本文统一建设范围内的配置属性、Schema 注册、共享/独立模块数据源、本地事务、Flyway 迁移注册、MyBatis-Plus 持久化上下文与插件链、分页与安全排序、多租户行级隔离、表公共字段与审计填充、逻辑删除、乐观锁及运行观测均已有实现并登记自动装配。当前以 H2 完成 3 个测试类 11 项自动化测试并通过（`FrameworkDataIntegrationTest` 6 项、`DataObservabilityIntegrationTest` 3 项、`SortWhitelistTest` 2 项）；真实 MySQL 8.4 Testcontainers 验收用例（包括并发迁移锁、执行计划与数据库权限隔离）因本地无 Docker 尚未执行，本文其余验收条目仍是待验基线，不代表已通过真实 MySQL 验收。Flyway 当前实现的两项残余限制见“Flyway 迁移治理 / 已知限制”。
 
 Snail Platform ERP 的一服务一 Schema 数据访问基础设施。
 
@@ -77,11 +77,11 @@ Snail Platform ERP 的一服务一 Schema 数据访问基础设施。
 | 自动装配 | 已登记并实现 `DataAutoConfiguration`（排在部署装配之后）、`SnailMybatisAutoConfiguration` 与按类路径/配置条件启用的 `SnailDataObservabilityAutoConfiguration` |
 | 配置属性 | 已实现 `SnailDataProperties` 分层绑定与启动校验，覆盖 `snail.data.*`、模块覆盖/独立数据源、多租户和观测配置 |
 | 业务能力 | 已有 Schema 注册、模块数据源与本地事务、Flyway 迁移注册、MyBatis-Plus 持久化上下文/插件链、分页与排序白名单、多租户行级隔离与受控跨租户入口、公共字段审计填充与受控回填、逻辑删除、乐观锁、类型处理及运行观测；具体业务 Mapper 与表仍归业务模块 |
-| 自动化验证 | `FrameworkDataIntegrationTest` 4 项、`DataObservabilityIntegrationTest` 3 项，共 7 项 H2 测试通过；真实 MySQL 8.4 Testcontainers 用例尚未执行 |
+| 自动化验证 | `FrameworkDataIntegrationTest` 6 项、`DataObservabilityIntegrationTest` 3 项、`SortWhitelistTest` 2 项，共 3 个测试类 11 项 H2 测试通过；真实 MySQL 8.4 Testcontainers 用例尚未执行 |
 
 ### 统一建设范围
 
-本次对第 7 章的建设内容统一设计、统一实现、统一验收，不再拆分交付批次。数据源与迁移底座、MyBatis-Plus 持久化、分页排序、多租户行级隔离、表公共字段与审计填充、逻辑删除、类型处理及运行观测均纳入本次范围，当前代码已按该范围落地并通过 H2 自动化验证；在真实 MySQL 8.4 验收完成前，业务接入仍须按待验基线控制风险，不得把 H2 结果当成真实数据库验收结论。
+本次对第 7 章的建设内容统一设计、统一实现、统一验收，不再拆分交付批次。数据源与迁移底座、MyBatis-Plus 持久化、分页排序、多租户行级隔离、表公共字段与审计填充、逻辑删除、类型处理及运行观测均纳入本次范围，当前代码已完成主体能力并通过 H2 自动化验证；Flyway 的迁移执行时机与全局自动装配仍有已知限制（见“Flyway 迁移治理 / 已知限制”），不能视为已完全达到设计目标。在真实 MySQL 8.4 验收完成前，业务接入仍须按待验基线控制风险，不得把 H2 结果当成真实数据库验收结论。
 
 | 建设方向 | 主要内容 |
 | --- | --- |
@@ -163,6 +163,8 @@ com.snail.platform.framework.data
 6. MyBatis-Plus 装配基于同一批模块数据访问入口创建模块级 `SqlSessionFactory`，不直接使用未限定 Schema 的主连接。
 7. 启用多租户时，在模块持久化插件链前部装配 `TenantLineInnerInterceptor` 与 `SnailTenantLineHandler`；租户上下文缺失、无效或 SQL 解析失败时拒绝执行受保护表 SQL，不静默放行。
 8. 应用就绪；健康检查、指标与日志反映各模块连接池和迁移结果。
+
+> 说明：以上为设计目标时序。当前 `FlywayMigrationRunner` 为 `ApplicationRunner`，迁移实际在上下文 refresh 完成后执行，因此不能保证早于业务单例初始化或对外发布；具体差距及全局 Flyway 自动装配限制见下文“Flyway 迁移治理 / 已知限制”。
 
 ### 自动装配约束
 
@@ -318,6 +320,13 @@ Schema 覆盖不修改 `ModuleMetadata` 与 `DeploymentReport`，只影响 `fram
 
 对于多 Schema 模块，有效 Schema 全部参与建 Schema/迁移上下文，主 Schema 承载历史表；模块不得在迁移脚本中写死其他模块的库名。
 
+### 已知限制（当前实现）
+
+以下边界与《详细设计》第 7 章、12.1 的启动时序及自动装配目标仍有差距，当前代码未消除这些限制：
+
+- **迁移执行时机**：`FlywayMigrationRunner` 当前实现为 `ApplicationRunner`（`Ordered.HIGHEST_PRECEDENCE`），在 `run()` 中调用 `FlywayMigrationRegistrar.migrate()`。`ApplicationRunner` 在 Spring 上下文 refresh 完成后才执行，因此迁移不能保证早于依赖数据库的业务单例初始化或对外发布；迁移强校验失败发生在 refresh 之后的启动回调阶段，而不是 refresh 阶段。迁移失败仍会使应用启动失败，但业务 Bean 若已在初始化阶段访问数据库，可能早于迁移完成。
+- **全局 Flyway 自动装配**：Spring Boot 4.1.3 的 `FlywayAutoConfiguration` 默认启用（`spring.flyway.enabled` 缺省为 `true`），且不会因本模块提供 `FlywayMigrationRegistrar` 或 `FlywayMigrationRunner` 而自动退让。应用存在普通主 `DataSource` 且未显式关闭时，Boot 仍可能创建全局 `Flyway` 与 `FlywayMigrationInitializer`，造成重复默认迁移。当前要求消费应用显式配置 `spring.flyway.enabled=false`，由本模块接管；本模块未在自动装配中强制退让，也未代应用改写该配置。
+
 ### 迁移策略
 
 | 项目 | 设计 |
@@ -449,7 +458,9 @@ Schema 覆盖不修改 `ModuleMetadata` 与 `DeploymentReport`，只影响 `fram
 
 ### 当前验证结果
 
-- 已执行 `mvn -q -pl snail-platform-framework/snail-platform-framework-data -am test`，`FrameworkDataIntegrationTest` 4 项与 `DataObservabilityIntegrationTest` 3 项共 7 项通过，0 失败/错误/跳过。
+- 已执行 `mvn -q -pl snail-platform-framework/snail-platform-framework-data -am test`，3 个测试类共 11 项通过，0 失败/错误/跳过：`FrameworkDataIntegrationTest` 6 项、`DataObservabilityIntegrationTest` 3 项、`SortWhitelistTest` 2 项。
+- 租户与审计新增覆盖：平台表白名单仅放行当前有效 Schema 的未限定平台表，`other_schema.sys_dict`、带引号或库名限定的同名表仍按租户过滤，普通业务表不被误放行；实体缺少审计属性或创建审计属性只读时在写库前失败，数据库默认值不生效，公共父类继承的审计属性仍可正常新增、刷新更新人/更新时间且创建信息不可变。
+- 排序与观测：`SortWhitelistTest` 覆盖唯一键限定名/非限定名及大小写判重、缺唯一键时仍追加终态排序键；连接池 gauge 在模块或连接池状态不可读时返回 `NaN`，不再误报为 `0`，真实可读值仍返回实际值。Hikari 可读值及观测自动装配由 `DataObservabilityIntegrationTest` 覆盖，未知值 `NaN` 尚无独立专门单测。
 - 已覆盖正常 CRUD/乐观锁/逻辑删除、租户行过滤、受控跨租户切换与审计、受控审计维护、连接池观测/健康状态及运行时配置校验等 H2 自动化路径；这些结果不等同于下方全部验收标准通过。
 - 未执行项：真实 MySQL 8.4 Testcontainers 建库/迁移/多实例锁、真实执行计划与权限隔离、连接泄漏阈值实测等。本地无 Docker CLI，须在具备容器环境后按下方真实数据库验收用例继续验证。
 

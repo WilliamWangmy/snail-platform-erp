@@ -52,7 +52,8 @@ public final class ContextPropagator {
      * 在目标线程恢复上下文快照。
      *
      * <p>快照为空表示提交线程没有可传播的上下文，此时必须清理目标线程的旧上下文，
-     * 防止线程池复用时串用上一个任务的状态。</p>
+     * 防止线程池复用时串用上一个任务的状态。快照非空时会恢复快照中记录的提供者，
+     * 并清理当前已注册但未被该快照捕获的提供者旧状态。</p>
      *
      * @param snapshot 之前捕获的快照，可为空；为空时清理全部已注册上下文
      */
@@ -65,6 +66,12 @@ public final class ContextPropagator {
         // 按捕获时顺序逐个恢复
         for (CapturedState state : snapshot.states) {
             state.provider().restore(state.state());
+        }
+        // 清理快照之后新注册的提供者旧值，防止其上下文残留
+        for (ContextSnapshotProvider provider : providers) {
+            if (!snapshot.contains(provider)) {
+                provider.clear();
+            }
         }
     }
 
@@ -92,6 +99,21 @@ public final class ContextPropagator {
          */
         private Snapshot(List<CapturedState> states) {
             this.states = states;
+        }
+
+        /**
+         * 判断快照是否包含指定提供者（按引用身份比较）。
+         *
+         * @param provider 上下文提供者
+         * @return 包含时返回 true
+         */
+        private boolean contains(ContextSnapshotProvider provider) {
+            for (CapturedState state : states) {
+                if (state.provider() == provider) {
+                    return true;
+                }
+            }
+            return false;
         }
     }
 

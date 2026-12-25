@@ -16,9 +16,12 @@ import org.slf4j.MDC;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.i18n.LocaleContextHolder;
+import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -161,6 +164,22 @@ public class WebProbeApplication {
         }
 
         /**
+         * 必填请求头端点：缺失请求头触发 400。
+         */
+        @GetMapping("/web-probe/header")
+        public ApiResponse<Void> header(@RequestHeader("X-Probe-Header") String header) {
+            return ApiResponse.success();
+        }
+
+        /**
+         * 必填 Cookie 端点：缺失 Cookie 触发 400。
+         */
+        @GetMapping("/web-probe/cookie")
+        public ApiResponse<Void> cookie(@CookieValue("probe-cookie") String cookie) {
+            return ApiResponse.success();
+        }
+
+        /**
          * 类型化参数端点：传入非法数字触发类型不匹配。
          */
         @GetMapping("/web-probe/type")
@@ -182,6 +201,23 @@ public class WebProbeApplication {
          */
         @PostMapping("/web-probe/valid")
         public ApiResponse<Void> valid(@Valid @RequestBody ProbeCommand command) {
+            return ApiResponse.success();
+        }
+    }
+
+    /**
+     * 类级 {@code @Validated} 探针控制器：由 AOP 方法校验触发 ConstraintViolationException。
+     */
+    @Validated
+    @RestController
+    public static class ProbeAopValidationController {
+
+        /**
+         * AOP 方法校验端点：枚举参数非法时触发 ConstraintViolationException。
+         */
+        @GetMapping("/web-probe/constraint-aop")
+        public ApiResponse<Void> constraintAop(
+                @EnumValue(enumClass = ProbeStatus.class) @RequestParam String status) {
             return ApiResponse.success();
         }
     }

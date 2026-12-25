@@ -67,6 +67,19 @@ public final class DateUtils {
     }
 
     /**
+     * 按指定格式解析文本中的日期部分。
+     *
+     * @param text 日期文本
+     * @param formatter 日期格式（如 SnailDateFormats.DAY、ISO_DATE）
+     * @return 本地日期
+     */
+    public static LocalDate parseDate(String text, DateTimeFormatter formatter) {
+        Objects.requireNonNull(text, "text must not be null");
+        Objects.requireNonNull(formatter, "formatter must not be null");
+        return LocalDate.parse(text, formatter);
+    }
+
+    /**
      * 本地时间按指定时区转为 Instant。
      *
      * @param dateTime 本地时间

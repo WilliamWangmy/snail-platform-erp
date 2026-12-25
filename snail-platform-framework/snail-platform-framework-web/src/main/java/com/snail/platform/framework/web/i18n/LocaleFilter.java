@@ -9,7 +9,9 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.util.Enumeration;
 import java.util.Locale;
+import java.util.StringJoiner;
 import org.springframework.http.HttpMethod;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -26,7 +28,9 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * <li>没有 Accept-Language、请求头为空白或没有有效显式候选时使用 default-locale；</li>
  * <li>存在显式候选但均无法匹配 supported-locales 时使用 fallback-locale；</li>
  * <li>非法项忽略，不得把非法项当成显式不支持的语言；通配符表示接受默认语言；</li>
- * <li>OPTIONS 预检请求跳过语言解析，但所有退出路径均保证上下文清理。</li>
+ * <li>多条 Accept-Language 请求头等价于逗号连接后的单值参与解析；</li>
+ * <li>OPTIONS 预检请求跳过语言解析，但所有退出路径均保证上下文清理；</li>
+ * <li>ERROR/ASYNC 派发同样参与协商与清理，与 FilterRegistrationBean 的派发类型注册保持一致。</li>
  * </ul>
  *
  * <p>过滤器须早于 Security 过滤链，顺序由 {@code WebFilterOrder} 固定。</p>
@@ -62,7 +66,7 @@ public class LocaleFilter extends OncePerRequestFilter {
         try {
             // OPTIONS 预检跳过语言解析，仅透传请求；上下文清理由 finally 统一保证
             if (!HttpMethod.OPTIONS.matches(request.getMethod())) {
-                Locale locale = resolveLocale(request.getHeader(SnailHeaders.ACCEPT_LANGUAGE));
+                Locale locale = resolveLocale(request);
                 SnailLocaleContext.set(locale);
                 response.setHeader(SnailHeaders.CONTENT_LANGUAGE, locale.toLanguageTag());
             }
@@ -71,6 +75,40 @@ public class LocaleFilter extends OncePerRequestFilter {
             // 正常与异常退出路径均清理，避免线程复用污染
             SnailLocaleContext.clear();
         }
+    }
+
+    /**
+     * ERROR 派发同样需要请求语言（错误响应 Content-Language 与消息本地化）。
+     */
+    @Override
+    protected boolean shouldNotFilterErrorDispatch() {
+        return false;
+    }
+
+    /**
+     * ASYNC 派发渲染响应时同样需要请求语言。
+     */
+    @Override
+    protected boolean shouldNotFilterAsyncDispatch() {
+        return false;
+    }
+
+    /**
+     * 合并全部 Accept-Language 请求头（多条请求头等价于逗号连接）后协商 Locale。
+     */
+    Locale resolveLocale(HttpServletRequest request) {
+        Enumeration<String> headers = request.getHeaders(SnailHeaders.ACCEPT_LANGUAGE);
+        if (headers == null) {
+            return resolveLocale((String) null);
+        }
+        StringJoiner joined = new StringJoiner(",");
+        while (headers.hasMoreElements()) {
+            String value = headers.nextElement();
+            if (value != null) {
+                joined.add(value);
+            }
+        }
+        return resolveLocale(joined.toString());
     }
 
     /**

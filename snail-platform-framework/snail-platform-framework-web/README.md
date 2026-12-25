@@ -57,9 +57,9 @@ Snail Platform ERP 的 Servlet MVC 通用 HTTP 适配层模块。
 | 统一异常处理 | 业务异常、参数校验、框架级异常与未处理异常统一映射为 `ApiResponse` 错误响应 |
 | 校验错误明细 | 字段级错误置于 `data.errors[]`（字段路径、稳定错误码、本地化消息） |
 | 错误写出器 | 供安全入口 401/403 复用，与 MVC 异常响应结构一致 |
-| 链路追踪 | 校验/沿用上游 traceId、写 MDC、响应头与响应体 traceId 同源 |
+| 链路追踪 | 校验/沿用上游 traceId（多条同名请求头仅取首条）、写 MDC、响应头与响应体 traceId 同源，ERROR/ASYNC 派发复用同一标识 |
 | 上下文清理 | 语言与 trace 上下文在正常、异常、错误派发与异步派发后均清理 |
-| 自动装配 | Servlet Web 环境自动生效；默认 Bean 均可被应用自定义实现替换 |
+| 自动装配 | Servlet Web 环境自动生效；默认 Bean 均可被应用自定义实现替换（LocaleResolver 遵循 Boot 的 `localeResolver` Bean 名约定） |
 | 消息资源自带 | 错误文案随本模块携带，basename 经贡献器自动并入项目 MessageSource |
 
 ## 模块依赖关系
@@ -93,7 +93,7 @@ snail-platform-framework-web
 
 引入依赖并保证 Servlet Web 环境（`spring-boot-starter-web`）与 `framework-i18n` 存在时，`WebAutoConfiguration` 自动生效：
 
-- 注册 `TraceFilter` 与 `LocaleFilter`（`FilterRegistrationBean`，覆盖 REQUEST/ERROR/ASYNC 派发）；
+- 注册 `TraceFilter` 与 `LocaleFilter`（`FilterRegistrationBean`，覆盖 REQUEST/ERROR/ASYNC 派发，两个过滤器在这些派发中均执行 `doFilterInternal`）；
 - 注册名为 `localeResolver` 的 `SnailLocaleContextResolver`；
 - 注册 `SnailErrorWriter` 与 `GlobalWebExceptionHandler`。
 
@@ -163,7 +163,8 @@ src/main/resources/i18n/web/
 - 按 q 从高到低稳定排序，同 q 保持原顺序；q=0 表示明确不接受，不作为候选；
 - 通配符 `*` 表示接受默认语言，不产生候选；
 - 畸形标签、非法或重复 q 值的整项忽略，不得把非法项当成显式不支持的语言；
-- 候选标签统一规范化为 canonical BCP 47 Locale（如 `zh-cn` → `zh-CN`）。
+- 候选标签统一规范化为 canonical BCP 47 Locale（如 `zh-cn` → `zh-CN`）；
+- 多条 `Accept-Language` 请求头按 Servlet 语义等价于逗号连接后的单值参与解析。
 
 `LocaleFilter` 处理流程：
 
@@ -172,9 +173,10 @@ src/main/resources/i18n/web/
 3. 存在显式候选但均无法匹配 `supported-locales` 时，由 `SupportedLocaleMatcher` 回退 `fallback-locale`；
 4. 解析结果通过 `SnailLocaleContext.set(locale)` 单次写入（与 Spring MVC/Validation 共用 `LocaleContextHolder`）；
 5. 响应头 `Content-Language` 写入最终 Locale 的 canonical BCP 47 标签；
-6. 正常或异常结束均在 finally 中清理 Locale 上下文。
+6. 正常或异常结束均在 finally 中清理 Locale 上下文；
+7. `REQUEST`/`ERROR`/`ASYNC` 派发均执行上述协商与清理（`shouldNotFilterErrorDispatch()`/`shouldNotFilterAsyncDispatch()` 返回 `false`，与 `FilterRegistrationBean` 的派发类型注册一致）。
 
-`SnailLocaleContextResolver` 实现框架的 `LocaleContextResolver` 并以 bean 名 `localeResolver` 注册（DispatcherServlet 仅按该名称查找解析器），使 DispatcherServlet 沿用 LocaleFilter 已选定的 Locale，避免默认解析器再次解析并覆盖上下文；过滤器未运行的场景（如静态资源）回退 default-locale。
+`SnailLocaleContextResolver` 实现框架的 `LocaleContextResolver` 并以 bean 名 `localeResolver` 注册（DispatcherServlet 仅按该名称查找解析器），使 DispatcherServlet 沿用 LocaleFilter 已选定的 Locale，避免默认解析器再次解析并覆盖上下文；过滤器未运行的场景（如静态资源）回退 default-locale。应用替换解析器须注册名为 `localeResolver` 的 Bean（与 Spring Boot MVC 自动配置的退让条件一致）：此时本框架桥接与 Boot 默认解析器同时让位；其他名称的同类型 Bean 不会被 DispatcherServlet 优先使用，桥接仍以 `localeResolver` 名称注册。
 
 ### 统一异常处理与错误响应
 
@@ -184,7 +186,7 @@ src/main/resources/i18n/web/
 | --- | --- | --- |
 | 业务异常（`BizException`/`SnailException`） | 按异常定义 | 业务错误码与消息 key |
 | 参数校验失败（`@Valid`/`@Validated`） | 400 | `snail.common.error.validation` |
-| 参数缺失、类型不匹配、请求体无法解析 | 400 | `snail.web.error.malformed-request` |
+| 参数缺失（查询参数、请求头、Cookie、矩阵变量）、类型不匹配、请求体无法解析 | 400 | `snail.web.error.malformed-request` |
 | 资源不存在（静态资源/无处理器） | 404 | `snail.common.error.not-found` |
 | 请求方法不支持 | 405 | `snail.web.error.method-not-allowed` |
 | 无法产生可接受的响应 | 406 | `snail.web.error.not-acceptable` |
@@ -198,6 +200,7 @@ src/main/resources/i18n/web/
 - 字段级校验明细置于 `data.errors[]`（`ValidationErrorDetails`/`FieldErrorItem`），仅包含字段路径、稳定错误码与本地化消息，不回传敏感的被拒绝值；稳定错误码优先取注解消息 key（如 `snail.validation.enum-value`），否则取约束短名（如 `NotBlank`）；
 - 消息按两层解析：优先使用项目 `MessageSource`；项目资源缺 key 时回退约束注解的本地化默认文案（如 Hibernate Validator 内置文案），仍未命中或模板无法解析时返回稳定错误码，不返回原始模板、堆栈或敏感值；
 - 禁止返回异常原始 message、堆栈、SQL、类名或内部路径；4xx 记录 WARN，5xx 记录 ERROR（含 traceId 与堆栈）。
+- 稳定错误码从约束的原始消息模板（`ConstraintViolation.getMessageTemplate()`）提取注解消息 key，因此 `@Valid` 绑定校验、`@Validated` AOP 方法校验与请求参数校验三条路径口径一致；缺失路径变量（`MissingPathVariableException`）属于服务端配置错误，不按 400 处理，走未处理异常 500 兜底。
 
 ### 错误写出器（供安全入口复用）
 
@@ -218,11 +221,11 @@ public void commence(HttpServletRequest request, HttpServletResponse response,
 
 `TraceFilter` 的行为：
 
-- 从 `X-Trace-Id` 请求头接收 traceId，经 `TraceIdGenerator.resolveIncoming` 校验（8-64 位字母、数字与连字符）：合法沿用、缺失或非法生成新值，不无条件信任客户端输入；
+- 从 `X-Trace-Id` 请求头接收 traceId，经 `TraceIdGenerator.resolveIncoming` 校验（8-64 位字母、数字与连字符）：合法沿用、缺失或非法生成新值，不无条件信任客户端输入；多条同名请求头仅取首条参与校验（`ServletRequest.getHeader` 语义），首条非法即生成新值，不回退读取后续值；
 - 写入 `TraceContext` 与日志 MDC，并同步写入响应头 `X-Trace-Id`（先于过滤器链执行，成功、失败与异常响应均携带）；
 - 响应体 `ApiResponse.traceId` 与响应头同源；
 - finally 中清理 ThreadLocal 与 MDC，防止线程复用串号；
-- 覆盖错误派发与异步派发（ERROR/ASYNC 派发时重建上下文）。
+- 首次解析出的 traceId 保存在请求属性（`TraceFilter.TRACE_ID_ATTRIBUTE`）中；`REQUEST`/`ERROR`/`ASYNC` 派发复用同一标识，不重新生成、不覆盖响应头，响应体 `ApiResponse.traceId` 与响应头始终同源；`finally` 只清理线程上下文（`TraceContext`/MDC），不删除请求属性。
 
 SSE、异步导出等跨线程场景须由使用方通过 `framework-bootstrap` 的全局 `ContextPropagator` 捕获、恢复并清理上下文，禁止依赖 `InheritableThreadLocal`。
 
@@ -235,7 +238,7 @@ TraceFilter(-300) → RequestContextFilter(-105, Boot 内置) → LocaleFilter(-
 ```
 
 - 顺序通过 `FilterRegistrationBean` 显式声明，不依赖 Bean 注册顺序；
-- 两个过滤器均注册 REQUEST/ERROR/ASYNC 派发类型，所有退出路径保证上下文清理；
+- 两个过滤器均注册 REQUEST/ERROR/ASYNC 派发类型，并在这些派发中实际执行 `doFilterInternal`（覆盖 `shouldNotFilterErrorDispatch()`/`shouldNotFilterAsyncDispatch()` 返回 `false`）；所有退出路径保证上下文清理。LocaleFilter 在 ERROR/ASYNC 派发中按请求头重新协商 Locale 并写 `Content-Language`；TraceFilter 在 ERROR/ASYNC 派发中复用首次解析的 traceId；
 - LocaleFilter 必须早于 Security 过滤链，保证 401/403 错误响应可按请求 Locale 本地化；
 - LocaleFilter 必须晚于 Boot 的 RequestContextFilter：Framework 7 的 `RequestContextFilter` 在入口以 `request.getLocale()` 初始化 `LocaleContextHolder`，LocaleFilter 在其后运行并用协商结果覆盖，成为 Locale 的唯一事实源。
 
@@ -245,18 +248,18 @@ TraceFilter(-300) → RequestContextFilter(-105, Boot 内置) → LocaleFilter(-
 
 - 应用已配置 basename 时在配置值之后追加（`ResourceBundleMessageSource` 按顺序解析，前面的 basename 优先，应用可在自己的资源包中覆盖框架文案）；
 - 应用未配置时提供完整默认值 `classpath:i18n/messages,classpath:i18n/web/messages`，与 framework-i18n 默认保持一致；
-- 已包含 web basename 时不重复追加，保证幂等；
+- 已包含 web basename 时不重复追加，保证幂等；判断方式为按逗号拆分、逐项去除首尾空白后精确匹配（允许配置中带空格的写法），名称相近的其他 basename（如 `classpath:i18n/web/messages-v2`）不会被误判为已包含；
 - 仅在 Servlet Web 应用生效，不影响非 Web 环境。
 
 消息 key 统一使用 `snail.web.error.*` 命名空间；`snail.common.error.*` 与 `snail.validation.*` 等框架公共文案仍由 framework-i18n 公共资源包承载。
 
 ### 自定义与覆盖
 
-自动装配的默认 Bean 均使用 `@ConditionalOnMissingBean`，应用可自定义同类型 Bean 替换，装配自动让位：
+自动装配的默认 Bean 均使用 `@ConditionalOnMissingBean`，应用可自定义同类型 Bean 替换，装配自动让位。LocaleResolver 是例外：遵循 Spring Boot 的按名约定，仅名为 `localeResolver` 的 Bean 参与退让（与 Boot 4 的 `WebMvcAutoConfiguration` 一致）：
 
 | 自定义目标 | 方式 |
 | --- | --- |
-| MVC LocaleResolver | 声明自定义 `LocaleResolver`/`LocaleContextResolver` Bean，桥接让位 |
+| MVC LocaleResolver | 声明名为 `localeResolver` 的自定义 `LocaleResolver`/`LocaleContextResolver` Bean，桥接与 Boot 默认解析器同时让位；其他名称的同类型 Bean 与 Boot 语义一致，不会被 DispatcherServlet 优先使用 |
 | 校验/异常处理逻辑 | 声明自定义 `GlobalWebExceptionHandler` Bean |
 | 错误写出器 | 声明自定义 `SnailErrorWriter` Bean |
 | 过滤器实现 | 声明自定义 `TraceFilter`/`LocaleFilter` Bean，注册包装用户实现 |
@@ -299,7 +302,7 @@ TraceFilter(-300) → RequestContextFilter(-105, Boot 内置) → LocaleFilter(-
 - 模块错误文案随模块自带（`i18n/web/messages`），经 `snail.i18n.message-basename` 并入项目 MessageSource，不把框架文案写入 framework-i18n 公共资源包，也不占用业务模块资源路径；
 - 响应不泄漏异常堆栈、SQL、类名、内部路径或被拒绝的敏感值；
 - traceId 限制长度与字符集，不无条件信任客户端输入；
-- 默认 Bean 全部 `@ConditionalOnMissingBean`，不覆盖应用自定义的 MessageSource、LocaleResolver、Filter、ControllerAdvice 与错误写出器；
+- 除 LocaleResolver 按 Spring Boot 约定以名为 `localeResolver` 的 Bean 为准外，默认 Bean 全部 `@ConditionalOnMissingBean`，不覆盖应用自定义的 MessageSource、Filter、ControllerAdvice 与错误写出器；
 - 过滤器顺序通过 `FilterRegistrationBean` 显式固定，不依赖 Bean 注册顺序；
 - 跨线程场景使用 `ContextPropagator` 快照传播，禁止 `InheritableThreadLocal`。
 
@@ -318,7 +321,7 @@ mvn -B -pl snail-platform-framework/snail-platform-framework-web -am test
 mvn -B -DskipTests compile
 ```
 
-测试覆盖：Accept-Language 解析器与 LocaleFilter/桥接/错误写出器单元测试、自动装配条件与 Bean 覆盖测试（`WebApplicationContextRunner`）、以及基于 `@SpringBootTest + MockMvc` 的真实 MVC 链路集成测试（语言协商、trace 同源、各异常场景、zh/en 本地化与上下文清理）。
+测试覆盖：Accept-Language 解析器与 LocaleFilter/桥接/错误写出器单元测试、`TraceFilterTest`（ERROR/ASYNC 复用首次 traceId、多值请求头仅取首条、上下文清理）、`LocaleFilterTest`（ERROR/ASYNC 派发、多条 Accept-Language 请求头合并）、自动装配条件与 Bean 覆盖测试（`WebApplicationContextRunner`，含 `WebMvcAutoConfiguration` 共同装配时的 LocaleResolver 退让验证与 basename 精确匹配）、以及基于 `@SpringBootTest + MockMvc` 的真实 MVC 链路集成测试（语言协商、trace 同源、各异常场景含缺失请求头/Cookie、`@Valid` 与 `@Validated` 校验稳定错误码、zh/en 本地化与上下文清理）。
 
 ## License
 

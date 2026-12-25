@@ -2,16 +2,20 @@ package com.snail.platform.framework.archunit;
 
 import com.tngtech.archunit.core.domain.JavaAnnotation;
 import com.tngtech.archunit.core.domain.JavaClass;
-import com.tngtech.archunit.core.domain.JavaConstructor;
 import com.tngtech.archunit.core.domain.JavaMethod;
 import com.tngtech.archunit.core.domain.JavaMethodCall;
+import com.tngtech.archunit.core.domain.JavaMethodReference;
 import com.tngtech.archunit.lang.ArchCondition;
 import com.tngtech.archunit.lang.ConditionEvents;
 import com.tngtech.archunit.lang.SimpleConditionEvent;
 
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiPredicate;
 
@@ -52,8 +56,24 @@ final class RuleConditions {
     }
 
     static boolean isController(JavaClass javaClass) {
-        for (JavaAnnotation<?> annotation : javaClass.getAnnotations()) {
+        return hasControllerAnnotation(javaClass, new HashSet<>());
+    }
+
+    private static boolean hasControllerAnnotation(JavaClass type, Set<String> visitedTypes) {
+        if (type == null || !visitedTypes.add(type.getName())) {
+            return false;
+        }
+        for (JavaAnnotation<?> annotation : type.getAnnotations()) {
             if (isControllerAnnotation(annotation.getRawType(), new HashSet<>())) {
+                return true;
+            }
+        }
+        Optional<JavaClass> superclass = type.getRawSuperclass();
+        if (superclass.isPresent() && hasControllerAnnotation(superclass.get(), visitedTypes)) {
+            return true;
+        }
+        for (JavaClass implementedInterface : type.getRawInterfaces()) {
+            if (hasControllerAnnotation(implementedInterface, visitedTypes)) {
                 return true;
             }
         }
@@ -110,13 +130,34 @@ final class RuleConditions {
         @Override
         public void check(JavaClass origin, ConditionEvents events) {
             for (JavaMethodCall call : origin.getMethodCallsFromSelf()) {
-                if (call.getTargetOwner().getName().equals("java.util.Locale")
-                        && call.getName().equals("setDefault")) {
+                if (isLocaleSetDefault(call.getTargetOwner(), call.getName())) {
                     events.add(SimpleConditionEvent.violated(call,
                             "[" + A08 + "] 禁止直接改写 JVM 默认 Locale，应使用 framework-i18n 上下文："
                                     + call.getDescription()));
                 }
             }
+            for (JavaMethodReference reference : origin.getMethodReferencesFromSelf()) {
+                if (isLocaleSetDefault(reference.getTargetOwner(), reference.getName())) {
+                    events.add(SimpleConditionEvent.violated(reference,
+                            "[" + A08 + "] 禁止直接改写 JVM 默认 Locale，应使用 framework-i18n 上下文："
+                                    + reference.getDescription()));
+                }
+            }
+        }
+
+        private static boolean isLocaleSetDefault(JavaClass targetOwner, String methodName) {
+            return targetOwner.getName().equals("java.util.Locale") && methodName.equals("setDefault");
+        }
+    }
+
+    private static final class TransactionalBinding {
+
+        private final JavaAnnotation<?> usage;
+        private final JavaAnnotation<?> transactional;
+
+        private TransactionalBinding(JavaAnnotation<?> usage, JavaAnnotation<?> transactional) {
+            this.usage = usage;
+            this.transactional = transactional;
         }
     }
 
@@ -145,21 +186,74 @@ final class RuleConditions {
                                     + dependency.getDescription()));
                 }
             }
-            checkAnnotations(origin, origin.getAnnotations(), origin.getName(), events);
-            for (JavaMethod method : origin.getMethods()) {
-                checkAnnotations(origin, method.getAnnotations(), method.getDescription(), events);
+            Set<String> reportedBindings = new HashSet<>();
+            checkClassTransactional(origin, events, reportedBindings);
+
+            Map<String, JavaMethod> effectiveClassMethods = new LinkedHashMap<>();
+            JavaClass current = origin;
+            Set<String> visitedTypes = new HashSet<>();
+            while (current != null && visitedTypes.add(current.getName())) {
+                for (JavaMethod method : current.getMethods()) {
+                    effectiveClassMethods.putIfAbsent(signature(method), method);
+                }
+                current = current.getRawSuperclass().orElse(null);
             }
-            for (JavaConstructor constructor : origin.getConstructors()) {
-                checkAnnotations(origin, constructor.getAnnotations(), constructor.getDescription(), events);
+            for (JavaMethod method : effectiveClassMethods.values()) {
+                List<TransactionalBinding> bindings = transactionalBindings(method.getAnnotations());
+                if (!bindings.isEmpty()) {
+                    checkBindings(origin, methodLabel(origin, method), bindings, events, reportedBindings);
+                } else {
+                    checkInterfaceTransactional(origin, signature(method), events, reportedBindings);
+                }
+            }
+            for (JavaClass implementedInterface : origin.getAllRawInterfaces()) {
+                for (JavaMethod method : implementedInterface.getMethods()) {
+                    if (!effectiveClassMethods.containsKey(signature(method))) {
+                        List<TransactionalBinding> bindings = transactionalBindings(method.getAnnotations());
+                        if (!bindings.isEmpty()) {
+                            checkBindings(origin, interfaceMethodLabel(origin, method), bindings, events,
+                                    reportedBindings);
+                        }
+                    }
+                }
             }
         }
 
-        private void checkAnnotations(JavaClass origin, Set<? extends JavaAnnotation<?>> annotations,
-                                      String annotatedElement, ConditionEvents events) {
-            for (JavaAnnotation<?> annotation : annotations) {
-                if (!annotation.getRawType().getName().equals(TRANSACTIONAL)) {
-                    continue;
+        private void checkClassTransactional(JavaClass origin, ConditionEvents events, Set<String> reportedBindings) {
+            JavaClass current = origin;
+            Set<String> visitedTypes = new HashSet<>();
+            while (current != null && visitedTypes.add(current.getName())) {
+                List<TransactionalBinding> bindings = transactionalBindings(current.getAnnotations());
+                if (!bindings.isEmpty()) {
+                    String label = current.equals(origin)
+                            ? origin.getName()
+                            : origin.getName() + "（类级注解继承自 " + current.getName() + "）";
+                    checkBindings(origin, label, bindings, events, reportedBindings);
+                    return;
                 }
+                current = current.getRawSuperclass().orElse(null);
+            }
+        }
+
+        private void checkInterfaceTransactional(JavaClass origin, String methodSignature, ConditionEvents events,
+                                                 Set<String> reportedBindings) {
+            for (JavaClass implementedInterface : origin.getAllRawInterfaces()) {
+                for (JavaMethod method : implementedInterface.getMethods()) {
+                    if (!signature(method).equals(methodSignature)) {
+                        continue;
+                    }
+                    List<TransactionalBinding> bindings = transactionalBindings(method.getAnnotations());
+                    if (!bindings.isEmpty()) {
+                        checkBindings(origin, interfaceMethodLabel(origin, method), bindings, events, reportedBindings);
+                    }
+                }
+            }
+        }
+
+        private void checkBindings(JavaClass origin, String annotatedElement, List<TransactionalBinding> bindings,
+                                   ConditionEvents events, Set<String> reportedBindings) {
+            for (TransactionalBinding binding : bindings) {
+                JavaAnnotation<?> annotation = binding.transactional;
                 for (String property : TRANSACTION_MANAGER_PROPERTIES) {
                     if (!annotation.hasExplicitlyDeclaredProperty(property)) {
                         continue;
@@ -169,13 +263,64 @@ final class RuleConditions {
                             || manager.equals("transactionManager")) {
                         continue;
                     }
-                    if (bindsForeignTransactionManager(origin, manager)) {
-                        events.add(SimpleConditionEvent.violated(annotation,
+                    if (!bindsForeignTransactionManager(origin, manager)) {
+                        continue;
+                    }
+                    if (reportedBindings.add(annotatedElement + "|" + manager)) {
+                        events.add(SimpleConditionEvent.violated(binding.usage,
                                 "[" + A06 + "] " + annotatedElement + " 的 @Transactional 显式绑定其他服务事务管理器 '"
                                         + manager + "'"));
                     }
                 }
             }
+        }
+
+        private static List<TransactionalBinding> transactionalBindings(
+                Set<? extends JavaAnnotation<?>> annotations) {
+            List<TransactionalBinding> bindings = new ArrayList<>();
+            for (JavaAnnotation<?> annotation : annotations) {
+                collectTransactional(annotation, annotation, new HashSet<>(), bindings);
+            }
+            return bindings;
+        }
+
+        private static void collectTransactional(JavaAnnotation<?> usage, JavaAnnotation<?> current,
+                                                 Set<String> visited, List<TransactionalBinding> bindings) {
+            JavaClass type = current.getRawType();
+            if (type.getName().equals(TRANSACTIONAL)) {
+                bindings.add(new TransactionalBinding(usage, current));
+                return;
+            }
+            if (!visited.add(type.getName())) {
+                return;
+            }
+            for (JavaAnnotation<?> metaAnnotation : type.getAnnotations()) {
+                collectTransactional(usage, metaAnnotation, visited, bindings);
+            }
+        }
+
+        private static String methodLabel(JavaClass origin, JavaMethod method) {
+            if (method.getOwner().equals(origin)) {
+                return method.getDescription();
+            }
+            return origin.getName() + " 继承自 " + method.getOwner().getName() + " 的方法 " + method.getDescription();
+        }
+
+        private static String interfaceMethodLabel(JavaClass origin, JavaMethod method) {
+            return origin.getName() + " 实现接口方法 " + method.getDescription();
+        }
+
+        private static String signature(JavaMethod method) {
+            StringBuilder signature = new StringBuilder(method.getName()).append('(');
+            boolean first = true;
+            for (JavaClass parameterType : method.getRawParameterTypes()) {
+                if (!first) {
+                    signature.append(',');
+                }
+                signature.append(parameterType.getName());
+                first = false;
+            }
+            return signature.append(')').toString();
         }
 
         private boolean bindsForeignTransactionManager(JavaClass origin, String manager) {

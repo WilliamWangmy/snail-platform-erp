@@ -37,16 +37,19 @@ public final class SnailMetaObjectHandler implements MetaObjectHandler {
      */
     @Override
     public void insertFill(MetaObject metaObject) {
+        // 先确认实体能写入并回读全部审计列，避免缺字段时由数据库默认值冒充可信审计值。
+        AuditFields.requireAuditableProperties(metaObject, AuditFields.CREATOR_ID, AuditFields.CREATOR_NAME,
+                AuditFields.CREATE_TIME, AuditFields.UPDATER_ID, AuditFields.UPDATE_TIME);
         // 先确认可信操作者，缺失时拒绝写入
         AuditActor actor = requireActor();
         // 创建时间与更新时间共用同一 UTC 时刻
         Instant now = Objects.requireNonNull(clock.now(), "clock returned null");
-        // 覆盖新增实体的五列审计字段，实体缺少对应 setter 的字段跳过
-        set(metaObject, AuditFields.CREATOR_ID, actor.id());
-        set(metaObject, AuditFields.CREATOR_NAME, actor.displayName());
-        set(metaObject, AuditFields.CREATE_TIME, now);
-        set(metaObject, AuditFields.UPDATER_ID, actor.id());
-        set(metaObject, AuditFields.UPDATE_TIME, now);
+        // 覆盖新增实体的五列审计字段
+        metaObject.setValue(AuditFields.CREATOR_ID, actor.id());
+        metaObject.setValue(AuditFields.CREATOR_NAME, actor.displayName());
+        metaObject.setValue(AuditFields.CREATE_TIME, now);
+        metaObject.setValue(AuditFields.UPDATER_ID, actor.id());
+        metaObject.setValue(AuditFields.UPDATE_TIME, now);
     }
 
     /**
@@ -58,18 +61,14 @@ public final class SnailMetaObjectHandler implements MetaObjectHandler {
      */
     @Override
     public void updateFill(MetaObject metaObject) {
+        // 更新必须真正写入两项更新审计属性，不能因实体缺字段而保留原值或数据库默认值。
+        AuditFields.requireAuditableProperties(metaObject, AuditFields.UPDATER_ID, AuditFields.UPDATE_TIME);
         // 更新同样要求可信操作者
         AuditActor actor = requireActor();
         // 同一次更新只取一次 UTC 时刻
         Instant now = Objects.requireNonNull(clock.now(), "clock returned null");
-        // 仅当实体有更新人 setter 时写入，避免改动不存在的字段
-        if (metaObject.hasSetter(AuditFields.UPDATER_ID)) {
-            metaObject.setValue(AuditFields.UPDATER_ID, actor.id());
-        }
-        // 仅当实体有更新时间 setter 时写入
-        if (metaObject.hasSetter(AuditFields.UPDATE_TIME)) {
-            metaObject.setValue(AuditFields.UPDATE_TIME, now);
-        }
+        metaObject.setValue(AuditFields.UPDATER_ID, actor.id());
+        metaObject.setValue(AuditFields.UPDATE_TIME, now);
     }
 
     /** 取得当前可信操作者，缺失时拒绝匿名写入。 */
@@ -82,10 +81,4 @@ public final class SnailMetaObjectHandler implements MetaObjectHandler {
         return actor;
     }
 
-    /** 仅当实体存在对应字段的 setter 时写入值，否则跳过。 */
-    private void set(MetaObject metaObject, String field, Object value) {
-        if (metaObject.hasSetter(field)) {
-            metaObject.setValue(field, value);
-        }
-    }
 }

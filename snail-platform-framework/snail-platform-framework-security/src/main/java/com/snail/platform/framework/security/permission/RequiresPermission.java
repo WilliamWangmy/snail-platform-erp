@@ -11,7 +11,8 @@ import java.lang.annotation.Target;
  *
  * <p>业务接口必须声明所需权限码，由权限检查器对已认证主体的
  * permissions 集合做精确匹配；权限码由业务 API 契约定义并经 IAM 下发，
- * 不得硬编码角色名代替权限码。同时标注方法与类时以方法声明为准。</p>
+ * 不得硬编码角色名代替权限码。同时标注方法与类时以方法声明为准；
+ * 本注解可作为元注解组合使用，拦截器会沿方法/类的继承层级与接口查找合并后的声明。</p>
  */
 @Documented
 @Target({ElementType.METHOD, ElementType.TYPE})

@@ -35,7 +35,7 @@ Snail Platform ERP 是面向制造业的一体化 ERP 平台，目标是打通�
 - **一服务一 Schema**：每个逻辑服务拥有独立 Schema，禁止跨 Schema 联表与直接写表；数据迁移由 `framework-data` 统一注册 Flyway 迁移链，并支持 MyBatis-Plus 分页与安全排序、多租户 `tenant_id` 行级隔离、公共字段审计填充、逻辑删除与乐观锁。
 - **启动期装配校验**：`framework-bootstrap` 读取各 Starter 的 `META-INF/snail-module.yml`，在应用启动时校验模块清单、强/弱依赖闭包、循环依赖、Schema 独占以及调用模式、事件模式、网关形态等部署配置，装错模块或漏依赖时快速失败。
 - **统一契约与国际化**：`framework-core` 提供统一响应（`ApiResponse`）、分页契约（`PageResult`/`PageQuery`）、错误码与异常体系、traceId 与上下文传播 SPI；`framework-i18n` 与 `framework-web` 基于 BCP 47、`Accept-Language` 和 Spring `MessageSource` 提供中英文语言协商、本地化消息与统一异常出口。
-- **基础设施可替换**：Nacos、RabbitMQ、RocketMQ、APISIX 等可选组件通过适配模块与配置选择，不进入业务模块的编译期硬依赖；轻量部署不引入 Nacos，也可使用本地 Facade 与本地事件。
+- **基础设施可替换**：Nacos、RabbitMQ、RocketMQ、APISIX 等可选组件由消费方在显式的适配命名空间内按需引入并通过配置选择，不进入业务模块的编译期硬依赖；框架不保留独立适配壳模块，轻量部署不引入 Nacos。
 - **版本统一收敛**：依赖版本、构建插件版本、Java 编译配置与模块版本统一由 `snail-platform-bom` 管理；项目版本与各业务服务版本支持独立迭代，禁止浮动版本区间。
 - **文档先行与架构门禁**：模块实现以详细设计文档为统一契约；提供 ArchUnit 架构规则与校验脚本，约束 api 契约不得依赖实现层、业务模块不得直接引用可选基础设施 API。
 
@@ -47,11 +47,11 @@ Snail Platform ERP 是面向制造业的一体化 ERP 平台，目标是打通�
 | 基础运行时 | Spring Boot | 4.1.3 | 应用基座与自动装配 |
 | 基础运行时 | Spring Cloud | 2025.1.3（Oakwood） | OpenFeign、LoadBalancer、Config |
 | 基础运行时 | Spring Cloud Alibaba | 2025.1.0.0 | Nacos 注册配置与 Sentinel 集成 |
-| 基础运行时 | Spring Security | 6.5.3 | 认证鉴权、方法级权限、资源服务器 |
-| 数据访问 | MySQL | 8.4.13 | 默认关系型数据库（8.x LTS） |
+| 基础运行时 | Spring Security | 7.1.3 | 认证鉴权、方法级权限、资源服务器（由 Spring Boot BOM 托管） |
+| 数据访问 | MySQL | 8.4.13 | 数据库服务端镜像基线（8.x LTS）；JDBC 驱动版本由 Spring Boot BOM 托管 |
 | 数据访问 | MyBatis-Plus | 3.5.19 | ORM、分页、逻辑删除、自动填充 |
 | 数据访问 | Flyway | 11.14.1 | 数据库版本迁移 |
-| 数据访问 | HikariCP | 6.3.0 | 数据库连接池 |
+| 数据访问 | HikariCP | 7.0.2 | 数据库连接池（由 Spring Boot BOM 托管） |
 | 数据访问 | Redis / Caffeine | 7.4.11 / 3.2.0 | 分布式缓存、分布式锁与本地二级缓存 |
 | 中间件 | RabbitMQ | 4.3.8 | 默认消息中间件：领域事件、通知路由、异步解耦 |
 | 中间件 | RocketMQ | 5.5.1 | 事务型/顺序消息（可选） |
@@ -66,7 +66,7 @@ Snail Platform ERP 是面向制造业的一体化 ERP 平台，目标是打通�
 | 部署运维 | Nginx / APISIX | 1.28.2 / 3.15.0 | 默认轻量网关与可选云原生网关 |
 | 部署运维 | Kubernetes / Helm / Docker Compose | - | 容器编排、打包发布与本地依赖编排 |
 
-> 完整版本清单与用途见 [`docs/项目建设/技术选型清单.docx`](docs/项目建设/技术选型清单.docx)。所有后端依赖版本以 [`snail-platform-bom/pom.xml`](snail-platform-bom/pom.xml) 为唯一事实源。
+> 完整版本清单与用途见 [`docs/项目建设/技术选型清单.docx`](docs/项目建设/技术选型清单.docx)。项目自有依赖、编译配置及模块版本统一由 [`snail-platform-bom/pom.xml`](snail-platform-bom/pom.xml) 管理；Spring Boot 导入其官方 BOM 托管其余第三方版本，表中带“由 Spring Boot BOM 托管”的版本随导入版本生效。
 
 ## 总体架构
 
@@ -86,7 +86,7 @@ Snail Platform ERP 是面向制造业的一体化 ERP 平台，目标是打通�
 │ 契约与事件层  xxx-api：Facade、DTO、领域事件、枚举、错误码                      │
 ├──────────────────────────────────────────────────────────────────────────────┤
 │ 共享技术内核  snail-platform-framework-*（core / bootstrap / web / data /      │
-│              security / i18n / event / remote / adapters / archunit / test）    │
+│              security / i18n / event / archunit / test，共 9 个模块）           │
 ├──────────────────────────────────────────────────────────────────────────────┤
 │ 数据与基础设施 一服务一 Schema（MySQL + Flyway）；Redis、MinIO、RabbitMQ/       │
 │              RocketMQ、Nacos、APISIX 按模块与部署档位启用                       │
@@ -113,7 +113,7 @@ snail-platform-erp/
 │   ├── snail-platform-framework-data/            # 模块数据源、Flyway、MyBatis-Plus、多租户
 │   ├── snail-platform-framework-security/        # 无状态安全基础：多发行方 JWT、安全上下文、权限与数据/租户适配
 │   ├── snail-platform-framework-i18n/            # 国际化配置、消息解析与 Locale 上下文
-│   ├── snail-platform-framework-event/           # 领域事件信封与发布端口
+│   ├── snail-platform-framework-event/           # 事务性 Outbox/Inbox、本地投递、重试与恢复
 │   ├── snail-platform-framework-archunit/        # 可复用 ArchUnit 架构规则
 │   └── snail-platform-framework-test/            # 测试基座
 ├── snail-platform-modules/                  # 业务与平台服务模块
@@ -153,9 +153,9 @@ snail-erp-purchase/
 | `framework-web` | `Accept-Language` 协商、`Content-Language`、MVC `LocaleResolver` 桥接、统一异常处理与错误响应、traceId 过滤器 | 已实现 |
 | `framework-data` | 模块 Schema 解析、共享/独立数据源与本地事务、Flyway 迁移注册、MyBatis-Plus 持久化底座、分页与安全排序、多租户行级隔离、审计填充、运行观测 | 已实现（H2 自动化测试通过，真实 MySQL 集成验收待执行） |
 | `framework-security` | 多发行方 JWT 资源服务器、不可变主体与只读安全上下文、功能权限与资源实例权限扩展、数据/审计/租户适配、数据权限扩展 SPI、异步与系统任务身份绑定 | 已实现（自动化测试通过，真实 Keycloak/JWKS 端到端验收待执行） |
-| `framework-event` | 领域事件信封与发布端口 | 端口已定义 |
-| `framework-archunit` | 可复用架构约束规则 | 基础规则已定义 |
-| `framework-test` | 测试 Profile 与公共测试配置入口 | 占位 |
+| `framework-event` | 领域事件信封、事务性 Outbox/Inbox、本地订阅投递、重试与死信、恢复清理与运行观测 | 已实现（H2 自动化测试通过，真实 MySQL 多实例验收待执行；MQ 适配不在本期） |
+| `framework-archunit` | 架构作用域、A-01～A-09 规则与统一测试基线入口 | 规则库与夹具自测已实现；尚未批量接入各服务构建门禁 |
+| `framework-test` | 测试 Profile、集成测试注解、上下文测试辅助、元数据/装配报告测试构造器、可选 Testcontainers 生命周期封装 | 已实现（无 Docker 的自动化测试通过；真实容器分组因本机无 Docker 未执行，RabbitMQ 工厂未提供） |
 
 各框架模块的详细用法、配置属性与设计约定见对应目录下的 `README.md`。
 
@@ -335,8 +335,8 @@ bash scripts/bump-version.sh service snail-erp-purchase 1.2.0-SNAPSHOT
 本项目当前处于 **M0 工程骨架与框架内核建设阶段**：
 
 - 已完成 Monorepo 工程骨架、BOM 版本治理、模块模板、模块元数据与装配组合骨架；
-- 已实现 `framework-core`、`framework-bootstrap`、`framework-i18n`、`framework-web`、`framework-data` 与 `framework-security`，并提供自动化测试；`framework-data` 的真实 MySQL 8.4 Testcontainers 验收与 `framework-security` 的真实 Keycloak/JWKS 端到端验收待执行；
-- 领域事件端口、测试基座与部分 ArchUnit 规则仍为占位或基础版本；消息中间件与配置中心由业务应用按需引入官方客户端，框架不再保留独立适配占位模块；
+- 已实现 `framework-core`、`framework-bootstrap`、`framework-i18n`、`framework-web`、`framework-data`、`framework-security` 与 `framework-event`，并提供自动化测试；`framework-data` 与 `framework-event` 的真实 MySQL 8.4 Testcontainers 验收、`framework-security` 的真实 Keycloak/JWKS 端到端验收待执行；
+- `framework-archunit` 的规则库、作用域、夹具自测与 `framework-test` 的测试基座已实现；真实 Docker/MySQL 8.4 测试分组尚未执行，RabbitMQ 测试工厂与各业务服务的架构门禁接入尚未实施；消息中间件与配置中心由业务应用按需引入官方客户端，框架不再保留独立适配占位模块；
 - 平台底座与 ERP 业务服务模块当前仅保留契约包结构、自动装配入口与元数据，业务功能待专项详细设计后实现。
 
 后续建设按依赖驱动分批次推进（详见《系统划分与服务建设方案》）：
@@ -347,7 +347,7 @@ bash scripts/bump-version.sh service snail-erp-purchase 1.2.0-SNAPSHOT
 4. **第四批 · 执行与协同**：erp-wms、erp-mom、erp-scm
 5. **第五批 · 数据洞察**：platform-data（CDC 接入后建设指标与看板）
 
-框架侧后续重点包括安全认证鉴权、领域事件与 Outbox、远程调用服务端协议及治理、测试基座完善；Nacos、RabbitMQ、RocketMQ 由业务应用按需引入官方客户端，不再预设独立框架适配模块。
+框架侧后续重点包括 `framework-security` 真实 Keycloak/JWKS 与跨租户验收、`framework-data` 与 `framework-event` 真实 MySQL 8.4 验收、在具备 Docker 的环境执行 `framework-test` 容器分组并补齐基准模块接入；当前不再提供跨服务同步调用 SDK 或独立中间件适配模块，如确有需求另行评审。
 
 ## 贡献指南
 

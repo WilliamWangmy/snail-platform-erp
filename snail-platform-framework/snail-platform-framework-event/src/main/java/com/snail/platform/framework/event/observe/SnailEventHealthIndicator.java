@@ -68,13 +68,20 @@ public final class SnailEventHealthIndicator implements HealthIndicator {
         OutboxRelay relayInstance = relay.getIfAvailable();
         OutboxRelayWorker workerInstance = worker.getIfAvailable();
         boolean poisoned = relayInstance != null && relayInstance.isPoisoned();
+        boolean claimFailed = relayInstance != null && relayInstance.lastClaimError() != null;
         boolean running = workerInstance != null && workerInstance.isRunning();
         Map<String, Object> relayDetails = new LinkedHashMap<>();
         relayDetails.put("schedulerRegistered", workerInstance != null);
         relayDetails.put("running", running);
         relayDetails.put("poisoned", poisoned);
+        relayDetails.put("lastSuccessAt",
+                relayInstance == null || relayInstance.lastSuccessAt() == null
+                        ? "never" : relayInstance.lastSuccessAt().toString());
+        relayDetails.put("lastClaimError",
+                relayInstance == null || relayInstance.lastClaimError() == null
+                        ? "none" : relayInstance.lastClaimError());
         details.put("relay", relayDetails);
-        if (poisoned || workerInstance != null && !running) {
+        if (poisoned || claimFailed || workerInstance != null && !running) {
             return Health.down().withDetails(details).build();
         }
         return Health.up().withDetails(details).build();

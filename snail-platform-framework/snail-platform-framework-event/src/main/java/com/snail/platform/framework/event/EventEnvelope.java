@@ -1,6 +1,7 @@
 package com.snail.platform.framework.event;
 
 import java.time.Instant;
+import java.util.Locale;
 import java.util.regex.Pattern;
 
 /**
@@ -51,8 +52,7 @@ public record EventEnvelope<T>(
         if (traceId != null && !com.snail.platform.framework.core.context.TraceIdGenerator.isValid(traceId)) {
             throw new EventContractException("traceId is invalid");
         }
-        if (locale != null
-                && (locale.isBlank() || locale.length() > 35 || !LOCALE_TAG.matcher(locale).matches())) {
+        if (locale != null && !isCanonicalLocale(locale)) {
             throw new EventContractException("locale must be a canonical BCP 47 tag within 35 characters");
         }
         if (aggregateId == null || aggregateId.isBlank() || aggregateId.length() > 128) {
@@ -61,5 +61,15 @@ public record EventEnvelope<T>(
         if (payload == null) {
             throw new EventContractException("payload is required");
         }
+    }
+
+    /** locale 必须能规范化回读，且拒绝无语言或特殊非语言标记。 */
+    private static boolean isCanonicalLocale(String locale) {
+        if (locale.isBlank() || locale.length() > 35 || !LOCALE_TAG.matcher(locale).matches()
+                || "und".equalsIgnoreCase(locale) || "root".equalsIgnoreCase(locale)) {
+            return false;
+        }
+        Locale parsed = Locale.forLanguageTag(locale);
+        return !parsed.getLanguage().isEmpty() && parsed.toLanguageTag().equals(locale);
     }
 }

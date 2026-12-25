@@ -177,7 +177,7 @@ public final class ArchitectureScope {
         /**
          * 声明允许直接引用 Nacos、RocketMQ、RabbitMQ、APISIX 等可选基础设施客户端的适配命名空间。
          *
-         * @param adapterPackages 适配器包名，不接受整个服务根包或其上层包
+         * @param adapterPackages 适配器包名，必须是已声明服务或子域 {@code infrastructure} 下的具体命名空间
          * @return 当前构造器
          */
         public Builder infrastructureAdapters(String... adapterPackages) {
@@ -192,7 +192,7 @@ public final class ArchitectureScope {
         /**
          * 声明允许直接使用 Spring/JDK 消息解析入口的国际化适配命名空间。
          *
-         * @param adapterPackages 国际化适配器包名，不接受整个服务根包或其上层包
+         * @param adapterPackages 国际化适配器包名，必须是已声明服务或子域 {@code infrastructure} 下的具体命名空间
          * @return 当前构造器
          */
         public Builder i18nAdapters(String... adapterPackages) {
@@ -242,8 +242,18 @@ public final class ArchitectureScope {
                 declaredSubdomains.put(entry.getKey(), List.copyOf(entry.getValue()));
             }
 
-            validateAdapters(roots, infrastructureAdapters, "基础设施适配器");
-            validateAdapters(roots, i18nAdapters, "国际化适配器");
+            validateAdapters(roots, allSubdomains, infrastructureAdapters, "基础设施适配器");
+            validateAdapters(roots, allSubdomains, i18nAdapters, "国际化适配器");
+            for (String infrastructureAdapter : infrastructureAdapters) {
+                for (String i18nAdapter : i18nAdapters) {
+                    if (PackageNames.isSameOrSubpackage(infrastructureAdapter, i18nAdapter)
+                            || PackageNames.isSameOrSubpackage(i18nAdapter, infrastructureAdapter)) {
+                        throw new IllegalArgumentException(
+                                "基础设施适配器与国际化适配器命名空间不得重叠: "
+                                        + infrastructureAdapter + " 与 " + i18nAdapter);
+                    }
+                }
+            }
             return new ArchitectureScope(roots, declaredSubdomains,
                     List.copyOf(infrastructureAdapters), List.copyOf(i18nAdapters), false);
         }
@@ -261,19 +271,35 @@ public final class ArchitectureScope {
             }
         }
 
-        private static void validateAdapters(List<String> serviceRoots, Set<String> adapters, String kind) {
+        private static void validateAdapters(List<String> serviceRoots, List<String> subdomains,
+                                             Set<String> adapters, String kind) {
+            List<String> owners = new ArrayList<>(serviceRoots);
+            owners.addAll(subdomains);
             for (String adapter : adapters) {
                 for (String serviceRoot : serviceRoots) {
                     if (PackageNames.isSameOrSubpackage(serviceRoot, adapter)) {
                         throw new IllegalArgumentException(
                                 kind + "命名空间不得等于或覆盖服务根包 " + serviceRoot + ": " + adapter);
                     }
-                    if (PackageNames.isSameOrSubpackage(adapter, serviceRoot + ".api")
-                            || PackageNames.isSameOrSubpackage(adapter, serviceRoot + ".application")
-                            || PackageNames.isSameOrSubpackage(adapter, serviceRoot + ".domain")) {
-                        throw new IllegalArgumentException(
-                                kind + "只能声明在基础设施适配命名空间，不能位于业务契约或领域层: " + adapter);
+                }
+                int matchedOwners = 0;
+                for (String owner : owners) {
+                    String infrastructureBase = owner + ".infrastructure";
+                    if (PackageNames.isSameOrSubpackage(adapter, infrastructureBase)) {
+                        if (adapter.equals(infrastructureBase)) {
+                            throw new IllegalArgumentException(
+                                    kind + "不能声明整个 infrastructure 基础层，只能声明具体适配器命名空间: " + adapter);
+                        }
+                        matchedOwners++;
                     }
+                }
+                if (matchedOwners == 0) {
+                    throw new IllegalArgumentException(
+                            kind + "只能声明在已声明服务或子域的 infrastructure 下的具体适配器命名空间: " + adapter);
+                }
+                if (matchedOwners > 1) {
+                    throw new IllegalArgumentException(
+                            kind + "命名空间只能归属于一个服务或子域，不得跨域重叠: " + adapter);
                 }
             }
         }

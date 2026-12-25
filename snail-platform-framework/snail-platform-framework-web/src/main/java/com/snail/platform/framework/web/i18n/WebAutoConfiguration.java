@@ -16,7 +16,6 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.boot.webmvc.autoconfigure.WebMvcAutoConfiguration;
 import org.springframework.context.annotation.Bean;
-import org.springframework.web.servlet.LocaleResolver;
 
 /**
  * Web 层自动装配：trace 过滤器、语言协商与 LocaleResolver 桥接、统一异常出口。
@@ -31,7 +30,8 @@ import org.springframework.web.servlet.LocaleResolver;
  * 显式声明，不依赖 Bean 注册顺序；过滤器覆盖 REQUEST/ERROR/ASYNC 派发，
  * 所有退出路径均清理上下文；</li>
  * <li>默认 Bean 均使用 {@code @ConditionalOnMissingBean}，保留应用自定义的
- * LocaleResolver、Filter、ControllerAdvice 与错误写出器；</li>
+ * Filter、ControllerAdvice 与错误写出器；LocaleResolver 遵循 Spring Boot 的按名约定，
+ * 仅当应用未注册名为 {@code localeResolver} 的 Bean 时才注册桥接；</li>
  * <li>应用可注册同名 {@code snailTraceFilterRegistration}/{@code snailLocaleFilterRegistration}
  * Bean 完整接管过滤器注册。</li>
  * </ul>
@@ -124,13 +124,16 @@ public class WebAutoConfiguration {
      * 注册 MVC LocaleResolver 桥接，使 DispatcherServlet 沿用 LocaleFilter 的解析结果。
      *
      * <p>DispatcherServlet 仅按 bean 名 {@code localeResolver} 查找解析器，因此本 Bean
-     * 必须使用该名称注册；应用自定义同类型 Bean 时本装配自动让位。</p>
+     * 必须使用该名称注册。{@code @ConditionalOnMissingBean(name = "localeResolver")} 与
+     * Spring Boot MVC 自动配置的退让条件一致：应用注册名为 {@code localeResolver} 的 Bean 时，
+     * 本桥接与 Boot 默认解析器同时让位；其他名称的同类型 Bean 不会被 DispatcherServlet 优先使用，
+     * 应用如需替换须使用 {@code localeResolver} 名称。</p>
      *
      * @param properties 国际化配置
      * @return LocaleResolver 桥接
      */
     @Bean
-    @ConditionalOnMissingBean(LocaleResolver.class)
+    @ConditionalOnMissingBean(name = "localeResolver")
     public SnailLocaleContextResolver localeResolver(I18nProperties properties) {
         return new SnailLocaleContextResolver(properties);
     }

@@ -6,7 +6,7 @@ import com.snail.platform.framework.data.DataAutoConfiguration;
 import com.snail.platform.framework.data.observability.SnailDataObservabilityAutoConfiguration;
 import com.snail.platform.framework.data.SnailMybatisAutoConfiguration;
 import com.snail.platform.framework.bootstrap.deployment.DeploymentAutoConfiguration;
-import com.snail.platform.framework.security.context.SnailIdentityHolder;
+import com.snail.platform.framework.security.task.SnailIdentityHolder;
 import com.snail.platform.framework.security.jwt.JwtTestSupport;
 import com.snail.platform.framework.security.permission.RequiresPermission;
 import org.junit.jupiter.api.AfterAll;

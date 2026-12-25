@@ -172,7 +172,7 @@ assertFalse(report.valid());
 - 可覆盖全部字段：`deploymentName`、`eventMode`、`gatewayProvider`、`enabledModuleIds`、`modules`、`missingStrongDependencies`、`missingOptionalDependencies`、`dependencyCycles`、`schemas`、`moduleSchemas`、`unconfiguredModuleIds`、`capabilities`、`degradedCapabilities`。`moduleSchemas` 保留传入映射顺序并复制每项 Schema 列表；能力集合按传入顺序去重。
 - 传 `null` 集合/映射时保留给真实 record 的规范化语义；不允许元素为 `null` 的列表会被 `List.copyOf` 提前拒绝。构造器不调用 `DeploymentAssembler`、不重新实现依赖闭包或能力降级算法；`valid()`/`requireValid()` 的结果完全由真实 `DeploymentReport` 的字段计算。
 - 默认报告仅表示 `DeploymentReport.valid()` 对空缺失依赖/循环的判定为 `true`，**不代表报告能被真实部署配置装配**。需要失败样例时显式设置 `missingStrongDependencies` 或 `dependencyCycles`；`requireValid()` 对无效报告抛出 `IllegalStateException`。
-- `record` 字段改名、增删或类型变化时，构造器必须随编译失败同步修改，不允许反射或通用 `Map` 绕过契约；每次 `build()` 独立，不共享可变集合状态。
+- `record` 由构造器按规范构造器位置参数创建：只有签名变化与实参不兼容（例如增删字段导致参数个数变化、类型不再兼容）才会触发编译失败；字段改名或同类型字段顺序调整不会改变构造器调用能否编译，不能依赖编译器发现。本模块自测通过访问器逐字段断言，字段改名或换序会使自测编译失败或断言失败并要求同步核对；不允许反射或通用 `Map` 绕过契约，每次 `build()` 独立，不共享可变集合状态。
 
 ## Testcontainers 生命周期支持
 
@@ -197,7 +197,7 @@ class OrderRepositoryDockerTest {
 }
 ```
 
-- `TestcontainersSupport.mysql()` 返回未启动、使用 `mysql:8.4` 的 `MySQLContainer<?>`；显式 `mysql(String dockerImageName)` 可传同主版本镜像以适配内部仓库。镜像名解析集中在校验逻辑，只接受 MySQL 主版本 8（例如 `mysql:8.4`、`mysql:8.4.6` 或显式同主版本的企业仓库镜像）；标签缺失、非 8 主版本或空值立即抛出 `IllegalArgumentException`。
+- `TestcontainersSupport.mysql()` 返回未启动、使用 `mysql:8.4` 的 `MySQLContainer<?>`；显式 `mysql(String dockerImageName)` 可传同主版本镜像以适配内部仓库。镜像名解析集中在校验逻辑，只校验标签的 MySQL 主版本 8 前缀（标签为 `8`，或 `8` 后接 `.`、`_`、`+`、`-` 分隔符；例如 `mysql:8.4`、`mysql:8.4.6` 或显式同主版本的企业仓库镜像）；不校验镜像仓库来源、标签是否完整或镜像与当前 Testcontainers/Spring 的实际兼容性，调用方负责选择可拉取且兼容的镜像。标签缺失、非 8 主版本或空值立即抛出 `IllegalArgumentException`。
 - 默认/显式工厂都固定随机映射端口、数据库 `snail_test`、用户名 `snail_test`、非敏感测试口令 `snail_test`，并禁用 reuse；不读取生产或个人凭据。
 - 调用 `mysql()` 只配置句柄不启动容器；`@Container`/JUnit 5 Testcontainers 扩展在测试类用例开始前启动、本测试类结束后停止（静态容器每类启动一次）。不在不同测试类之间共享已启动实例，不依赖测试执行顺序。需要隔离事务或数据清理时由消费方在测试内完成，本模块不提供业务数据清理。
 - helper 只返回容器句柄及其 JDBC URL、用户名、密码等坐标。通过 `@DynamicPropertySource` 显式注入或直接构造 `DataSource`/`ModuleDataAccess` 由消费方决定；不得假设存在 `spring.datasource` 自动配置。`framework-data` 的多模块数据源、Schema 与 Flyway 测试仍需自行创建模块级配置与迁移，helper 不写 `application.yml` 或环境变量。

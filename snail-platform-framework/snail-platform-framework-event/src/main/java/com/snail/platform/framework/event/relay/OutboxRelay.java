@@ -64,6 +64,10 @@ public final class OutboxRelay implements AutoCloseable {
     private final ThreadPoolExecutor workers;
     /** 作用域恢复失败后停止继续复用的失败关闭标记。 */
     private volatile boolean poisoned;
+    /** 最近一次完整成功中继的时刻；尚未成功时为空。 */
+    private volatile Instant lastSuccessAt;
+    /** 最近一次领取事务失败的异常简单类名；下一次成功领取或完整成功后清除。 */
+    private volatile String lastClaimError;
 
     /**
      * 创建中继。
@@ -123,9 +127,16 @@ public final class OutboxRelay implements AutoCloseable {
             int limit = Math.min(properties.getRelay().getBatchSize(), properties.getRelay().getWorkerCount());
             OutboxRepository repository = new OutboxRepository(resource.jdbcTemplate());
             TransactionTemplate claimTx = requiresNew(resource.transactionManager());
-            List<ClaimedDelivery> claimed = claimTx.execute(
-                    status -> repository.claimBatch(
-                            resource.moduleId(), now, properties.getRelay().getLeaseDuration(), limit));
+            List<ClaimedDelivery> claimed;
+            try {
+                claimed = claimTx.execute(
+                        status -> repository.claimBatch(
+                                resource.moduleId(), now, properties.getRelay().getLeaseDuration(), limit));
+                lastClaimError = null;
+            } catch (RuntimeException | Error failure) {
+                lastClaimError = safeError(failure);
+                throw failure;
+            }
             if (claimed == null) {
                 continue;
             }
@@ -141,9 +152,14 @@ public final class OutboxRelay implements AutoCloseable {
             try {
                 CompletableFuture.allOf(tasks.toArray(CompletableFuture[]::new)).join();
             } catch (RuntimeException e) {
+                Error fatal = findCause(e, Error.class);
+                if (fatal != null) {
+                    throw fatal;
+                }
                 throw new IllegalStateException("outbox relay round failed", e);
             }
         }
+        lastSuccessAt = Instant.now(clock);
         return totalClaimed;
     }
 
@@ -204,14 +220,33 @@ public final class OutboxRelay implements AutoCloseable {
             if (failure != null) {
                 restoreFailure.addSuppressed(failure);
             }
-            recordFailure(producerRepo, claimed, restoreFailure);
+            recordFailure(producerRepo, claimed, restoreFailure, false);
             throw new IllegalStateException("event consumer context restore failed", restoreFailure);
         }
         if (failure != null) {
-            if (failure instanceof Error error) {
-                throw error;
+            Error fatal = findCause(failure, Error.class);
+            boolean interrupted = findCause(failure, InterruptedException.class) != null;
+            if (fatal != null) {
+                try {
+                    recordFailure(producerRepo, claimed, fatal, true);
+                } catch (Throwable stateFailure) {
+                    fatal.addSuppressed(stateFailure);
+                    LOGGER.error("event delivery fatal failure state update failed, type={}",
+                            safeError(stateFailure));
+                } finally {
+                    if (interrupted) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+                throw fatal;
             }
-            recordFailure(producerRepo, claimed, failure);
+            try {
+                recordFailure(producerRepo, claimed, failure, false);
+            } finally {
+                if (interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }
             return;
         }
         if (!producerRepo.complete(claimed, Instant.now(clock))) {
@@ -236,9 +271,11 @@ public final class OutboxRelay implements AutoCloseable {
         });
     }
 
-    private void recordFailure(OutboxRepository repository, ClaimedDelivery claimed, Throwable failure) {
+    private void recordFailure(
+            OutboxRepository repository, ClaimedDelivery claimed, Throwable failure, boolean fatal) {
         Instant now = Instant.now(clock);
-        boolean permanent = failure instanceof EventPermanentException
+        boolean permanent = fatal
+                || failure instanceof EventPermanentException
                 || failure instanceof EventContractException
                 || failure instanceof SecurityException;
         String error = safeError(failure);
@@ -259,6 +296,22 @@ public final class OutboxRelay implements AutoCloseable {
     private static String safeError(Throwable failure) {
         String name = failure.getClass().getSimpleName();
         return name.length() <= 128 ? name : name.substring(0, 128);
+    }
+
+    /** 沿 cause 链查找指定类型，避免 CompletableFuture/CompletionException 包装遗漏 Error 或中断。 */
+    private static <T extends Throwable> T findCause(Throwable failure, Class<T> type) {
+        Throwable current = failure;
+        for (int depth = 0; current != null && depth < 64; depth++) {
+            if (type.isInstance(current)) {
+                return type.cast(current);
+            }
+            Throwable cause = current.getCause();
+            if (cause == current) {
+                return null;
+            }
+            current = cause;
+        }
+        return null;
     }
 
     private static TransactionTemplate requiresNew(PlatformTransactionManager manager) {
@@ -335,5 +388,23 @@ public final class OutboxRelay implements AutoCloseable {
      */
     public boolean isPoisoned() {
         return poisoned;
+    }
+
+    /**
+     * 最近一次完整成功中继的时刻。
+     *
+     * @return 成功时刻；尚未成功时为 {@code null}
+     */
+    public Instant lastSuccessAt() {
+        return lastSuccessAt;
+    }
+
+    /**
+     * 最近一次领取事务失败的安全异常摘要。
+     *
+     * @return 异常简单类名；当前没有领取失败时为空
+     */
+    public String lastClaimError() {
+        return lastClaimError;
     }
 }

@@ -41,6 +41,27 @@ class ContextPropagatorTest {
         assertThat(second.clearCount).isEqualTo(1);
     }
 
+    @Test
+    void shouldClearStaleContextOfProviderRegisteredAfterSnapshotWasCaptured() {
+        StubProvider captured = new StubProvider();
+        captured.value = "submit-thread";
+        ContextPropagator propagator = new ContextPropagator();
+        propagator.register(captured);
+        ContextPropagator.Snapshot snapshot = propagator.capture();
+
+        StubProvider late = new StubProvider();
+        late.value = "worker-thread-stale";
+        propagator.register(late);
+        captured.value = "worker-thread-stale";
+
+        propagator.restore(snapshot);
+
+        assertThat(captured.value).isEqualTo("submit-thread");
+        assertThat(captured.clearCount).isZero();
+        assertThat(late.value).isNull();
+        assertThat(late.clearCount).isEqualTo(1);
+    }
+
     /**
      * 以字符串保存上下文的最小测试提供者。
      */

@@ -7,7 +7,7 @@ import com.snail.platform.framework.data.tenant.TenantAccessAuthorizer;
 import com.snail.platform.framework.data.tenant.TenantProvider;
 import com.snail.platform.framework.security.config.SnailSecurityProperties;
 import com.snail.platform.framework.security.context.DefaultSecurityContextFacade;
-import com.snail.platform.framework.security.context.SnailIdentityHolder;
+import com.snail.platform.framework.security.task.SnailIdentityHolder;
 import com.snail.platform.framework.security.permission.PermissionChecker;
 import com.snail.platform.framework.security.permission.PrincipalPermissionChecker;
 import com.snail.platform.framework.security.principal.PlatformPrincipal;
@@ -79,7 +79,7 @@ class SecurityDataAdaptersTest {
         try (IdentityScope scope = IdentityScope.open(user(1L, 10L, Set.of(), Set.of()))) {
             assertThat(provider.currentTenantId()).isEqualTo(10L);
             // 受控执行入口显式绑定的租户优先
-            try (IdentityScope inner = IdentityScope.open(user(1L, 10L, Set.of(), Set.of()), 30L)) {
+            try (IdentityScope inner = IdentityScope.open(user(1L, 10L, Set.of(30L), Set.of()), 30L)) {
                 assertThat(provider.currentTenantId()).isEqualTo(30L);
             }
             assertThat(provider.currentTenantId()).isEqualTo(10L);

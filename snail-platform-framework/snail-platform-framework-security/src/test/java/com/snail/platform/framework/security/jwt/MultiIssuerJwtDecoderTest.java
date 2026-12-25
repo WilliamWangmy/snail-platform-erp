@@ -266,6 +266,35 @@ class MultiIssuerJwtDecoderTest {
     }
 
     @Test
+    void shouldRejectNonIntegralOrOutOfRangeNumericClaimsAtDecode() throws Exception {
+        MultiIssuerJwtDecoder decoder = new MultiIssuerJwtDecoder(registry(300));
+        Map<String, Object> invalidValues = new java.util.LinkedHashMap<>();
+        invalidValues.put("fraction", 1.5d);
+        invalidValues.put("integralDouble", 1001.0d);
+        invalidValues.put("hugeDouble", 1e20d);
+        invalidValues.put("overLong", new java.math.BigInteger("9223372036854775808"));
+        invalidValues.put("wrapBigInteger", java.math.BigInteger.ONE.shiftLeft(64).add(java.math.BigInteger.TEN));
+        invalidValues.put("zero", 0);
+        invalidValues.put("negative", -1);
+        for (Map.Entry<String, Object> entry : invalidValues.entrySet()) {
+            for (String claim : List.of("uid", "tenant_id", "legal_entity_id")) {
+                Map<String, Object> claimsMap = userClaimsMap();
+                claimsMap.put(claim, entry.getValue());
+                String token = signClaims(claimsMap);
+                assertThatThrownBy(() -> decoder.decode(token))
+                        .as("%s=%s", claim, entry.getKey())
+                        .isInstanceOf(JwtException.class);
+            }
+            Map<String, Object> authorizedClaims = userClaimsMap();
+            authorizedClaims.put("authorized_tenant_ids", List.of(entry.getValue()));
+            String token = signClaims(authorizedClaims);
+            assertThatThrownBy(() -> decoder.decode(token))
+                    .as("authorized_tenant_ids=[%s]", entry.getKey())
+                    .isInstanceOf(JwtException.class);
+        }
+    }
+
+    @Test
     void shouldRefreshJwkOnUnknownKidAndSupportRotation() throws Exception {
         TrustedIssuerRegistry trusted = registry(300, 60);
         MultiIssuerJwtDecoder decoder = new MultiIssuerJwtDecoder(trusted);

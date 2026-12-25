@@ -135,6 +135,8 @@ public final class MybatisModuleRegistry {
 
         SnailMybatisPlusInterceptor plugins = new SnailMybatisPlusInterceptor();
         List<com.baomidou.mybatisplus.extension.plugins.inner.InnerInterceptor> chain = new ArrayList<>();
+        // 即使实体未声明填充注解、MyBatis-Plus 不会调用填充器，也要在 SQL 生成前校验审计属性。
+        chain.add(new SnailMybatisPlusInterceptor.AuditableEntityGuard());
         if (tenantHandler != null) {
             // 仅开启多租户时加入租户插件，并置于插件链首位
             chain.add(new SnailTenantLineInnerInterceptor(tenantHandler));

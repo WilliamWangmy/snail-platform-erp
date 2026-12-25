@@ -91,13 +91,14 @@ public final class SnailDataPoolMetricsBinder implements MeterBinder {
             String moduleId,
             ToIntFunction<PoolMetrics> value,
             String description) {
-        // 回调按模块 id 读取最新快照，避免在注册时固化连接数。
+        // 回调按模块 id 读取最新快照，避免在注册时固化连接数；不可读值保留为 NaN，不能误报为 0。
         Gauge.builder(name, dataSources, source -> {
                     PoolMetrics snapshot = source.poolMetricsFor(moduleId).orElse(null);
-                    if (snapshot == null || !snapshot.hikariAvailable()) {
-                        return 0d;
+                    if (snapshot == null) {
+                        return Double.NaN;
                     }
-                    return value.applyAsInt(snapshot);
+                    int current = value.applyAsInt(snapshot);
+                    return current < 0 ? Double.NaN : (double) current;
                 })
                 .tags(tags)
                 .description(description)

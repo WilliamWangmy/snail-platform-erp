@@ -10,9 +10,11 @@ import java.util.TreeSet;
 import net.sf.jsqlparser.expression.Expression;
 import net.sf.jsqlparser.expression.ExpressionVisitorAdapter;
 import net.sf.jsqlparser.expression.JdbcParameter;
+import net.sf.jsqlparser.expression.operators.relational.EqualsTo;
 import net.sf.jsqlparser.expression.operators.relational.ExpressionList;
 import net.sf.jsqlparser.expression.operators.relational.ParenthesedExpressionList;
 import net.sf.jsqlparser.schema.Column;
+import net.sf.jsqlparser.schema.Table;
 import net.sf.jsqlparser.statement.insert.Insert;
 import net.sf.jsqlparser.statement.select.Values;
 import net.sf.jsqlparser.statement.update.Update;
@@ -24,6 +26,9 @@ import org.apache.ibatis.mapping.ParameterMapping;
  * 在 MyBatis-Plus 租户拦截器基础上封堵 INSERT/UPDATE 显式携带 tenant_id 的跨租户写入。
  */
 public final class SnailTenantLineInnerInterceptor extends TenantLineInnerInterceptor {
+
+    /** 结合解析后的表引用判断白名单，避免限定名被截成最后一段后误放行。 */
+    private final SnailTenantLineHandler tenantHandler;
 
     /**
      * 当前线程本次 SQL 处理中因移除不可信 tenant_id 而需同步删除的 JDBC 参数序号；
@@ -38,6 +43,7 @@ public final class SnailTenantLineInnerInterceptor extends TenantLineInnerInterc
      */
     public SnailTenantLineInnerInterceptor(SnailTenantLineHandler handler) {
         super(handler);
+        this.tenantHandler = handler;
     }
 
     /**
@@ -86,7 +92,7 @@ public final class SnailTenantLineInnerInterceptor extends TenantLineInnerInterc
      */
     @Override
     protected void processInsert(Insert insert, int index, String sql, Object obj) {
-        if (getTenantLineHandler().ignoreTable(insert.getTable().getName())) {
+        if (tenantHandler.isPlatformTable(insert.getTable())) {
             // 仅精确命中平台表白名单的表委托父类处理，不注入租户列。
             super.processInsert(insert, index, sql, obj);
             return;
@@ -159,7 +165,7 @@ public final class SnailTenantLineInnerInterceptor extends TenantLineInnerInterc
      */
     @Override
     protected void processUpdate(Update update, int index, String sql, Object obj) {
-        if (getTenantLineHandler().ignoreTable(update.getTable().getName())) {
+        if (tenantHandler.isPlatformTable(update.getTable())) {
             // 平台表白名单表不追加租户条件。
             super.processUpdate(update, index, sql, obj);
             return;
@@ -179,6 +185,22 @@ public final class SnailTenantLineInnerInterceptor extends TenantLineInnerInterc
         }
         // 父类统一追加当前可信租户的过滤条件。
         super.processUpdate(update, index, sql, obj);
+    }
+
+    /**
+     * SELECT 的 JOIN、子查询与 FROM 表均经此入口添加租户条件；限定表不能因末段同名而绕过。
+     *
+     * @param table 解析后的表引用
+     * @param where 未使用的原条件
+     * @param whereSegment 未使用的条件片段
+     * @return 平台表返回 null，其余表返回参数化租户条件
+     */
+    @Override
+    public Expression buildTableExpression(Table table, Expression where, String whereSegment) {
+        if (tenantHandler.isPlatformTable(table)) {
+            return null;
+        }
+        return new EqualsTo(getAliasColumn(table), tenantHandler.getTenantId());
     }
 
     /**

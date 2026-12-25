@@ -64,8 +64,8 @@ public class WebMessageBasenameContributor implements BeanFactoryPostProcessor, 
             return;
         }
         String existing = configurableEnvironment.getProperty(MESSAGE_BASENAME_PROPERTY);
-        // 幂等：应用或本次贡献已包含 web basename 时不重复追加
-        if (existing != null && existing.contains(WEB_MESSAGE_BASENAME)) {
+        // 幂等：按逗号拆分并逐项 trim 后精确匹配；名称相近的其他 basename（如 .../messages-v2）不视为已包含
+        if (containsBasename(existing, WEB_MESSAGE_BASENAME)) {
             return;
         }
         String merged = (existing == null || existing.isBlank())
@@ -74,5 +74,17 @@ public class WebMessageBasenameContributor implements BeanFactoryPostProcessor, 
         PropertySource<?> contributor = new MapPropertySource(PROPERTY_SOURCE_NAME,
                 Map.of(MESSAGE_BASENAME_PROPERTY, merged));
         configurableEnvironment.getPropertySources().addFirst(contributor);
+    }
+
+    private static boolean containsBasename(String configured, String target) {
+        if (configured == null || configured.isBlank()) {
+            return false;
+        }
+        for (String item : configured.split(",")) {
+            if (item.trim().equals(target)) {
+                return true;
+            }
+        }
+        return false;
     }
 }

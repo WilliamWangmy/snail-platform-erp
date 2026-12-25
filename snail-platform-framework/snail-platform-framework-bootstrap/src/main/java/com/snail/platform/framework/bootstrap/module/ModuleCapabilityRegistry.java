@@ -1,6 +1,7 @@
 package com.snail.platform.framework.bootstrap.module;
 
 import java.util.Collection;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -25,8 +26,8 @@ public final class ModuleCapabilityRegistry {
      * @param degradedCapabilities 降级能力
      */
     private ModuleCapabilityRegistry(Set<String> capabilities, Set<String> degradedCapabilities) {
-        this.capabilities = Set.copyOf(capabilities);
-        this.degradedCapabilities = Set.copyOf(degradedCapabilities);
+        this.capabilities = Collections.unmodifiableSet(new LinkedHashSet<>(capabilities));
+        this.degradedCapabilities = Collections.unmodifiableSet(new LinkedHashSet<>(degradedCapabilities));
     }
 
     /**

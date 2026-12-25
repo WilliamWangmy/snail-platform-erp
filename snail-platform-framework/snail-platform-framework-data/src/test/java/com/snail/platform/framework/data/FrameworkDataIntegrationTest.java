@@ -45,6 +45,9 @@ import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.reflection.MetaObject;
+import org.apache.ibatis.reflection.SystemMetaObject;
 import org.mybatis.spring.SqlSessionTemplate;
 
 /**
@@ -194,6 +197,113 @@ class FrameworkDataIntegrationTest {
     }
 
     /**
+     * 验证审计字段缺失或只读时在 SQL 执行前失败，不能落入数据库默认值或实体预置值；
+     * 同时验证从父类继承的审计 JavaBean 属性仍可正常填充与更新。
+     */
+    @Test
+    void auditFillFailsClosedAndSupportsInheritedAuditProperties() {
+        ModuleDataAccess access = dataSources.require(MODULE);
+        createAuditDefaultsTable("audit_default_item");
+        createAuditDefaultsTable("readonly_audit_item");
+        access.jdbcTemplate().execute("""
+                CREATE TABLE inherited_item (
+                  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+                  name VARCHAR(64) NOT NULL,
+                  tenant_id BIGINT NOT NULL,
+                  creator_id BIGINT NOT NULL,
+                  creator_name VARCHAR(64) NOT NULL,
+                  create_time TIMESTAMP(3) NOT NULL,
+                  updater_id BIGINT NOT NULL,
+                  update_time TIMESTAMP(3) NOT NULL
+                )""");
+        MybatisModuleRegistry auditMybatis = new MybatisModuleRegistry(
+                dataSources,
+                List.of(new ModuleMapperDefinition(MODULE, List.of(), List.of(),
+                        List.of(InheritedItemMapper.class, MissingAuditItemMapper.class,
+                                ReadOnlyCreatorItemMapper.class))),
+                handler,
+                null);
+        SqlSessionTemplate template = auditMybatis.require(MODULE).sqlSessionTemplate();
+
+        // 实体没有五列审计属性时，即使数据库给出了 NOT NULL 默认值也必须拒绝插入。
+        MissingAuditItem missing = new MissingAuditItem();
+        missing.setName("missing");
+        missing.setTenantId(11L);
+        MissingAuditItemMapper missingMapper = template.getMapper(MissingAuditItemMapper.class);
+        assertThatThrownBy(() -> missingMapper.insert(missing))
+                .hasRootCauseInstanceOf(IllegalStateException.class)
+                .hasStackTraceContaining("creatorId");
+        assertThat(access.jdbcTemplate().queryForObject(
+                "SELECT COUNT(*) FROM audit_default_item", Integer.class)).isZero();
+
+        // 创建审计属性只有读取器且被实体预置为伪造值时，同样必须在写库前失败。
+        ReadOnlyCreatorItem readOnly = new ReadOnlyCreatorItem();
+        readOnly.setName("readonly");
+        readOnly.setTenantId(11L);
+        ReadOnlyCreatorItemMapper readOnlyMapper = template.getMapper(ReadOnlyCreatorItemMapper.class);
+        assertThatThrownBy(() -> readOnlyMapper.insert(readOnly))
+                .hasRootCauseInstanceOf(IllegalStateException.class)
+                .hasStackTraceContaining("creatorId");
+        assertThat(access.jdbcTemplate().queryForObject(
+                "SELECT COUNT(*) FROM readonly_audit_item", Integer.class)).isZero();
+
+        // 更新所需的更新时间只读时，处理器自身也必须拒绝，不能静默只刷新更新人。
+        ReadOnlyUpdateTimeEntity readOnlyUpdateTime = new ReadOnlyUpdateTimeEntity();
+        readOnlyUpdateTime.setUpdaterId(7L);
+        MetaObject updateMeta = SystemMetaObject.forObject(readOnlyUpdateTime);
+        assertThatThrownBy(() -> handler.updateFill(updateMeta))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("updateTime");
+
+        // 五列审计属性由公共父类继承，MyBatis MetaObject 应识别这些可读写属性并正常落库。
+        InheritedItem inherited = new InheritedItem();
+        inherited.setName("inherited");
+        inherited.setTenantId(11L);
+        InheritedItemMapper inheritedMapper = template.getMapper(InheritedItemMapper.class);
+        assertThat(inheritedMapper.insert(inherited)).isEqualTo(1);
+        assertThat(inherited.getCreatorId()).isEqualTo(7L);
+        assertThat(inherited.getCreatorName()).isEqualTo("Alice");
+        assertThat(inherited.getCreateTime()).isEqualTo(now.get());
+        assertThat(inherited.getUpdaterId()).isEqualTo(7L);
+        assertThat(inherited.getUpdateTime()).isEqualTo(now.get());
+        Instant created = now.get();
+
+        // 继承属性同样受更新保护：刷新更新审计列，已尝试篡改的创建审计列保持首插值。
+        actor.set(new AuditActor(8L, "Bob"));
+        now.set(Instant.parse("2026-12-23T04:05:06.789Z"));
+        inherited.setName("inherited-updated");
+        inherited.setCreatorId(999L);
+        inherited.setCreatorName("Mallory");
+        inherited.setCreateTime(Instant.parse("2000-01-01T00:00:00Z"));
+        assertThat(inheritedMapper.updateById(inherited)).isEqualTo(1);
+        InheritedItem reloaded = inheritedMapper.selectById(inherited.getId());
+        assertThat(reloaded.getCreatorId()).isEqualTo(7L);
+        assertThat(reloaded.getCreatorName()).isEqualTo("Alice");
+        assertThat(reloaded.getCreateTime()).isEqualTo(created);
+        assertThat(reloaded.getUpdaterId()).isEqualTo(8L);
+        assertThat(reloaded.getUpdateTime()).isEqualTo(now.get());
+    }
+
+    /**
+     * 创建带数据库默认审计值的测试表，用于证明缺审计属性时不会静默采用默认值。
+     *
+     * @param table 测试表名，仅由本测试传入固定常量
+     */
+    private void createAuditDefaultsTable(String table) {
+        dataSources.require(MODULE).jdbcTemplate().execute("""
+                CREATE TABLE %s (
+                  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+                  name VARCHAR(64) NOT NULL,
+                  tenant_id BIGINT NOT NULL,
+                  creator_id BIGINT NOT NULL DEFAULT 0,
+                  creator_name VARCHAR(64) NOT NULL DEFAULT 'db-default',
+                  create_time TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updater_id BIGINT NOT NULL DEFAULT 0,
+                  update_time TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )""".formatted(table));
+    }
+
+    /**
      * 验证租户过滤以可信上下文为准而非实体 tenantId：插入强制归属当前租户，跨租户读写删不可见，
      * 更新不能改变记录归属，租户上下文缺失时拒绝查询。
      */
@@ -244,6 +354,77 @@ class FrameworkDataIntegrationTest {
         assertThatThrownBy(() -> mapper.selectList(null))
                 .hasRootCauseInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("tenant");
+    }
+
+    /**
+     * 验证平台表白名单只放行当前 Schema 的未限定表名，显式限定其他 Schema 的同名表仍按租户过滤，
+     * 并覆盖裸写、双引号与反引号三种 SQL 形态及普通业务表过滤。
+     */
+    @Test
+    void platformTableWhitelistDoesNotIgnoreQualifiedTablesFromOtherSchemas() {
+        ModuleDataAccess access = dataSources.require(MODULE);
+        access.jdbcTemplate().execute("CREATE TABLE sys_dict (code VARCHAR(16) PRIMARY KEY, label VARCHAR(32) NOT NULL)");
+        access.jdbcTemplate().update("INSERT INTO sys_dict (code, label) VALUES ('P1', 'one'), ('P2', 'two')");
+        access.jdbcTemplate().execute("CREATE SCHEMA other_schema");
+        access.jdbcTemplate().execute("""
+                CREATE TABLE other_schema.sys_dict (
+                  code VARCHAR(16) PRIMARY KEY,
+                  tenant_id BIGINT NOT NULL
+                )""");
+        access.jdbcTemplate().update("""
+                INSERT INTO other_schema.sys_dict (code, tenant_id)
+                VALUES ('A', 11), ('B', 22)""");
+
+        // 策略同时拒绝带限定符、别名、混杂引用符或不符合标识符格式的输入。
+        TenantTablePolicy policy = new TenantTablePolicy(List.of("sys_dict"));
+        assertThat(policy.isPlatformTable("sys_dict")).isTrue();
+        assertThat(policy.isPlatformTable("`SYS_DICT`")).isTrue();
+        assertThat(policy.isPlatformTable("\"sys_dict\"")).isTrue();
+        assertThat(policy.isPlatformTable("other_schema.sys_dict")).isFalse();
+        assertThat(policy.isPlatformTable("`other`.`sys_dict`")).isFalse();
+        assertThat(policy.isPlatformTable("sys_dict d")).isFalse();
+        assertThat(policy.isPlatformTable("sys_\"dict\"")).isFalse();
+        assertThat(policy.isPlatformTable("sys_dict`")).isFalse();
+        assertThat(policy.isPlatformTable("")).isFalse();
+
+        tenant.set(11L);
+        SnailTenantLineHandler tenantHandler = new SnailTenantLineHandler(tenant::get, policy);
+        MybatisModuleRegistry tenantMybatis = new MybatisModuleRegistry(
+                dataSources,
+                List.of(new ModuleMapperDefinition(MODULE, List.of(), List.of(),
+                        List.of(ItemMapper.class, PlatformTableMapper.class))),
+                handler,
+                tenantHandler);
+        SqlSessionTemplate template = tenantMybatis.require(MODULE).sqlSessionTemplate();
+        PlatformTableMapper tableMapper = template.getMapper(PlatformTableMapper.class);
+        ItemMapper itemMapper = template.getMapper(ItemMapper.class);
+
+        // 当前 Schema 的未限定平台表不附加租户列条件；上下文缺失时也允许读取全局平台表。
+        assertThat(tableMapper.currentSchema()).containsExactly("P1", "P2");
+        tenant.set(null);
+        assertThat(tableMapper.currentSchema()).containsExactly("P1", "P2");
+        tenant.set(11L);
+
+        // 限定其他 Schema 的 sys_dict 不得命中白名单，只能读到当前租户 11 的记录。
+        assertThat(tableMapper.otherSchema()).containsExactly("A");
+        assertThat(tableMapper.doubleQuotedOtherSchema()).containsExactly("A");
+        assertThat(tableMapper.backtickQuotedOtherSchema()).containsExactly("A");
+
+        // 混合白名单的普通业务表仍严格按当前租户隔离。
+        Item own = new Item();
+        own.setName("tenant-11");
+        own.setVersion(0);
+        own.setDeleted(0);
+        assertThat(itemMapper.insert(own)).isEqualTo(1);
+        tenant.set(22L);
+        Item other = new Item();
+        other.setName("tenant-22");
+        other.setVersion(0);
+        other.setDeleted(0);
+        assertThat(itemMapper.insert(other)).isEqualTo(1);
+        assertThat(tableMapper.businessNames()).containsExactly("tenant-22");
+        tenant.set(11L);
+        assertThat(tableMapper.businessNames()).containsExactly("tenant-11");
     }
 
     /**
@@ -456,5 +637,197 @@ class FrameworkDataIntegrationTest {
      * 测试用 MyBatis-Plus Mapper，通过继承通用 CRUD 验证插件链对 biz_item 的读写。
      */
     interface ItemMapper extends BaseMapper<Item> {
+    }
+
+    /**
+     * 直接声明 SQL 的测试 Mapper，验证拦截器按 JSqlParser 解析出的表引用而非表名末段判断白名单。
+     */
+    interface PlatformTableMapper {
+        /** 查询当前 Schema 的未限定平台表。 */
+        @Select("SELECT code FROM sys_dict ORDER BY code")
+        List<String> currentSchema();
+        /** 查询其他 Schema 的未限定标识符形态平台表。 */
+        @Select("SELECT code FROM other_schema.sys_dict ORDER BY code")
+        List<String> otherSchema();
+        /** 查询其他 Schema 的双引号引用形态平台表。 */
+        @Select("SELECT code FROM \"other_schema\".\"sys_dict\" ORDER BY code")
+        List<String> doubleQuotedOtherSchema();
+        /** 查询其他 Schema 的反引号引用形态平台表。 */
+        @Select("SELECT code FROM `other_schema`.`sys_dict` ORDER BY code")
+        List<String> backtickQuotedOtherSchema();
+        /** 查询普通业务表以验证混合 SQL 未被整体豁免。 */
+        @Select("SELECT name FROM biz_item ORDER BY name")
+        List<String> businessNames();
+    }
+
+    /**
+     * 继承父类审计属性的测试实体，验证合法继承模型不被 fail closed 校验误伤。
+     */
+    @TableName("inherited_item")
+    static class InheritedItem extends AuditProperties {
+        /** 自增主键。 */
+        @TableId(type = IdType.AUTO)
+        private Long id;
+        /** 业务名称。 */
+        private String name;
+        /** 测试租户列。 */
+        private Long tenantId;
+        /** 获取自增主键。 */
+        public Long getId() { return id; }
+        /** 设置自增主键。 */
+        public void setId(Long id) { this.id = id; }
+        /** 获取业务名称。 */
+        public String getName() { return name; }
+        /** 设置业务名称。 */
+        public void setName(String name) { this.name = name; }
+        /** 获取测试租户列。 */
+        public Long getTenantId() { return tenantId; }
+        /** 设置测试租户列。 */
+        public void setTenantId(Long tenantId) { this.tenantId = tenantId; }
+    }
+
+    /**
+     * 五列审计属性基类，覆盖 JavaBean 继承场景。
+     */
+    static abstract class AuditProperties {
+        /** 创建人 id。 */
+        @TableField(fill = FieldFill.INSERT)
+        private Long creatorId;
+        /** 创建人显示名。 */
+        @TableField(fill = FieldFill.INSERT)
+        private String creatorName;
+        /** 创建时刻。 */
+        @TableField(fill = FieldFill.INSERT)
+        private Instant createTime;
+        /** 更新人 id。 */
+        @TableField(fill = FieldFill.INSERT_UPDATE)
+        private Long updaterId;
+        /** 更新时刻。 */
+        @TableField(fill = FieldFill.INSERT_UPDATE)
+        private Instant updateTime;
+        /** 获取创建人 id。 */
+        public Long getCreatorId() { return creatorId; }
+        /** 设置创建人 id。 */
+        public void setCreatorId(Long creatorId) { this.creatorId = creatorId; }
+        /** 获取创建人显示名。 */
+        public String getCreatorName() { return creatorName; }
+        /** 设置创建人显示名。 */
+        public void setCreatorName(String creatorName) { this.creatorName = creatorName; }
+        /** 获取创建时刻。 */
+        public Instant getCreateTime() { return createTime; }
+        /** 设置创建时刻。 */
+        public void setCreateTime(Instant createTime) { this.createTime = createTime; }
+        /** 获取更新人 id。 */
+        public Long getUpdaterId() { return updaterId; }
+        /** 设置更新人 id。 */
+        public void setUpdaterId(Long updaterId) { this.updaterId = updaterId; }
+        /** 获取更新时刻。 */
+        public Instant getUpdateTime() { return updateTime; }
+        /** 设置更新时刻。 */
+        public void setUpdateTime(Instant updateTime) { this.updateTime = updateTime; }
+    }
+
+    /**
+     * 完全缺少审计属性的测试实体，用于验证数据库默认值不会替代可信审计填充。
+     */
+    @TableName("audit_default_item")
+    static class MissingAuditItem {
+        /** 自增主键。 */
+        @TableId(type = IdType.AUTO)
+        private Long id;
+        /** 业务名称。 */
+        private String name;
+        /** 测试租户列。 */
+        private Long tenantId;
+        /** 获取自增主键。 */
+        public Long getId() { return id; }
+        /** 设置自增主键。 */
+        public void setId(Long id) { this.id = id; }
+        /** 获取业务名称。 */
+        public String getName() { return name; }
+        /** 设置业务名称。 */
+        public void setName(String name) { this.name = name; }
+        /** 获取测试租户列。 */
+        public Long getTenantId() { return tenantId; }
+        /** 设置测试租户列。 */
+        public void setTenantId(Long tenantId) { this.tenantId = tenantId; }
+    }
+
+    /**
+     * 创建审计属性只读的测试实体，模拟不可信预置审计值无法被框架覆盖的场景。
+     */
+    @TableName("readonly_audit_item")
+    static class ReadOnlyCreatorItem extends UpdateProperties {
+        /** 自增主键。 */
+        @TableId(type = IdType.AUTO)
+        private Long id;
+        /** 业务名称。 */
+        private String name;
+        /** 测试租户列。 */
+        private Long tenantId;
+        /** 获取自增主键。 */
+        public Long getId() { return id; }
+        /** 设置自增主键。 */
+        public void setId(Long id) { this.id = id; }
+        /** 获取业务名称。 */
+        public String getName() { return name; }
+        /** 设置业务名称。 */
+        public void setName(String name) { this.name = name; }
+        /** 获取测试租户列。 */
+        public Long getTenantId() { return tenantId; }
+        /** 设置测试租户列。 */
+        public void setTenantId(Long tenantId) { this.tenantId = tenantId; }
+        /** 获取无 setter、无对应字段的只读创建人 id。 */
+        public Long getCreatorId() { return 999L; }
+        /** 获取无 setter、无对应字段的只读创建人显示名。 */
+        public String getCreatorName() { return "Mallory"; }
+        /** 获取无 setter、无对应字段的只读创建时刻。 */
+        public Instant getCreateTime() { return Instant.parse("2000-01-01T00:00:00Z"); }
+    }
+
+    /**
+     * 仅包含更新审计属性的基类，供只读创建属性实体继承。
+     */
+    static abstract class UpdateProperties {
+        /** 更新人 id。 */
+        @TableField(fill = FieldFill.INSERT_UPDATE)
+        private Long updaterId;
+        /** 更新时刻。 */
+        @TableField(fill = FieldFill.INSERT_UPDATE)
+        private Instant updateTime;
+        /** 获取更新人 id。 */
+        public Long getUpdaterId() { return updaterId; }
+        /** 设置更新人 id。 */
+        public void setUpdaterId(Long updaterId) { this.updaterId = updaterId; }
+        /** 获取更新时刻。 */
+        public Instant getUpdateTime() { return updateTime; }
+        /** 设置更新时刻。 */
+        public void setUpdateTime(Instant updateTime) { this.updateTime = updateTime; }
+    }
+
+    /**
+     * 更新时间只读的测试对象，用于直接验证更新填充处理器 fail closed。
+     */
+    public static class ReadOnlyUpdateTimeEntity {
+        /** 可写更新人 id。 */
+        private Long updaterId;
+        /** 获取更新人 id。 */
+        public Long getUpdaterId() { return updaterId; }
+        /** 设置更新人 id。 */
+        public void setUpdaterId(Long updaterId) { this.updaterId = updaterId; }
+        /** 获取无 setter、无对应字段的只读更新时间。 */
+        public Instant getUpdateTime() { return Instant.parse("2000-01-01T00:00:00Z"); }
+    }
+
+    /** 继承审计属性实体的测试 Mapper。 */
+    interface InheritedItemMapper extends BaseMapper<InheritedItem> {
+    }
+
+    /** 缺少审计属性实体的测试 Mapper。 */
+    interface MissingAuditItemMapper extends BaseMapper<MissingAuditItem> {
+    }
+
+    /** 创建审计属性只读实体的测试 Mapper。 */
+    interface ReadOnlyCreatorItemMapper extends BaseMapper<ReadOnlyCreatorItem> {
     }
 }

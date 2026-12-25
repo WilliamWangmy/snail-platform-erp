@@ -294,7 +294,7 @@ executor.submit(() -> {
 
 登录人、租户、法人等上下文实现请放在 `framework-security`。
 
-`restore(null)` 表示提交线程没有可传播的上下文，会清理当前线程上所有已注册提供者的旧状态，避免线程池复用导致上下文串用。异步任务应在 `finally` 中调用 `clear()`。
+`restore(null)` 表示提交线程没有可传播的上下文，会清理当前线程上所有已注册提供者的旧状态，避免线程池复用导致上下文串用。恢复非空快照时会恢复快照中捕获的提供者状态，并清理当前已注册但未被该快照捕获的提供者旧状态。异步任务应在 `finally` 中调用 `clear()`。
 
 ### 通用工具
 
@@ -308,6 +308,8 @@ List<UserDto> list = JsonUtils.fromJsonList(jsonArray, UserDto.class);
 Instant now = Instant.now();
 String text = DateUtils.format(now, ZoneId.of("Asia/Shanghai"), SnailDateFormats.DATETIME);
 Instant start = DateUtils.startOfDay(LocalDate.now(), ZoneOffset.UTC);
+// 仅日期格式使用 parseDate 解析为 LocalDate，parse 仍用于日期时间
+LocalDate day = DateUtils.parseDate("20261225", SnailDateFormats.DAY);
 
 // 断言（失败抛出带错误码的 BizException）
 Asserts.notNull(user, CommonErrorCode.BAD_REQUEST, "user");
@@ -321,6 +323,8 @@ String maskedEmail = MaskUtils.maskEmail("alice@example.com"); // a***@example.c
 String safeName = FileUtils.sanitizeFileName("../../a/b?c.txt");
 String ext = FileUtils.extensionOf("report.pdf"); // pdf
 ```
+
+`HttpUtils.basicAuth` 要求用户名与口令均非空（`null` 抛 `NullPointerException`）；`HttpUtils.stripTrailingSlash` 去除全部尾斜杠并保留根路径 `/`，`joinPath` 可安全以 `/` 为基础路径拼接。
 
 ### 树结构工具
 
@@ -401,6 +405,8 @@ boolean valid = CryptoUtils.sm2Verify(kp.getPublic(), data, signature);
 ```
 
 `CryptoUtils` 只提供无业务语义的算法工具；密码哈希、JWT 与密钥管理由 `framework-security` 负责。
+
+当前算法范围为 SM3 摘要（`sm3`/`sm3Hex`）、SM4-CBC、AES-GCM 与 SM2 密钥对生成、签名验签；不提供 SM2 公钥加解密，也不提供 AES-CBC/CTR 等其他对称加密模式。
 
 ## 依赖说明
 

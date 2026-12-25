@@ -28,6 +28,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -139,7 +140,11 @@ class OutboxIntegrationTest {
         TraceContext.clear();
 
         try (OutboxRelay relay = relay(subscription, tenant, locale)) {
+            assertThat(relay.lastSuccessAt()).isNull();
+            assertThat(relay.lastClaimError()).isNull();
             assertThat(relay.relayOnce()).isEqualTo(1);
+            assertThat(relay.lastSuccessAt()).isEqualTo(START);
+            assertThat(relay.lastClaimError()).isNull();
             assertThat(calls).hasValue(1);
             assertThat(seenTrace.get()).isEqualTo("trace-12345678");
             assertThat(TraceContext.get()).isNull();
@@ -156,6 +161,23 @@ class OutboxIntegrationTest {
             assertThat(calls).hasValue(1);
             assertThat(status()).isEqualTo("COMPLETED");
             assertThat(count("SELECT COUNT(*) FROM event_inbox")).isEqualTo(1);
+        }
+    }
+
+    @Test
+    void recordsLastSuccessAndClaimFailureWithoutReplacingSuccessfulTime() {
+        TestSubscription subscription = new TestSubscription("billing-order", "billing", event -> { });
+        ModuleEventPublisher publisher = publisher(subscription, tenant(7L), null);
+        inTx(() -> publisher.publish(event(EventScope.TENANT, 7L, "order-1")));
+        try (OutboxRelay relay = relay(subscription, tenant(7L), null)) {
+            assertThat(relay.relayOnce()).isEqualTo(1);
+            assertThat(relay.lastSuccessAt()).isEqualTo(START);
+            assertThat(relay.lastClaimError()).isNull();
+
+            producerJdbc.execute("DROP TABLE outbox_delivery");
+            assertThatThrownBy(relay::relayOnce).isInstanceOf(RuntimeException.class);
+            assertThat(relay.lastClaimError()).isEqualTo("BadSqlGrammarException");
+            assertThat(relay.lastSuccessAt()).isEqualTo(START);
         }
     }
 
@@ -191,6 +213,61 @@ class OutboxIntegrationTest {
         assertThat(repository.skip("billing-order", eventId, Instant.now(clock))).isTrue();
         assertThat(status()).isEqualTo("SKIPPED");
         assertThat(calls).hasValue(2);
+    }
+
+    @Test
+    void errorFromConsumerMarksDeliveryDeadAndPropagatesFatalError() {
+        TestSubscription subscription = new TestSubscription("billing-order", "billing", event -> {
+            throw new AssertionError("programming failure");
+        });
+        ModuleEventPublisher publisher = publisher(subscription, tenant(7L), null);
+        EventEnvelope<TestPayload> event = event(EventScope.TENANT, 7L, "order-1");
+        inTx(() -> publisher.publish(event));
+
+        try (OutboxRelay relay = relay(subscription, tenant(7L), null)) {
+            assertThatThrownBy(relay::relayOnce)
+                    .isInstanceOf(AssertionError.class)
+                    .hasMessage("programming failure");
+            assertThat(statusOf(event.eventId())).isEqualTo("DEAD");
+            assertThat(count("SELECT attempt_count FROM outbox_delivery")).isEqualTo(1);
+            assertThat(producerJdbc.queryForObject("SELECT last_error FROM outbox_delivery", String.class))
+                    .isEqualTo("AssertionError");
+            assertThat(count("SELECT COUNT(*) FROM event_inbox")).isZero();
+        }
+    }
+
+    @Test
+    void envelopeRejectsNonCanonicalOrInvalidLocales() {
+        for (String locale : new String[]{"en-us", "EN-us", "en_US", "en-a", "und", "root"}) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> new EventEnvelope<>(
+                    UUID.randomUUID().toString(), ORDER_CREATED, 1, START, EventScope.GLOBAL,
+                    null, null, locale, "order-1", new TestPayload("order-1")))
+                    .isInstanceOf(EventContractException.class)
+                    .hasMessageContaining("locale");
+        }
+        EventEnvelope<TestPayload> valid = new EventEnvelope<>(
+                UUID.randomUUID().toString(), ORDER_CREATED, 1, START, EventScope.GLOBAL,
+                null, null, "zh-CN", "order-1", new TestPayload("order-1"));
+        assertThat(valid.locale()).isEqualTo("zh-CN");
+    }
+
+    @Test
+    void errorWrappedByCompletionExceptionIsNotTreatedAsRetryable() {
+        TestSubscription subscription = new TestSubscription("billing-order", "billing", event -> {
+            throw new CompletionException(new AssertionError("nested programming failure"));
+        });
+        ModuleEventPublisher publisher = publisher(subscription, tenant(7L), null);
+        EventEnvelope<TestPayload> event = event(EventScope.TENANT, 7L, "order-1");
+        inTx(() -> publisher.publish(event));
+
+        try (OutboxRelay relay = relay(subscription, tenant(7L), null)) {
+            assertThatThrownBy(relay::relayOnce)
+                    .isInstanceOf(AssertionError.class)
+                    .hasMessage("nested programming failure");
+            assertThat(statusOf(event.eventId())).isEqualTo("DEAD");
+            assertThat(count("SELECT attempt_count FROM outbox_delivery")).isEqualTo(1);
+            assertThat(count("SELECT COUNT(*) FROM event_inbox")).isZero();
+        }
     }
 
     @Test
@@ -248,6 +325,75 @@ class OutboxIntegrationTest {
         assertThat(count("SELECT COUNT(*) FROM outbox_event")).isZero();
         assertThat(count("SELECT COUNT(*) FROM outbox_delivery")).isZero();
         assertThat(count("SELECT COUNT(*) FROM event_inbox")).isZero();
+    }
+
+    @Test
+    void cleanupDeletesExpiredTerminalEventButKeepsUnfinishedEvent() {
+        TestSubscription subscription = new TestSubscription(
+                "billing-order", "billing", event -> { });
+        ModuleEventPublisher publisher = publisher(subscription, tenant(7L), null);
+        EventEnvelope<TestPayload> completed = event(EventScope.TENANT, 7L, "order-1");
+        EventEnvelope<TestPayload> unfinished = event(EventScope.TENANT, 7L, "order-2");
+        inTx(() -> publisher.publish(completed));
+        try (OutboxRelay relay = relay(subscription, tenant(7L), null)) {
+            assertThat(relay.relayOnce()).isEqualTo(1);
+        }
+        inTx(() -> publisher.publish(unfinished));
+        producerJdbc.update("""
+                UPDATE outbox_delivery SET status = 'RETRY_WAIT', completed_at = NULL
+                 WHERE event_id = ?
+                """, unfinished.eventId());
+        properties.getCleanup().setTerminalRetention(Duration.ofSeconds(1));
+        properties.getCleanup().setInboxRetention(Duration.ofSeconds(1));
+        EventCleanup cleanup = new EventCleanup(List.of(producer, consumer),
+                new EventSubscriptionRegistry(List.of(subscription)), properties, clock);
+
+        clock.advance(Duration.ofSeconds(2));
+        assertThat(cleanup.cleanupOnce()).isEqualTo(2);
+        assertThat(producerJdbc.queryForList("SELECT event_id FROM outbox_event", String.class))
+                .containsExactly(unfinished.eventId());
+        assertThat(producerJdbc.queryForList("SELECT status FROM outbox_delivery", String.class))
+                .containsExactly("RETRY_WAIT");
+        assertThat(count("SELECT COUNT(*) FROM event_inbox")).isZero();
+    }
+
+    @Test
+    void deleteEventRequiresEveryDeliveryToBeTerminalAndExpired() {
+        TestSubscription subscription = new TestSubscription(
+                "billing-order", "billing", event -> { });
+        ModuleEventPublisher publisher = publisher(subscription, tenant(7L), null);
+        EventEnvelope<TestPayload> event = event(EventScope.TENANT, 7L, "order-1");
+        inTx(() -> publisher.publish(event));
+        OutboxRepository repository = new OutboxRepository(producerJdbc);
+        Instant cutoff = START.plusSeconds(1);
+        for (String status : List.of("PENDING", "PROCESSING", "RETRY_WAIT", "DEAD")) {
+            producerJdbc.update(
+                    "UPDATE outbox_delivery SET status = ?, completed_at = NULL WHERE event_id = ?",
+                    status, event.eventId());
+            assertThat(repository.deleteEvent(event.eventId(), cutoff)).isZero();
+            assertThat(count("SELECT COUNT(*) FROM outbox_event")).isEqualTo(1);
+            assertThat(count("SELECT COUNT(*) FROM outbox_delivery")).isEqualTo(1);
+        }
+
+        producerJdbc.update("""
+                UPDATE outbox_delivery SET status = 'COMPLETED', completed_at = ? WHERE event_id = ?
+                """, java.time.LocalDateTime.ofInstant(cutoff, ZoneOffset.UTC), event.eventId());
+        assertThat(repository.deleteEvent(event.eventId(), cutoff)).isZero();
+        producerJdbc.update("""
+                UPDATE outbox_delivery SET completed_at = ? WHERE event_id = ?
+                """, java.time.LocalDateTime.ofInstant(START, ZoneOffset.UTC), event.eventId());
+
+        new TransactionTemplate(producerTx).executeWithoutResult(status -> {
+            assertThat(repository.deleteEvent(event.eventId(), cutoff)).isEqualTo(1);
+            status.setRollbackOnly();
+        });
+        assertThat(count("SELECT COUNT(*) FROM outbox_event")).isEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM outbox_delivery")).isEqualTo(1);
+
+        producerJdbc.update("UPDATE outbox_delivery SET status = 'SKIPPED' WHERE event_id = ?", event.eventId());
+        assertThat(repository.deleteEvent(event.eventId(), cutoff)).isEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM outbox_event")).isZero();
+        assertThat(count("SELECT COUNT(*) FROM outbox_delivery")).isZero();
     }
 
     @Test

@@ -128,13 +128,28 @@ public final class ModuleMetadataValidator {
             throw new IllegalArgumentException(
                     "module " + moduleId + " declares migrations without schema" + suffix(source));
         }
-        // 迁移路径应包含至少一个已声明 Schema 名称
-        boolean matched = schemas.stream().anyMatch(migrations::contains);
+        // 迁移路径应包含至少一个已声明 Schema 名称，按标识符边界匹配避免短名称误放行
+        boolean matched = schemas.stream().anyMatch(schema -> containsSchema(migrations, schema));
         if (!matched) {
             throw new IllegalArgumentException(
                     "migrations path of module " + moduleId + " does not match any schema: "
                             + migrations + suffix(source));
         }
+    }
+
+    /**
+     * 判断迁移路径是否包含完整 Schema 名称。
+     *
+     * <p>Schema 名称前后不能紧邻字母、数字或下划线，避免 snail_a 误匹配 snail_abc 或 snail_a_backup。</p>
+     *
+     * @param migrations 迁移路径
+     * @param schema Schema 名称
+     * @return 包含完整 Schema 名称时返回 true
+     */
+    private boolean containsSchema(String migrations, String schema) {
+        return Pattern.compile("(?<![A-Za-z0-9_])" + Pattern.quote(schema) + "(?![A-Za-z0-9_])")
+                .matcher(migrations)
+                .find();
     }
 
     /**

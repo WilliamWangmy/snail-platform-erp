@@ -133,6 +133,37 @@ class WebAutoConfigurationTest {
     }
 
     @Test
+    void shouldAppendWebBasenameWhenExistingOnlyContainsSimilarName() {
+        runner.withPropertyValues(
+                        "snail.i18n.message-basename=classpath:i18n/messages,classpath:i18n/web/messages-v2")
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    com.snail.platform.framework.i18n.I18nProperties properties =
+                            context.getBean(com.snail.platform.framework.i18n.I18nProperties.class);
+                    // 名称相近的 basename 不是已包含：须精确匹配后仍追加 web basename
+                    assertThat(properties.normalizedBasenames()).containsExactly(
+                            "i18n/messages", "i18n/web/messages-v2", "i18n/web/messages");
+                    com.snail.platform.framework.i18n.I18nMessageResolver resolver =
+                            context.getBean(com.snail.platform.framework.i18n.I18nMessageResolver.class);
+                    assertThat(resolver.resolve(WebErrorCode.METHOD_NOT_ALLOWED.messageKey(),
+                            java.util.Locale.SIMPLIFIED_CHINESE)).isEqualTo("不支持的请求方法");
+                });
+    }
+
+    @Test
+    void shouldTreatSpacedWebBasenameAsAlreadyConfigured() {
+        runner.withPropertyValues(
+                        "snail.i18n.message-basename= classpath:i18n/messages , classpath:i18n/web/messages ")
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    com.snail.platform.framework.i18n.I18nProperties properties =
+                            context.getBean(com.snail.platform.framework.i18n.I18nProperties.class);
+                    assertThat(properties.normalizedBasenames()).containsExactly(
+                            "i18n/messages", "i18n/web/messages");
+                });
+    }
+
+    @Test
     void shouldNotContributeBasenameOutsideServletWebApplication() {
         new ApplicationContextRunner()
                 .withConfiguration(AutoConfigurations.of(I18nAutoConfiguration.class, WebAutoConfiguration.class))
@@ -145,13 +176,27 @@ class WebAutoConfigurationTest {
     }
 
     @Test
-    void shouldBackOffForUserLocaleResolver() {
+    void shouldBackOffForUserLocaleResolverNamedLocaleResolver() {
+        AcceptHeaderLocaleResolver custom = new AcceptHeaderLocaleResolver();
+        runner.withBean("localeResolver", LocaleResolver.class, () -> custom)
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context.getBeansOfType(SnailLocaleContextResolver.class)).isEmpty();
+                    assertThat(context.getBeansOfType(LocaleResolver.class)).hasSize(1);
+                    assertThat(context.getBean("localeResolver")).isSameAs(custom);
+                });
+    }
+
+    @Test
+    void shouldKeepBridgeWhenUserLocaleResolverUsesOtherBeanName() {
         AcceptHeaderLocaleResolver custom = new AcceptHeaderLocaleResolver();
         runner.withBean("customLocaleResolver", LocaleResolver.class, () -> custom)
                 .run(context -> {
                     assertThat(context).hasNotFailed();
-                    assertThat(context.getBeansOfType(SnailLocaleContextResolver.class)).isEmpty();
-                    assertThat(context.getBean(LocaleResolver.class)).isSameAs(custom);
+                    // 与 Spring Boot MVC 自动配置一致：仅名为 localeResolver 的 Bean 参与退让
+                    assertThat(context).hasSingleBean(SnailLocaleContextResolver.class);
+                    assertThat(context.getBean("localeResolver")).isInstanceOf(SnailLocaleContextResolver.class);
+                    assertThat(context.getBeansOfType(LocaleResolver.class)).hasSize(2).containsValue(custom);
                 });
     }
 

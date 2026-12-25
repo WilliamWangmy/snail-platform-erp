@@ -2,6 +2,7 @@ package com.snail.platform.framework.security.context;
 
 import com.snail.platform.framework.security.principal.PlatformAuthentication;
 import com.snail.platform.framework.security.principal.PlatformPrincipal;
+import com.snail.platform.framework.security.task.SnailIdentityHolder;
 import java.util.Collection;
 import java.util.Optional;
 import org.springframework.security.core.Authentication;

@@ -1,5 +1,7 @@
 package com.snail.platform.framework.data.audit;
 
+import org.apache.ibatis.reflection.MetaObject;
+
 /**
  * 公共审计字段名约定：前五个常量是实体属性名，后五个是对应的数据库列名。
  */
@@ -29,5 +31,22 @@ public final class AuditFields {
 
     /** 常量工具类，禁止实例化。 */
     private AuditFields() {
+    }
+
+    /**
+     * 校验实体具备本次审计写入所需的可读写 JavaBean 属性。
+     * 继承自父类的属性同样由 MetaObject 识别；缺失属性时必须在 SQL 执行前失败。
+     *
+     * @param metaObject 实体元对象
+     * @param fields 本次必须写入的审计属性名
+     * @throws IllegalStateException 属性缺失、只读或没有读取器时抛出
+     */
+    public static void requireAuditableProperties(MetaObject metaObject, String... fields) {
+        for (String field : fields) {
+            if (!metaObject.hasSetter(field) || !metaObject.hasGetter(field)) {
+                throw new IllegalStateException("Audit property '" + field
+                        + "' requires readable and writable accessors; refusing to use database defaults");
+            }
+        }
     }
 }

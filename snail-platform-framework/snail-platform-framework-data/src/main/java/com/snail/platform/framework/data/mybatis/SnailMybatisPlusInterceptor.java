@@ -1,11 +1,16 @@
 package com.snail.platform.framework.data.mybatis;
 
 import com.baomidou.mybatisplus.core.toolkit.PluginUtils;
+import com.baomidou.mybatisplus.core.toolkit.Constants;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.extension.parser.JsqlParserSupport;
 import com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor;
+import com.baomidou.mybatisplus.extension.plugins.inner.InnerInterceptor;
 import com.snail.platform.framework.data.audit.AuditFields;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import net.sf.jsqlparser.expression.Expression;
@@ -24,11 +29,13 @@ import org.apache.ibatis.executor.statement.StatementHandler;
 import org.apache.ibatis.mapping.BoundSql;
 import org.apache.ibatis.mapping.MappedStatement;
 import org.apache.ibatis.mapping.ParameterMapping;
+import org.apache.ibatis.mapping.SqlCommandType;
 import org.apache.ibatis.plugin.Invocation;
 import org.apache.ibatis.plugin.Intercepts;
 import org.apache.ibatis.plugin.Signature;
 import org.apache.ibatis.session.ResultHandler;
 import org.apache.ibatis.session.RowBounds;
+import org.apache.ibatis.reflection.SystemMetaObject;
 import java.sql.Connection;
 
 /**
@@ -84,6 +91,74 @@ public final class SnailMybatisPlusInterceptor extends MybatisPlusInterceptor {
         }
         // 裁剪完成后交由父类按已注册的内层插件链继续处理
         return super.intercept(invocation);
+    }
+
+    /**
+     * 在 MyBatis-Plus 生成审计 SQL 前校验标准 Mapper 的实体参数。
+     * MyBatis-Plus 仅在实体声明了对应填充注解字段时才调用 MetaObjectHandler；
+     * 因此完全没有声明审计属性的实体也必须在这里拒绝，不能落入数据库默认值。
+     */
+    static final class AuditableEntityGuard implements InnerInterceptor {
+
+        /**
+         * 在 INSERT/UPDATE 进入 SQL 生成前校验实体审计属性的可读写性。
+         *
+         * @param executor 当前执行器
+         * @param statement 映射语句
+         * @param parameter 原始参数，标准实体写入为实体本身或含 et 的参数表
+         * @throws IllegalStateException 实体缺少本次写入必需的审计属性
+         */
+        @Override
+        public void beforeUpdate(Executor executor, MappedStatement statement, Object parameter) {
+            SqlCommandType command = statement.getSqlCommandType();
+            if (command != SqlCommandType.INSERT && command != SqlCommandType.UPDATE) {
+                return;
+            }
+            Object entity = findEntity(parameter);
+            if (entity == null) {
+                return;
+            }
+            if (command == SqlCommandType.INSERT) {
+                AuditFields.requireAuditableProperties(SystemMetaObject.forObject(entity),
+                        AuditFields.CREATOR_ID, AuditFields.CREATOR_NAME, AuditFields.CREATE_TIME,
+                        AuditFields.UPDATER_ID, AuditFields.UPDATE_TIME);
+                return;
+            }
+            AuditFields.requireAuditableProperties(SystemMetaObject.forObject(entity),
+                    AuditFields.UPDATER_ID, AuditFields.UPDATE_TIME);
+        }
+
+        /**
+         * 从标准 Mapper 参数中取出 MyBatis-Plus 实体，跳过 Wrapper 与普通标量参数。
+         *
+         * @param parameter 原始调用参数
+         * @return 受审计校验的实体；非实体或仅 Wrapper 更新时返回 null
+         */
+        private Object findEntity(Object parameter) {
+            if (parameter instanceof Map<?, ?> values) {
+                Object entity = values.get(Constants.ENTITY);
+                return isEntity(entity) ? entity : null;
+            }
+            if (parameter instanceof Collection<?> values) {
+                for (Object value : values) {
+                    if (isEntity(value)) {
+                        return value;
+                    }
+                }
+                return null;
+            }
+            return isEntity(parameter) ? parameter : null;
+        }
+
+        /**
+         * 判断参数是否为已注册的 MyBatis-Plus 实体。
+         *
+         * @param candidate 待判断参数
+         * @return 是已注册实体时返回 true
+         */
+        private boolean isEntity(Object candidate) {
+            return candidate != null && TableInfoHelper.getTableInfo(candidate.getClass()) != null;
+        }
     }
 
     /**

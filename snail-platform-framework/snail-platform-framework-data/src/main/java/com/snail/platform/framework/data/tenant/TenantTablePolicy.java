@@ -40,21 +40,26 @@ public final class TenantTablePolicy {
     /**
      * 判断表是否为白名单平台表。
      *
-     * @param tableName SQL 中的表名，可带反引号或 Schema 前缀
-     * @return 仅精确命中白名单时为 true；未知、空值或动态名称均为 false（fail closed）
+     * @param tableName SQL 中的表名，仅允许单个未限定标识符可带成对引用符
+     * @return 仅精确命中白名单时为 true；带 Schema 前缀、未知、空值或动态名称均为 false（fail closed）
      */
     public boolean isPlatformTable(String tableName) {
         if (tableName == null) {
             // 空表名不命中白名单，按受保护表处理（fail closed）。
             return false;
         }
-        // 去除引用符与 Schema 前缀后统一小写，再进行精确匹配，不做通配或模糊匹配。
-        String normalized = tableName.trim().replace("`", "").replace("\"", "").replace("[", "").replace("]", "");
-        int dot = normalized.lastIndexOf('.');
-        if (dot >= 0) {
-            normalized = normalized.substring(dot + 1);
+        // 只剥离成对的标识符引用符；限定名、别名或混杂引用符都不参与白名单匹配。
+        String normalized = tableName.trim();
+        if (normalized.length() >= 2) {
+            char first = normalized.charAt(0);
+            char last = normalized.charAt(normalized.length() - 1);
+            if ((first == '`' && last == '`') || (first == '"' && last == '"')
+                    || (first == '[' && last == ']')) {
+                normalized = normalized.substring(1, normalized.length() - 1);
+            }
         }
-        return platformTables.contains(normalized.toLowerCase(Locale.ROOT));
+        normalized = normalized.toLowerCase(Locale.ROOT);
+        return EXACT_NAME.matcher(normalized).matches() && platformTables.contains(normalized);
     }
 
     /**

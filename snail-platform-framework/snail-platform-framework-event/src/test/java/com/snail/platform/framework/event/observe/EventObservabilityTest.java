@@ -4,9 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.snail.platform.framework.event.config.EventModuleResources;
 import com.snail.platform.framework.event.config.EventModuleResourcesProvider;
+import com.snail.platform.framework.event.config.SnailEventProperties;
 import com.snail.platform.framework.event.relay.OutboxRelay;
 import com.snail.platform.framework.event.relay.OutboxRelayWorker;
+import com.snail.platform.framework.event.serial.EventJsonCodec;
 import com.snail.platform.framework.event.store.OutboxRepository;
+import com.snail.platform.framework.event.subscribe.EventSubscriptionRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.sql.Connection;
 import java.time.Clock;
@@ -113,7 +116,8 @@ class EventObservabilityTest {
                 .contains("orders", "pending=1", "retryWait=1", "processing=1", "dead=1", "skipped=1",
                         "oldestPendingAgeSeconds=300.0", "oldestProcessingAgeSeconds=240.0");
         assertThat(up.getDetails().get("relay").toString())
-                .contains("schedulerRegistered=false", "running=false", "poisoned=false");
+                .contains("schedulerRegistered=false", "running=false", "poisoned=false",
+                        "lastSuccessAt=never", "lastClaimError=none");
 
         jdbc.execute("DROP TABLE outbox_delivery");
         Health down = new SnailEventHealthIndicator(
@@ -150,8 +154,40 @@ class EventObservabilityTest {
                     assertThat(context).hasNotFailed();
                     assertThat(context).hasSingleBean(EventBacklogMonitor.class);
                     assertThat(context).hasSingleBean(SnailEventHealthIndicator.class);
-                    assertThat(context).hasSingleBean(SnailEventMetricsBinder.class);
-                });
+        assertThat(context).hasSingleBean(SnailEventMetricsBinder.class);
+        });
+    }
+
+    @Test
+    void healthReportsRelaySuccessAndClaimErrorState() throws Exception {
+        try (OutboxRelay relay = new OutboxRelay(
+                List.of(new EventModuleResources(
+                        "orders", dataSource, jdbc, new DataSourceTransactionManager(dataSource))),
+                new EventSubscriptionRegistry(List.of()), new EventJsonCodec(),
+                new SnailEventProperties(), null, null, clock)) {
+            StaticListableBeanFactory beans = new StaticListableBeanFactory();
+            beans.addBean("relay", relay);
+            ObjectProvider<OutboxRelay> relayProvider = beans.getBeanProvider(OutboxRelay.class);
+            ObjectProvider<OutboxRelayWorker> worker =
+                    new StaticListableBeanFactory().getBeanProvider(OutboxRelayWorker.class);
+            SnailEventHealthIndicator indicator = new SnailEventHealthIndicator(
+                    new EventBacklogMonitor(provider, clock), relayProvider, worker);
+
+            assertThat(indicator.health().getDetails().get("relay").toString())
+                    .contains("lastSuccessAt=never", "lastClaimError=none");
+
+            assertThat(relay.relayOnce()).isPositive();
+            assertThat(indicator.health().getDetails().get("relay").toString())
+                    .contains("lastSuccessAt=" + START, "lastClaimError=none");
+
+            jdbc.execute("DROP TABLE outbox_delivery");
+            org.assertj.core.api.Assertions.assertThatThrownBy(relay::relayOnce)
+                    .isInstanceOf(RuntimeException.class);
+            Health degraded = indicator.health();
+            assertThat(degraded.getStatus().getCode()).isEqualTo("DOWN");
+            assertThat(degraded.getDetails().get("relay").toString())
+                    .contains("lastSuccessAt=" + START, "lastClaimError=BadSqlGrammarException");
+        }
     }
 
     private void insertDeliveries() {

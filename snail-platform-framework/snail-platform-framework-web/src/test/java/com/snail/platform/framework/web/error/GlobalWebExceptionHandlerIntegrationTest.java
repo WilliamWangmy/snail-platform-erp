@@ -86,8 +86,9 @@ class GlobalWebExceptionHandlerIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("snail.common.error.validation"))
                 .andExpect(jsonPath("$.data.errors").isArray())
-                // 项目 MessageSource 解析的枚举校验消息（framework-i18n 资源）
-                .andExpect(jsonPath("$.data.errors[?(@.field=='status')].code").value("EnumValue"))
+                // 项目 MessageSource 解析的枚举校验消息（framework-i18n 资源）；稳定码取注解消息 key 而非约束短名
+                .andExpect(jsonPath("$.data.errors[?(@.field=='status')].code")
+                        .value("snail.validation.enum-value"))
                 .andExpect(jsonPath("$.data.errors[?(@.field=='status')].message")
                         .value("字段值不是有效的枚举编码"))
                 // 内置约束回退为约束短名与验证时本地化默认文案（hibernate 中文资源包）
@@ -108,8 +109,26 @@ class GlobalWebExceptionHandlerIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("snail.common.error.validation"))
                 .andExpect(jsonPath("$.data.errors[0].field").value("status"))
-                .andExpect(jsonPath("$.data.errors[0].code").isNotEmpty())
+                .andExpect(jsonPath("$.data.errors[0].code").value("snail.validation.enum-value"))
                 .andExpect(jsonPath("$.data.errors[0].message").value("字段值不是有效的枚举编码"));
+    }
+
+    @Test
+    void shouldMapAopConstraintViolationEnumToStableKeyAndLocalizedMessage() throws Exception {
+        mockMvc.perform(get("/web-probe/constraint-aop").queryParam("status", "NOPE")
+                        .header("Accept-Language", "zh-CN"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("snail.common.error.validation"))
+                .andExpect(jsonPath("$.data.errors[0].field").value(org.hamcrest.Matchers.containsString("status")))
+                .andExpect(jsonPath("$.data.errors[0].code").value("snail.validation.enum-value"))
+                .andExpect(jsonPath("$.data.errors[0].message").value("字段值不是有效的枚举编码"));
+
+        mockMvc.perform(get("/web-probe/constraint-aop").queryParam("status", "NOPE")
+                        .header("Accept-Language", "en-US"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.data.errors[0].code").value("snail.validation.enum-value"))
+                .andExpect(jsonPath("$.data.errors[0].message")
+                        .value("The field value is not a valid enum code"));
     }
 
     @Test
@@ -130,6 +149,22 @@ class GlobalWebExceptionHandlerIntegrationTest {
                         .contentType("application/json").content("not-json"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("snail.web.error.malformed-request"));
+    }
+
+    @Test
+    void shouldMapMissingRequestHeaderAndCookieToMalformedRequest() throws Exception {
+        mockMvc.perform(get("/web-probe/header").header("Accept-Language", "zh-CN"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("snail.web.error.malformed-request"))
+                .andExpect(jsonPath("$.message").value("请求报文无法解析"));
+
+        MvcResult cookie = mockMvc.perform(get("/web-probe/cookie").header("Accept-Language", "en-US"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("snail.web.error.malformed-request"))
+                .andExpect(jsonPath("$.message").value("The request message could not be parsed"))
+                .andExpect(jsonPath("$.traceId").isNotEmpty())
+                .andReturn();
+        assertThat(cookie.getResponse().getHeader("Content-Language")).isEqualTo("en-US");
     }
 
     @Test

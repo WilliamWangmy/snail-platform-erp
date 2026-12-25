@@ -7,6 +7,7 @@ import java.util.function.Supplier;
 import net.sf.jsqlparser.expression.Expression;
 import net.sf.jsqlparser.expression.LongValue;
 import net.sf.jsqlparser.schema.Column;
+import net.sf.jsqlparser.schema.Table;
 
 /**
  * 受保护表的租户条件处理器；租户身份只来自可信 {@link TenantProvider}，缺失或非法时拒绝 SQL。
@@ -105,12 +106,23 @@ public final class SnailTenantLineHandler implements TenantLineHandler {
     /**
      * 判断表是否绕过租户条件；仅精确命中平台表白名单时忽略。
      *
-     * @param tableName SQL 中的表名，可带引用符或 Schema 前缀
+     * @param tableName SQL 中的单个未限定表名，可带成对引用符
      * @return 白名单平台表返回 true，其余受保护表返回 false
      */
     @Override
     public boolean ignoreTable(String tableName) {
         return tablePolicy.isPlatformTable(tableName);
+    }
+
+    /**
+     * 仅当前数据源下未限定的精确平台表可绕过过滤；显式指定其他 Schema 的表一律按受保护表处理。
+     *
+     * @param table 解析后的表引用
+     * @return 无 Schema 限定且精确命中白名单时为 true
+     */
+    public boolean isPlatformTable(Table table) {
+        return table != null && table.getCatalogName() == null && table.getDatabaseName() == null
+                && table.getSchemaName() == null && tablePolicy.isPlatformTable(table.getName());
     }
 
     /**

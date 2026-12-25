@@ -1,6 +1,6 @@
 package com.snail.platform.framework.security.web;
 
-import com.snail.platform.framework.security.context.SnailIdentityHolder;
+import com.snail.platform.framework.security.task.SnailIdentityHolder;
 import jakarta.servlet.Filter;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;

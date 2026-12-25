@@ -3,6 +3,7 @@ package com.snail.platform.framework.web.i18n;
 import com.snail.platform.framework.i18n.I18nProperties;
 import com.snail.platform.framework.i18n.SnailLocaleContext;
 import com.snail.platform.framework.i18n.SupportedLocaleMatcher;
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.ServletException;
 import java.io.IOException;
 import java.util.List;
@@ -13,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.web.util.WebUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -142,6 +144,60 @@ class LocaleFilterTest {
         // 异常路径同样完成清理
         assertThat(SnailLocaleContext.get()).isNull();
         assertThat(response.getHeader("Content-Language")).isEqualTo("zh-CN");
+    }
+
+    @Test
+    void shouldResolveLocaleOnErrorDispatch() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/web-probe/error");
+        request.addHeader("Accept-Language", "en-US");
+        Locale[] seen = new Locale[1];
+        MockFilterChain chain = new MockFilterChain() {
+            @Override
+            public void doFilter(jakarta.servlet.ServletRequest req, jakarta.servlet.ServletResponse res) {
+                seen[0] = SnailLocaleContext.get();
+            }
+        };
+        filter.doFilter(request, new MockHttpServletResponse(), chain);
+        assertThat(seen[0]).isEqualTo(Locale.US);
+
+        // 同一请求进入 ERROR 派发：仍按请求头协商语言并写入 Content-Language
+        request.setDispatcherType(DispatcherType.ERROR);
+        request.setAttribute(WebUtils.ERROR_REQUEST_URI_ATTRIBUTE, "/web-probe/error");
+        MockHttpServletResponse errorResponse = new MockHttpServletResponse();
+        filter.doFilter(request, errorResponse, chain);
+        assertThat(seen[0]).isEqualTo(Locale.US);
+        assertThat(errorResponse.getHeader("Content-Language")).isEqualTo("en-US");
+        assertThat(SnailLocaleContext.get()).isNull();
+    }
+
+    @Test
+    void shouldResolveLocaleOnAsyncDispatch() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/web-probe/ping");
+        request.addHeader("Accept-Language", "en-US");
+        request.setDispatcherType(DispatcherType.ASYNC);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        Locale[] seen = new Locale[1];
+        MockFilterChain chain = new MockFilterChain() {
+            @Override
+            public void doFilter(jakarta.servlet.ServletRequest req, jakarta.servlet.ServletResponse res) {
+                seen[0] = SnailLocaleContext.get();
+            }
+        };
+        filter.doFilter(request, response, chain);
+        assertThat(seen[0]).isEqualTo(Locale.US);
+        assertThat(response.getHeader("Content-Language")).isEqualTo("en-US");
+        assertThat(SnailLocaleContext.get()).isNull();
+    }
+
+    @Test
+    void shouldMergeMultipleAcceptLanguageHeaderLines() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/web-probe/ping");
+        request.addHeader("Accept-Language", "zh-CN;q=0.5");
+        request.addHeader("Accept-Language", "en-US");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        filter.doFilter(request, response, new MockFilterChain());
+        // 多条请求头等价于逗号连接：en-US(q=1) 高于 zh-CN(q=0.5)
+        assertThat(response.getHeader("Content-Language")).isEqualTo("en-US");
     }
 
     private MockHttpServletResponse filterOnce(String acceptLanguage, Runnable chainAction) throws Exception {

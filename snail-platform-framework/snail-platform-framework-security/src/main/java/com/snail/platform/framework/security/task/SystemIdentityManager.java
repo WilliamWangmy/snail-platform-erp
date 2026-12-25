@@ -70,7 +70,7 @@ public final class SystemIdentityManager {
      * @throws IllegalArgumentException 租户非法或不在允许范围内时抛出
      */
     public IdentityScope openForTenant(long tenantId) {
-        requireConfigured();
+        SnailSecurityProperties.SystemPrincipalProperties config = requireConfigured();
         if (tenantId <= 0) {
             throw new IllegalArgumentException("tenantId must be positive");
         }
@@ -78,7 +78,7 @@ public final class SystemIdentityManager {
             // 未在允许范围内的租户一律拒绝，防止任务越权访问其他租户
             throw new IllegalArgumentException("system principal is not allowed to operate tenant " + tenantId);
         }
-        return IdentityScope.open(systemPrincipal(), tenantId);
+        return IdentityScope.openSystem(systemPrincipal(), tenantId, config.isAllTenants());
     }
 
     /**
@@ -94,7 +94,7 @@ public final class SystemIdentityManager {
             throw new IllegalStateException(
                     "system principal is not configured with all-tenants scope; bind a trusted tenant instead");
         }
-        return IdentityScope.open(systemPrincipal(), null);
+        return IdentityScope.openSystem(systemPrincipal(), null, true);
     }
 
     /**

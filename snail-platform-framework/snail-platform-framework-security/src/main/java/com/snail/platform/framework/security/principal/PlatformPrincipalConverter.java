@@ -1,5 +1,6 @@
 package com.snail.platform.framework.security.principal;
 
+import com.snail.platform.framework.security.SnailIntegralNumbers;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -76,28 +77,15 @@ public final class PlatformPrincipalConverter implements Converter<Jwt, Platform
 
     private Long requirePositiveNumber(Jwt jwt, String claim) {
         Object value = jwt.getClaim(claim);
-        if (!(value instanceof Number number) || !isIntegral(number)) {
+        Long longValue = value instanceof Number number ? SnailIntegralNumbers.toLong(number) : null;
+        if (longValue == null) {
+            // 非整数类型、非法浮点或超出 long 范围一律拒绝
             throw new IllegalArgumentException("claim " + claim + " must be an integral number");
         }
-        long longValue = number.longValue();
         if (longValue <= 0) {
             throw new IllegalArgumentException("claim " + claim + " must be a positive integer");
         }
         return longValue;
-    }
-
-    private boolean isIntegral(Number number) {
-        if (number instanceof Long || number instanceof Integer || number instanceof Short
-                || number instanceof java.math.BigInteger) {
-            return true;
-        }
-        if (number instanceof Double value) {
-            return value == Math.floor(value) && !value.isInfinite() && !value.isNaN();
-        }
-        if (number instanceof Float value) {
-            return value == Math.floor(value) && !value.isInfinite() && !value.isNaN();
-        }
-        return false;
     }
 
     private Set<String> readPermissions(Jwt jwt) {
@@ -131,10 +119,11 @@ public final class PlatformPrincipalConverter implements Converter<Jwt, Platform
         Set<Long> tenantIds = new java.util.LinkedHashSet<>();
         List<Object> items = new ArrayList<>(list);
         for (Object item : items) {
-            if (!(item instanceof Number number) || !isIntegral(number)) {
+            Long parsed = item instanceof Number number ? SnailIntegralNumbers.toLong(number) : null;
+            if (parsed == null) {
                 throw new IllegalArgumentException("claim authorized_tenant_ids must contain integral numbers");
             }
-            long tenantId = number.longValue();
+            long tenantId = parsed;
             if (tenantId <= 0) {
                 throw new IllegalArgumentException("claim authorized_tenant_ids must contain positive values");
             }

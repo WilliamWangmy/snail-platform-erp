@@ -14,6 +14,8 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
 import java.io.IOException;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -33,6 +35,10 @@ import org.springframework.validation.method.ParameterValidationResult;
 import org.springframework.web.HttpMediaTypeNotAcceptableException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.web.bind.MissingMatrixVariableException;
+import org.springframework.web.bind.MissingRequestCookieException;
+import org.springframework.web.bind.MissingRequestHeaderException;
+import org.springframework.web.bind.MissingRequestValueException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -132,13 +138,13 @@ public class GlobalWebExceptionHandler {
                     ? parameter.getParameterName()
                     : parameter.toString();
             for (MessageSourceResolvable error : result.getResolvableErrors()) {
-                String code = stableCode(error.getDefaultMessage(), error.getCodes());
+                String code = stableCode(error);
                 items.add(new FieldErrorItem(field, code,
                         resolveMessage(code, error.getArguments(), error.getDefaultMessage())));
             }
         }
         for (MessageSourceResolvable error : ex.getCrossParameterValidationResults()) {
-            String code = stableCode(error.getDefaultMessage(), error.getCodes());
+            String code = stableCode(error);
             items.add(new FieldErrorItem("", code,
                     resolveMessage(code, error.getArguments(), error.getDefaultMessage())));
         }
@@ -165,15 +171,16 @@ public class GlobalWebExceptionHandler {
     }
 
     /**
-     * 请求参数缺失。
+     * 请求参数（查询参数、请求头、Cookie、矩阵变量）缺失；缺失路径变量属于服务端配置错误，不在此列。
      */
-    @ExceptionHandler(MissingServletRequestParameterException.class)
-    public ResponseEntity<ApiResponse<Void>> handleMissingParameter(MissingServletRequestParameterException ex,
-                                                                    HttpServletRequest request) {
-        log.warn("请求参数缺失 traceId={} method={} uri={} parameter={}", TraceContext.get(),
-                request.getMethod(), request.getRequestURI(), ex.getParameterName());
+    @ExceptionHandler({MissingServletRequestParameterException.class, MissingRequestHeaderException.class,
+            MissingRequestCookieException.class, MissingMatrixVariableException.class})
+    public ResponseEntity<ApiResponse<Void>> handleMissingRequestValue(MissingRequestValueException ex,
+                                                                       HttpServletRequest request) {
+        log.warn("请求参数缺失 traceId={} method={} uri={} detail={}", TraceContext.get(),
+                request.getMethod(), request.getRequestURI(), ex.getMessage());
         return buildResponse(WebErrorCode.MALFORMED_REQUEST, WebErrorCode.MALFORMED_REQUEST.defaultHttpStatus(),
-                new Object[]{ex.getParameterName()}, null);
+                missingValueArgs(ex), null);
     }
 
     /**
@@ -298,12 +305,12 @@ public class GlobalWebExceptionHandler {
     private List<FieldErrorItem> toFieldErrorItems(org.springframework.validation.BindingResult bindingResult) {
         List<FieldErrorItem> items = new ArrayList<>();
         for (FieldError fieldError : bindingResult.getFieldErrors()) {
-            String code = stableCode(fieldError.getDefaultMessage(), fieldError.getCodes());
+            String code = stableCode(fieldError);
             items.add(new FieldErrorItem(fieldError.getField(), code,
                     resolveMessage(code, fieldError.getArguments(), fieldError.getDefaultMessage())));
         }
         for (ObjectError globalError : bindingResult.getGlobalErrors()) {
-            String code = stableCode(globalError.getDefaultMessage(), globalError.getCodes());
+            String code = stableCode(globalError);
             items.add(new FieldErrorItem(globalError.getObjectName(), code,
                     resolveMessage(code, globalError.getArguments(), globalError.getDefaultMessage())));
         }
@@ -311,8 +318,34 @@ public class GlobalWebExceptionHandler {
     }
 
     /**
-     * 提取字段级稳定错误码：优先注解消息 key，否则取约束短名（codes 数组最后一项），兜底为校验错误码。
+     * 提取字段级稳定错误码：优先取约束原始消息模板中的注解消息 key（如 {@code snail.validation.enum-value}），
+     * 否则取约束短名（codes 数组最后一项），兜底为校验错误码。
      */
+    private String stableCode(ObjectError error) {
+        ConstraintViolation<?> violation = findViolation(error);
+        if (violation != null) {
+            String fromTemplate = stableTemplateCode(violation.getMessageTemplate());
+            if (fromTemplate != null) {
+                return fromTemplate;
+            }
+        }
+        return stableCode(error.getDefaultMessage(), error.getCodes());
+    }
+
+    /**
+     * 方法参数校验错误：绑定约束时优先取 ConstraintViolation 的原始消息模板；否则按默认消息与 codes 推断。
+     */
+    private String stableCode(MessageSourceResolvable error) {
+        ConstraintViolation<?> violation = findViolation(error);
+        if (violation != null) {
+            String fromTemplate = stableTemplateCode(violation.getMessageTemplate());
+            if (fromTemplate != null) {
+                return fromTemplate;
+            }
+        }
+        return stableCode(error.getDefaultMessage(), error.getCodes());
+    }
+
     private String stableCode(String defaultMessage, String[] codes) {
         if (defaultMessage != null) {
             String trimmed = defaultMessage.trim();
@@ -331,6 +364,49 @@ public class GlobalWebExceptionHandler {
     }
 
     /**
+     * 从约束原始消息模板提取稳定错误码：{@code {key}} 或裸 key 均按消息 key 处理，其他模板返回 null。
+     */
+    private static String stableTemplateCode(String template) {
+        if (template == null) {
+            return null;
+        }
+        String trimmed = template.trim();
+        Matcher templateMatcher = KEY_TEMPLATE_PATTERN.matcher(trimmed);
+        if (templateMatcher.matches()) {
+            return templateMatcher.group(1);
+        }
+        return MESSAGE_KEY_PATTERN.matcher(trimmed).matches() ? trimmed : null;
+    }
+
+    /**
+     * 取出 Spring 校验错误中保留的原始 ConstraintViolation；@Valid 绑定错误通过 ObjectError.unwrap 获取，
+     * 方法级校验的 MessageSourceResolvable 通过其公开 getViolation() 获取，取不到时返回 null。
+     */
+    private static ConstraintViolation<?> findViolation(Object error) {
+        if (error instanceof ObjectError objectError && objectError.contains(ConstraintViolation.class)) {
+            return objectError.unwrap(ConstraintViolation.class);
+        }
+        if (!(error instanceof MessageSourceResolvable)) {
+            return null;
+        }
+        try {
+            Method getViolation = error.getClass().getMethod("getViolation");
+            if (!getViolation.getDeclaringClass().getName()
+                    .startsWith("org.springframework.validation.beanvalidation.")) {
+                return null;
+            }
+            if (!getViolation.trySetAccessible()) {
+                return null;
+            }
+            Object violation = getViolation.invoke(error);
+            return violation instanceof ConstraintViolation<?> constraintViolation ? constraintViolation : null;
+        } catch (NoSuchMethodException | InvocationTargetException | IllegalAccessException ex) {
+            // Spring 内部错误类型不暴露原始约束时退回默认消息与 codes 推断
+            return null;
+        }
+    }
+
+    /**
      * 解析字段级本地化消息：先走项目 MessageSource，缺 key 时回退注解默认文案；
      * 默认文案仍为未解析的 {key} 模板时返回稳定 messageKey，不输出模板文本。
      */
@@ -340,18 +416,33 @@ public class GlobalWebExceptionHandler {
     }
 
     private String stableViolationCode(ConstraintViolation<?> violation) {
-        String template = violation.getMessageTemplate();
-        if (template != null) {
-            String trimmed = template.trim();
-            Matcher templateMatcher = KEY_TEMPLATE_PATTERN.matcher(trimmed);
-            if (templateMatcher.matches()) {
-                return templateMatcher.group(1);
-            }
+        String fromTemplate = stableTemplateCode(violation.getMessageTemplate());
+        if (fromTemplate != null) {
+            return fromTemplate;
         }
         if (violation.getConstraintDescriptor() != null) {
             return violation.getConstraintDescriptor().getAnnotation().annotationType().getSimpleName();
         }
         return CommonErrorCode.VALIDATION_ERROR.code();
+    }
+
+    /**
+     * 缺失值的占位参数：按异常类型取缺失项名称，未识别类型不传参数。
+     */
+    private static Object[] missingValueArgs(MissingRequestValueException ex) {
+        if (ex instanceof MissingServletRequestParameterException parameterException) {
+            return new Object[]{parameterException.getParameterName()};
+        }
+        if (ex instanceof MissingRequestHeaderException headerException) {
+            return new Object[]{headerException.getHeaderName()};
+        }
+        if (ex instanceof MissingRequestCookieException cookieException) {
+            return new Object[]{cookieException.getCookieName()};
+        }
+        if (ex instanceof MissingMatrixVariableException matrixVariableException) {
+            return new Object[]{matrixVariableException.getVariableName()};
+        }
+        return null;
     }
 
     private String resolveViolationMessage(ConstraintViolation<?> violation, String code) {

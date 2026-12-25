@@ -95,6 +95,19 @@ class SnailArchitectureRulesFixtureTest {
     }
 
     @Test
+    void a04FlagsControllersInheritingControllerAnnotationsFromSuperclassAndInterface() {
+        ArchitectureScope scope = ArchitectureScope.builder().services(PREFIX + "bad.a04inherit.order").build();
+
+        List<String> details = violations(scope, "A-04 CONTROLLER_LAYERING", PREFIX + "bad.a04inherit");
+
+        assertEquals(2, details.size(), () -> String.join("\n", details));
+        assertTrue(details.stream().anyMatch(line ->
+                line.contains("InheritedController") && line.contains("OrderAggregate")));
+        assertTrue(details.stream().anyMatch(line ->
+                line.contains("InterfaceInheritedController") && line.contains("OrderInfrastructure")));
+    }
+
+    @Test
     void a05FlagsOnlySiblingSubdomainInternalAccess() {
         ArchitectureScope scope = ArchitectureScope.builder()
                 .subdomains(PREFIX + "bad.a05.wms", PREFIX + "bad.a05.wms.wms", PREFIX + "bad.a05.wms.tms")
@@ -170,6 +183,49 @@ class SnailArchitectureRulesFixtureTest {
     }
 
     @Test
+    void a08FlagsDirectCallsLambdaCallsAndMethodReferences() {
+        ArchitectureScope scope = ArchitectureScope.builder().services(PREFIX + "bad.a08ref").build();
+
+        List<String> details = violations(scope, "A-08 NO_LOCALE_SET_DEFAULT", PREFIX + "bad.a08ref");
+
+        assertEquals(4, details.size(), () -> String.join("\n", details));
+        assertEquals(2, details.stream().filter(line -> line.contains("MethodReferenceLocaleUse")).count(),
+                () -> String.join("\n", details));
+        assertEquals(2, details.stream().filter(line -> line.contains("DirectAndLambdaLocaleUse")).count(),
+                () -> String.join("\n", details));
+        assertTrue(details.stream().allMatch(line -> line.contains("Locale.setDefault")),
+                () -> String.join("\n", details));
+        assertTrue(details.stream().anyMatch(line -> line.contains("oneArg()")),
+                () -> String.join("\n", details));
+        assertTrue(details.stream().anyMatch(line -> line.contains("twoArg()")),
+                () -> String.join("\n", details));
+    }
+
+    @Test
+    void a06CoversInheritedAndComposedTransactionalBindingsWithoutFlaggingDeclarations() {
+        ArchitectureScope scope = ArchitectureScope.builder()
+                .services(PREFIX + "bad.a06tx.order", PREFIX + "bad.a06tx.wms")
+                .build();
+
+        List<String> details = violations(scope, "A-06 NO_CROSS_SERVICE_DATA_OR_TX", PREFIX + "bad.a06tx");
+
+        assertEquals(8, details.size(), () -> String.join("\n", details));
+        assertDetail(details, "InheritedTxUseCase", "inheritedForeignManager", "wmsTransactionManager");
+        assertDetail(details, "InheritedTxUseCase", "inheritedForeignValueAlias", "wmsTransactionManager");
+        assertDetail(details, "InterfaceTxUseCase", "contractForeignManager", "wmsTransactionManager");
+        assertDetail(details, "InterfaceTxUseCase", "contractForeignValueAlias", "wmsTransactionManager");
+        assertDetail(details, "SharedMetaTxUseCase", "sharedMeta", "wmsTransactionManager");
+        assertDetail(details, "OverriddenTxUseCase", "inheritedForeignValueAlias", "wmsTransactionManager");
+        assertDetail(details, "ClassLevelSharedMetaUseCase", "wmsTransactionManager");
+        assertDetail(details, "InheritedClassTxUseCase", "wmsTransactionManager");
+        assertFalse(details.stream().anyMatch(line -> line.contains("OverriddenTxUseCase")
+                && line.contains("inheritedForeignManager")), () -> String.join("\n", details));
+        assertFalse(details.stream().anyMatch(line -> line.contains("inheritedOwnManager")
+                || line.contains("inheritedDefaultManager") || line.contains("contractOwnManager")),
+                () -> String.join("\n", details));
+    }
+
+    @Test
     void a09FlagsDirectMessageParsingAndAllowsDeclaredI18nAdapter() {
         ArchitectureScope scope = ArchitectureScope.builder()
                 .services(PREFIX + "bad.a09.order")
@@ -202,5 +258,16 @@ class SnailArchitectureRulesFixtureTest {
 
     private static void assertTarget(List<String> details, String target) {
         assertTrue(details.stream().anyMatch(line -> line.contains(target)), () -> String.join("\n", details));
+    }
+
+    private static void assertDetail(List<String> details, String... fragments) {
+        assertTrue(details.stream().anyMatch(line -> {
+            for (String fragment : fragments) {
+                if (!line.contains(fragment)) {
+                    return false;
+                }
+            }
+            return true;
+        }), () -> String.join("\n", details));
     }
 }

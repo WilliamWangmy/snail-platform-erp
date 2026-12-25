@@ -12,6 +12,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Outbox 事件与投递任务的 JDBC 持久化入口。
@@ -51,6 +53,16 @@ public final class OutboxRepository {
                AND ((status IN ('PENDING', 'RETRY_WAIT') AND next_attempt_at <= ?)
                     OR (status = 'PROCESSING' AND lease_until <= ?))
             """;
+
+    /** 清理已终结且超过保留期的投递行；单表条件删除以兼容 MySQL。 */
+    static final String DELETE_RETENTION_DELIVERIES_SQL = """
+            DELETE FROM outbox_delivery
+             WHERE event_id = ? AND status IN ('COMPLETED', 'SKIPPED') AND completed_at < ?
+            """;
+
+    /** 在当前事务中删除已锁定的过期事件行。 */
+    static final String DELETE_RETENTION_EVENT_SQL =
+            "DELETE FROM outbox_event WHERE event_id = ? AND created_at < ?";
 
     /** 本模块逻辑数据源上的 JDBC 入口。 */
     private final JdbcTemplate jdbc;
@@ -277,24 +289,56 @@ public final class OutboxRepository {
     /**
      * 删除一个已终态且超过保留期的事件及全部投递记录。
      *
+     * <p>在独立或已加入的本地事务中先锁定事件和全部投递，再按保留期条件分步删除；
+     * 任一行状态或时间不满足时保持整条事件不变，不使用 MySQL 不支持的同表子查询删除。</p>
+     *
      * @param eventId 事件 id
      * @param cutoff 保留期截止时刻
      * @return 删除事件数
      */
     public int deleteEvent(String eventId, Instant cutoff) {
-        jdbc.update("""
-                DELETE FROM outbox_delivery
-                 WHERE event_id = ? AND status IN ('COMPLETED', 'SKIPPED') AND completed_at < ?
-                   AND NOT EXISTS (SELECT 1 FROM outbox_delivery pending
-                                    WHERE pending.event_id = outbox_delivery.event_id
-                                      AND (pending.status NOT IN ('COMPLETED', 'SKIPPED') OR pending.completed_at >= ?))
-                """, eventId, utc(cutoff), utc(cutoff));
-        return jdbc.update("""
-                DELETE FROM outbox_event e
-                 WHERE e.event_id = ? AND e.created_at < ?
-                   AND NOT EXISTS (SELECT 1 FROM outbox_delivery d WHERE d.event_id = e.event_id)
-                """, eventId, utc(cutoff));
+        if (jdbc.getDataSource() == null) {
+            throw new IllegalStateException("cleanup requires a module DataSource");
+        }
+        TransactionTemplate transaction =
+                new TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource()));
+        Integer deleted = transaction.execute(status -> deleteEventLocked(eventId, cutoff));
+        return deleted == null ? 0 : deleted;
     }
+
+    /** 在事务内先锁事件与子行，再按状态和保留期删除，避免清理与状态迁移并发误删。 */
+    private int deleteEventLocked(String eventId, Instant cutoff) {
+        LocalDateTime cutoffUtc = utc(cutoff);
+        LocalDateTime createdAt = jdbc.query("""
+                SELECT created_at FROM outbox_event WHERE event_id = ? FOR UPDATE
+                """, rs -> rs.next() ? rs.getObject("created_at", LocalDateTime.class) : null, eventId);
+        if (createdAt == null || !createdAt.isBefore(cutoffUtc)) {
+            return 0;
+        }
+        List<DeliveryRetention> deliveries = jdbc.query("""
+                SELECT status, completed_at FROM outbox_delivery WHERE event_id = ? FOR UPDATE
+                """, (rs, rowNum) -> new DeliveryRetention(
+                rs.getString("status"), rs.getObject("completed_at", LocalDateTime.class)), eventId);
+        for (DeliveryRetention delivery : deliveries) {
+            if (!("COMPLETED".equals(delivery.status()) || "SKIPPED".equals(delivery.status()))
+                    || delivery.completedAt() == null
+                    || !delivery.completedAt().isBefore(cutoffUtc)) {
+                return 0;
+            }
+        }
+        int deletedDeliveries = jdbc.update(DELETE_RETENTION_DELIVERIES_SQL, eventId, cutoffUtc);
+        if (deletedDeliveries != deliveries.size()) {
+            throw new IllegalStateException("outbox cleanup delivery count changed under row lock");
+        }
+        int deletedEvents = jdbc.update(DELETE_RETENTION_EVENT_SQL, eventId, cutoffUtc);
+        if (deletedEvents != 1) {
+            throw new IllegalStateException("outbox cleanup event changed under row lock");
+        }
+        return deletedEvents;
+    }
+
+    /** 清理前读取的最小投递保留期属性。 */
+    private record DeliveryRetention(String status, LocalDateTime completedAt) { }
 
     /**
      * 查找并删除一批过期 Inbox 幂等记录。
