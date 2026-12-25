@@ -11,4 +11,18 @@
     <artifactId>snail-platform-hrm-api</artifactId>
     <packaging>jar</packaging>
     <name>snail-platform-hrm-api</name>
+    <dependencies>
+        <dependency>
+            <groupId>com.snail</groupId>
+            <artifactId>snail-platform-framework-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-annotations</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>tools.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+        </dependency>
+    </dependencies>
 </project>

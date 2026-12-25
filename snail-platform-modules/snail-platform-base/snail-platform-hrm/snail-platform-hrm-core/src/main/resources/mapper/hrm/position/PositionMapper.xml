@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.snail.platform.hrm.infrastructure.persistence.mapper.position.PositionMapper">
+
+    <!-- 岗位列清单 -->
+    <sql id="Columns">
+        p.id, p.tenant_id, p.org_id, p.code, p.status, p.sort_order,
+        p.creator_id, p.creator_name, p.create_time, p.updater_id, p.update_time, p.deleted, p.version
+    </sql>
+
+    <!-- 按 ID 查询未删除岗位 -->
+    <select id="selectCurrentById" resultType="com.snail.platform.hrm.infrastructure.persistence.po.position.PositionPo">
+        SELECT <include refid="Columns"/>
+        FROM hrm_position p
+        WHERE p.tenant_id = #{tenantId} AND p.id = #{id} AND p.deleted = 0
+    </select>
+
+    <!-- 按 ID 加锁查询未删除岗位 -->
+    <select id="selectCurrentByIdForUpdate" resultType="com.snail.platform.hrm.infrastructure.persistence.po.position.PositionPo">
+        SELECT <include refid="Columns"/>
+        FROM hrm_position p
+        WHERE p.tenant_id = #{tenantId} AND p.id = #{id} AND p.deleted = 0
+        FOR UPDATE
+    </select>
+
+    <!-- 按 ID 批量查询未删除岗位 -->
+    <select id="selectCurrentByIds" resultType="com.snail.platform.hrm.infrastructure.persistence.po.position.PositionPo">
+        SELECT <include refid="Columns"/>
+        FROM hrm_position p
+        WHERE p.tenant_id = #{tenantId} AND p.deleted = 0
+          AND p.id IN
+          <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        ORDER BY p.id ASC
+    </select>
+
+    <!-- 统计租户内同编码岗位数量 -->
+    <select id="countByCode" resultType="int">
+        SELECT COUNT(*) FROM hrm_position
+        WHERE tenant_id = #{tenantId} AND code = #{code} AND deleted = 0
+    </select>
+
+    <!-- 分页查询岗位，支持组织、状态及编码/多语言名称关键字过滤 -->
+    <select id="selectPageByFilter" resultType="com.snail.platform.hrm.infrastructure.persistence.po.position.PositionPo">
+        SELECT <include refid="Columns"/>
+        FROM hrm_position p
+        WHERE p.tenant_id = #{tenantId} AND p.deleted = 0
+        <if test="orgId != null">AND p.org_id = #{orgId}</if>
+        <if test="status != null and status != ''">AND p.status = #{status}</if>
+        <if test="keyword != null and keyword != ''">
+            AND (
+                LOCATE(LOWER(#{keyword}), LOWER(p.code)) &gt; 0
+                OR EXISTS (
+                    SELECT 1 FROM hrm_i18n_name n
+                    WHERE n.tenant_id = p.tenant_id AND n.resource_type = 'POSITION'
+                      AND n.resource_id = p.id AND n.deleted = 0
+                      AND LOCATE(LOWER(#{keyword}), LOWER(n.name)) &gt; 0
+                )
+            )
+        </if>
+        ORDER BY p.sort_order ASC, p.id ASC
+    </select>
+
+    <!-- 统计指定日期在岗位内有效的任职数量 -->
+    <select id="countEffectiveAssignments" resultType="int">
+        SELECT COUNT(*) FROM hrm_employee_assignment
+        WHERE tenant_id = #{tenantId} AND position_id = #{positionId} AND deleted = 0
+          AND valid_from &lt;= #{asOf} AND (valid_to IS NULL OR valid_to &gt; #{asOf})
+    </select>
+
+    <!-- 乐观锁更新岗位排序号 -->
+    <update id="updateBasic">
+        UPDATE hrm_position
+        SET sort_order = #{sortOrder}, version = version + 1,
+            updater_id = #{updaterId}, update_time = #{updateTime}
+        WHERE tenant_id = #{tenantId} AND id = #{id} AND deleted = 0 AND version = #{version}
+    </update>
+
+    <!-- 乐观锁更新岗位启用状态 -->
+    <update id="updateStatus">
+        UPDATE hrm_position
+        SET status = #{status}, version = version + 1,
+            updater_id = #{updaterId}, update_time = #{updateTime}
+        WHERE tenant_id = #{tenantId} AND id = #{id} AND deleted = 0 AND version = #{version}
+    </update>
+</mapper>

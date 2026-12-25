@@ -419,8 +419,12 @@ final class SchemaBindingDataSource extends AbstractDataSource {
             if (closed) {
                 throw new SQLException("Connection is closed");
             }
-            // 绑定期间禁止切换 catalog/schema，保证模块 SQL 不脱离目标 Schema。
+            // 绑定期间禁止切换到其他 catalog/schema，保证模块 SQL 不脱离目标 Schema；
+            // 允许重复设置当前已绑定的目标 Schema（Flyway 等框架会校准当前 Schema）。
             if ("setCatalog".equals(name) || "setSchema".equals(name)) {
+                if (args != null && args.length == 1 && targetSchema.equals(args[0])) {
+                    return null;
+                }
                 throw new SQLFeatureNotSupportedException("schema-bound connection cannot change schema");
             }
             try {

@@ -14,12 +14,24 @@ snail:
       - snail-erp-bff-admin
   event:
     mode: outbox-local
+    modules:
+      - snail-platform-hrm
   gateway:
     provider: nginx
+  data:
+    tenant:
+      enabled: true
   i18n:
     default-locale: zh-CN
     supported-locales:
       - zh-CN
       - en-US
     fallback-locale: zh-CN
-    message-basename: classpath:i18n/messages
+    message-basename: classpath:i18n/messages,classpath:i18n/hrm/messages
+  hrm:
+    business-zone: Asia/Shanghai
+    default-locale: zh-CN
+    crypto:
+      encryption-key: ${HRM_CRYPTO_ENCRYPTION_KEY:}
+      hmac-key: ${HRM_CRYPTO_HMAC_KEY:}
+      key-version: 1

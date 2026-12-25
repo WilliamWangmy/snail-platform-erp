@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.snail.platform.hrm.infrastructure.persistence.mapper.employee.EmployeeMapper">
+
+    <!-- 员工列清单 -->
+    <sql id="Columns">
+        id, tenant_id, employee_no, name,
+        creator_id, creator_name, create_time, updater_id, update_time, deleted, version
+    </sql>
+
+    <!-- 按 ID 查询未删除员工 -->
+    <select id="selectCurrentById" resultType="com.snail.platform.hrm.infrastructure.persistence.po.employee.EmployeePo">
+        SELECT <include refid="Columns"/>
+        FROM hrm_employee
+        WHERE tenant_id = #{tenantId} AND id = #{id} AND deleted = 0
+    </select>
+
+    <!-- 按 ID 加锁查询未删除员工 -->
+    <select id="selectCurrentByIdForUpdate" resultType="com.snail.platform.hrm.infrastructure.persistence.po.employee.EmployeePo">
+        SELECT <include refid="Columns"/>
+        FROM hrm_employee
+        WHERE tenant_id = #{tenantId} AND id = #{id} AND deleted = 0
+        FOR UPDATE
+    </select>
+
+    <!-- 按工号查询未删除员工 -->
+    <select id="selectByEmployeeNo" resultType="com.snail.platform.hrm.infrastructure.persistence.po.employee.EmployeePo">
+        SELECT <include refid="Columns"/>
+        FROM hrm_employee
+        WHERE tenant_id = #{tenantId} AND employee_no = #{employeeNo} AND deleted = 0
+    </select>
+
+    <!-- 分页查询指定日期在职员工档案，状态按转正流水解释，不依赖当前状态列回放历史 -->
+    <select id="selectEmployeePage" resultType="com.snail.platform.hrm.infrastructure.persistence.row.employee.EmployeeSummaryRow">
+        SELECT e.id AS id, e.employee_no AS employee_no, e.name AS name,
+               a.org_id AS org_id, a.position_id AS position_id, a.valid_from AS valid_from,
+               emp.id AS employment_id,
+               CASE
+                   WHEN EXISTS (
+                       SELECT 1 FROM hrm_employee_change c
+                       WHERE c.tenant_id = emp.tenant_id AND c.employee_id = emp.employee_id
+                         AND c.change_type = 'REGULARIZE' AND c.to_employment_id = emp.id
+                         AND c.effective_date &lt;= #{asOf}
+                   ) THEN 'ACTIVE'
+                   WHEN emp.probation_end_date IS NOT NULL THEN 'PROBATION'
+                   ELSE 'ACTIVE'
+               END AS employment_status
+        FROM hrm_employee e
+        JOIN hrm_employment emp
+          ON emp.tenant_id = e.tenant_id AND emp.employee_id = e.id AND emp.deleted = 0
+         AND emp.start_date &lt;= #{asOf}
+         AND (emp.end_date IS NULL OR emp.end_date &gt; #{asOf})
+        JOIN hrm_employee_assignment a
+          ON a.tenant_id = e.tenant_id AND a.employee_id = e.id AND a.employment_id = emp.id AND a.deleted = 0
+         AND a.is_primary = 1
+         AND a.valid_from &lt;= #{asOf} AND (a.valid_to IS NULL OR a.valid_to &gt; #{asOf})
+        WHERE e.tenant_id = #{tenantId} AND e.deleted = 0
+        <if test="keyword != null and keyword != ''">
+            AND (LOCATE(LOWER(#{keyword}), LOWER(e.employee_no)) &gt; 0
+                 OR LOCATE(LOWER(#{keyword}), LOWER(e.name)) &gt; 0)
+        </if>
+        <if test="orgId != null">AND a.org_id = #{orgId}</if>
+        ORDER BY e.id ASC
+    </select>
+
+    <!-- 乐观锁更新员工规范姓名 -->
+    <update id="updateName">
+        UPDATE hrm_employee
+        SET name = #{name}, version = version + 1,
+            updater_id = #{updaterId}, update_time = #{updateTime}
+        WHERE tenant_id = #{tenantId} AND id = #{id} AND deleted = 0 AND version = #{version}
+    </update>
+</mapper>

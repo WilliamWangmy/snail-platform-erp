@@ -4,8 +4,26 @@ server:
 spring:
   application:
     name: snail-platform-app
-
+  # 排除 Spring Boot 默认安全自动装配：关闭 Snail 安全时避免退化为 Boot 默认 Basic 认证；
+  # 开启 Snail 安全时由 framework-security 提供唯一安全链，此排除也可避免双链并存。
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.security.autoconfigure.SecurityAutoConfiguration
+      - org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
+      - org.springframework.boot.security.autoconfigure.web.servlet.ServletWebSecurityAutoConfiguration
+      - org.springframework.boot.security.autoconfigure.web.servlet.SecurityFilterAutoConfiguration
+  # 关闭 Spring Boot 全局 Flyway，交由 framework-data 按启用模块统一接管迁移。
+  flyway:
+    enabled: false
+  # 本地开发默认数据源：拿到项目后只需按自己的环境修改以下三项（或用环境变量覆盖）。
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:3306/snail_platform_hrm?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false}
+    username: ${SPRING_DATASOURCE_USERNAME:root}
+    password: ${SPRING_DATASOURCE_PASSWORD:Snail@123456}
 snail:
+  # 本地开发默认关闭安全；生产必须通过环境变量或 profile 覆盖为 true 并配置 snail.security.issuers.*。
+  security:
+    enabled: false
   deployment:
     name: snail-platform-app
     modules:
@@ -16,12 +34,25 @@ snail:
       - snail-platform-data
   event:
     mode: outbox-local
+    modules:
+      - snail-platform-hrm
   gateway:
     provider: nginx
+  data:
+    tenant:
+      enabled: true
   i18n:
     default-locale: zh-CN
     supported-locales:
       - zh-CN
       - en-US
     fallback-locale: zh-CN
-    message-basename: classpath:i18n/messages
+    message-basename: classpath:i18n/messages,classpath:i18n/hrm/messages
+  hrm:
+    business-zone: Asia/Shanghai
+    default-locale: zh-CN
+    crypto:
+      # 本地开发默认密钥（Base64：AES 256 位 / HMAC 至少 32 字节）；生产必须在环境变量注入独立密钥。
+      encryption-key: ${HRM_CRYPTO_ENCRYPTION_KEY:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}
+      hmac-key: ${HRM_CRYPTO_HMAC_KEY:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}
+      key-version: 1

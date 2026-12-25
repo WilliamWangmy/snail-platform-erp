@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.snail.platform.hrm.infrastructure.persistence.mapper.employee.AssignmentMapper">
+
+    <!-- 任职列清单 -->
+    <sql id="Columns">
+        id, tenant_id, employee_id, employment_id, org_id, position_id, is_primary,
+        report_to_assignment_id, valid_from, valid_to,
+        creator_id, creator_name, create_time, updater_id, update_time, deleted, version
+    </sql>
+
+    <!-- 当前 queryDate 状态下是否已转正，用于历史/花名册按 as-of 解释状态 -->
+    <sql id="RegularizedExists">
+        EXISTS (
+            SELECT 1 FROM hrm_employee_change rc
+            WHERE rc.tenant_id = emp.tenant_id AND rc.employee_id = emp.employee_id
+              AND rc.change_type = 'REGULARIZE' AND rc.to_employment_id = emp.id
+              AND rc.effective_date &lt;= #{asOf}
+        )
+    </sql>
+
+    <!-- 按 ID 查询未删除任职 -->
+    <select id="selectCurrentById" resultType="com.snail.platform.hrm.infrastructure.persistence.po.employee.AssignmentPo">
+        SELECT <include refid="Columns"/>
+        FROM hrm_employee_assignment
+        WHERE tenant_id = #{tenantId} AND id = #{id} AND deleted = 0
+    </select>
+
+    <!-- 查询员工全部未删除任职，按生效日倒序 -->
+    <select id="selectByEmployeeId" resultType="com.snail.platform.hrm.infrastructure.persistence.po.employee.AssignmentPo">
+        SELECT <include refid="Columns"/>
+        FROM hrm_employee_assignment
+        WHERE tenant_id = #{tenantId} AND employee_id = #{employeeId} AND deleted = 0
+        ORDER BY valid_from DESC, id DESC
+    </select>
+
+    <!-- 按 ID 升序加锁读取员工任职，避免死锁 -->
+    <select id="selectByEmployeeIdForUpdate" resultType="com.snail.platform.hrm.infrastructure.persistence.po.employee.AssignmentPo">
+        SELECT <include refid="Columns"/>
+        FROM hrm_employee_assignment
+        WHERE tenant_id = #{tenantId} AND employee_id = #{employeeId} AND deleted = 0
+        ORDER BY id ASC
+        FOR UPDATE
+    </select>
+
+    <!-- 统计仍直接汇报给该任职的下属数量 -->
+    <select id="countOpenReportees" resultType="int">
+        SELECT COUNT(*) FROM hrm_employee_assignment
+        WHERE tenant_id = #{tenantId} AND report_to_assignment_id = #{reportToAssignmentId}
+          AND valid_to IS NULL AND deleted = 0
+    </select>
+
+    <!-- 统计指定日期有效的主任职数量 -->
+    <select id="countValidPrimary" resultType="int">
+        SELECT COUNT(*) FROM hrm_employee_assignment
+        WHERE tenant_id = #{tenantId} AND employee_id = #{employeeId} AND is_primary = 1 AND deleted = 0
+          AND valid_from &lt;= #{asOf} AND (valid_to IS NULL OR valid_to &gt; #{asOf})
+    </select>
+
+    <!-- 乐观锁关闭任职并写入截止日期 -->
+    <update id="updateClose">
+        UPDATE hrm_employee_assignment
+        SET valid_to = #{validTo}, version = version + 1,
+            updater_id = #{updaterId}, update_time = #{updateTime}
+        WHERE tenant_id = #{tenantId} AND id = #{id} AND deleted = 0 AND version = #{version}
+    </update>
+
+    <!-- 分页查询指定日期直接下属，要求任职与雇佣均有效 -->
+    <select id="selectSubordinatesPage" resultType="com.snail.platform.hrm.infrastructure.persistence.row.report.SubordinateRowData">
+        SELECT a.employee_id AS employee_id, e.employee_no AS employee_no, e.name AS employee_name,
+               a.id AS assignment_id, a.org_id AS org_id, a.position_id AS position_id,
+               a.valid_from AS valid_from, a.report_to_assignment_id AS report_to_assignment_id
+        FROM hrm_employee_assignment a
+        JOIN hrm_employee e ON e.tenant_id = a.tenant_id AND e.id = a.employee_id AND e.deleted = 0
+        JOIN hrm_employment emp ON emp.tenant_id = a.tenant_id AND emp.id = a.employment_id
+             AND emp.employee_id = a.employee_id AND emp.deleted = 0
+        WHERE a.tenant_id = #{tenantId} AND a.deleted = 0
+          AND a.report_to_assignment_id = #{managerAssignmentId}
+          AND a.valid_from &lt;= #{asOf} AND (a.valid_to IS NULL OR a.valid_to &gt; #{asOf})
+          AND emp.start_date &lt;= #{asOf} AND (emp.end_date IS NULL OR emp.end_date &gt; #{asOf})
+        ORDER BY a.id ASC
+    </select>
+
+    <!-- 分页查询指定日期花名册，状态按转正流水解释并支持在职/试用过滤 -->
+    <select id="selectRosterPage" resultType="com.snail.platform.hrm.infrastructure.persistence.row.report.RosterRowData">
+        SELECT e.id AS employee_id, e.employee_no AS employee_no, e.name AS employee_name,
+               emp.id AS employment_id, emp.legal_entity_id AS legal_entity_id,
+               a.org_id AS org_id, a.position_id AS position_id,
+               a.report_to_assignment_id AS report_to_assignment_id, emp.start_date AS start_date,
+               CASE
+                   WHEN <include refid="RegularizedExists"/> THEN 'ACTIVE'
+                   WHEN emp.probation_end_date IS NOT NULL THEN 'PROBATION'
+                   ELSE 'ACTIVE'
+               END AS employment_status
+        FROM hrm_employment emp
+        JOIN hrm_employee e ON e.tenant_id = emp.tenant_id AND e.id = emp.employee_id AND e.deleted = 0
+        JOIN hrm_employee_assignment a
+          ON a.tenant_id = emp.tenant_id AND a.employment_id = emp.id AND a.employee_id = emp.employee_id
+         AND a.deleted = 0 AND a.is_primary = 1
+         AND a.valid_from &lt;= #{asOf} AND (a.valid_to IS NULL OR a.valid_to &gt; #{asOf})
+        WHERE emp.tenant_id = #{tenantId} AND emp.deleted = 0
+          AND emp.start_date &lt;= #{asOf} AND (emp.end_date IS NULL OR emp.end_date &gt; #{asOf})
+        <if test="orgIds != null and orgIds.size() &gt; 0">
+            AND a.org_id IN
+            <foreach collection="orgIds" item="orgId" open="(" separator="," close=")">#{orgId}</foreach>
+        </if>
+        <if test="includeProbation == false">
+            AND (emp.probation_end_date IS NULL OR <include refid="RegularizedExists"/>)
+        </if>
+        ORDER BY emp.id ASC, a.id ASC
+    </select>
+
+    <!-- 按组织聚合指定日期主任职在岗人数 -->
+    <select id="selectOrgHeadcount" resultType="com.snail.platform.hrm.infrastructure.persistence.row.report.OrgHeadcountData">
+        SELECT a.org_id AS org_id, COUNT(DISTINCT a.employee_id) AS headcount
+        FROM hrm_employee_assignment a
+        JOIN hrm_employment emp
+          ON emp.tenant_id = a.tenant_id AND emp.id = a.employment_id
+         AND emp.employee_id = a.employee_id AND emp.deleted = 0
+        JOIN hrm_employee e ON e.tenant_id = a.tenant_id AND e.id = a.employee_id AND e.deleted = 0
+        WHERE a.tenant_id = #{tenantId} AND a.deleted = 0 AND a.is_primary = 1
+          AND a.valid_from &lt;= #{asOf} AND (a.valid_to IS NULL OR a.valid_to &gt; #{asOf})
+          AND emp.start_date &lt;= #{asOf} AND (emp.end_date IS NULL OR emp.end_date &gt; #{asOf})
+        <if test="orgIds != null and orgIds.size() &gt; 0">
+            AND a.org_id IN
+            <foreach collection="orgIds" item="orgId" open="(" separator="," close=")">#{orgId}</foreach>
+        </if>
+        <if test="includeProbation == false">
+            AND (emp.probation_end_date IS NULL OR <include refid="RegularizedExists"/>)
+        </if>
+        GROUP BY a.org_id
+        ORDER BY a.org_id ASC
+    </select>
+
+    <!-- 分页查询试用期到期日在指定区间内的在职员工 -->
+    <select id="selectProbationDuePage" resultType="com.snail.platform.hrm.infrastructure.persistence.row.report.ProbationDueRowData">
+        SELECT e.id AS employee_id, e.employee_no AS employee_no, e.name AS employee_name,
+               a.org_id AS org_id, a.position_id AS position_id, emp.id AS employment_id,
+               emp.start_date AS start_date, emp.probation_end_date AS probation_end_date
+        FROM hrm_employment emp
+        JOIN hrm_employee e ON e.tenant_id = emp.tenant_id AND e.id = emp.employee_id AND e.deleted = 0
+        JOIN hrm_employee_assignment a
+          ON a.tenant_id = emp.tenant_id AND a.employment_id = emp.id AND a.employee_id = emp.employee_id
+         AND a.deleted = 0 AND a.is_primary = 1 AND a.valid_to IS NULL AND a.valid_from &lt;= #{today}
+        WHERE emp.tenant_id = #{tenantId} AND emp.deleted = 0
+          AND emp.employment_status = 'PROBATION' AND emp.end_date IS NULL
+          AND emp.probation_end_date &gt;= #{dueFrom} AND emp.probation_end_date &lt;= #{dueTo}
+        <if test="orgId != null">AND a.org_id = #{orgId}</if>
+        ORDER BY emp.probation_end_date ASC, emp.id ASC
+    </select>
+</mapper>

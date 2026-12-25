@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.snail.platform.hrm.infrastructure.persistence.mapper.common.I18nNameMapper">
+
+    <!-- 多语言名称列清单 -->
+    <sql id="Columns">
+        id, tenant_id, resource_type, resource_id, locale, name,
+        creator_id, creator_name, create_time, updater_id, update_time, deleted, version
+    </sql>
+
+    <!-- 查询单个资源的未删除多语言名称 -->
+    <select id="selectByResource" resultType="com.snail.platform.hrm.infrastructure.persistence.po.common.I18nNamePo">
+        SELECT <include refid="Columns"/>
+        FROM hrm_i18n_name
+        WHERE tenant_id = #{tenantId} AND resource_type = #{resourceType}
+          AND resource_id = #{resourceId} AND deleted = 0
+        ORDER BY id ASC
+    </select>
+
+    <!-- 批量查询多个资源的未删除多语言名称 -->
+    <select id="selectByResources" resultType="com.snail.platform.hrm.infrastructure.persistence.po.common.I18nNamePo">
+        SELECT <include refid="Columns"/>
+        FROM hrm_i18n_name
+        WHERE tenant_id = #{tenantId} AND resource_type = #{resourceType} AND deleted = 0
+          AND resource_id IN
+          <foreach collection="resourceIds" item="resourceId" open="(" separator="," close=")">#{resourceId}</foreach>
+        ORDER BY resource_id ASC, id ASC
+    </select>
+
+    <!-- 递增版本更新名称文本 -->
+    <update id="updateName">
+        UPDATE hrm_i18n_name
+        SET name = #{name}, version = version + 1,
+            updater_id = #{updaterId}, update_time = #{updateTime}
+        WHERE tenant_id = #{tenantId} AND id = #{id} AND deleted = 0
+    </update>
+</mapper>

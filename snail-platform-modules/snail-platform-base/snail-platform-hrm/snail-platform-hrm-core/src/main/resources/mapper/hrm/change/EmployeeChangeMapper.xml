@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.snail.platform.hrm.infrastructure.persistence.mapper.change.EmployeeChangeMapper">
+
+    <!-- 异动流水列清单 -->
+    <sql id="Columns">
+        id, tenant_id, employee_id, change_type, effective_date, request_id,
+        from_employment_id, to_employment_id, from_primary_assignment_id, to_primary_assignment_id,
+        from_status, to_status, reason_code, remark, creator_id, creator_name, create_time
+    </sql>
+
+    <!-- 按幂等请求号查询异动流水，用于重放与冲突校验 -->
+    <select id="selectByRequestId" resultType="com.snail.platform.hrm.infrastructure.persistence.po.change.EmployeeChangePo">
+        SELECT <include refid="Columns"/>
+        FROM hrm_employee_change
+        WHERE tenant_id = #{tenantId} AND request_id = #{requestId}
+    </select>
+
+    <!-- 统计员工同日异动数量，限制同日唯一异动 -->
+    <select id="countByEmployeeAndEffectiveDate" resultType="int">
+        SELECT COUNT(*) FROM hrm_employee_change
+        WHERE tenant_id = #{tenantId} AND employee_id = #{employeeId} AND effective_date = #{effectiveDate}
+    </select>
+
+    <!-- 分页查询员工异动流水，支持类型与生效日期过滤 -->
+    <select id="selectChangePage" resultType="com.snail.platform.hrm.infrastructure.persistence.po.change.EmployeeChangePo">
+        SELECT <include refid="Columns"/>
+        FROM hrm_employee_change
+        WHERE tenant_id = #{tenantId} AND employee_id = #{employeeId}
+        <if test="changeType != null and changeType != ''">AND change_type = #{changeType}</if>
+        <if test="fromDate != null">AND effective_date &gt;= #{fromDate}</if>
+        <if test="toDate != null">AND effective_date &lt;= #{toDate}</if>
+        ORDER BY effective_date ASC, id ASC
+    </select>
+</mapper>

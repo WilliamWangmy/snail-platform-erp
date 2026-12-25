@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.snail.platform.hrm.infrastructure.persistence.mapper.employee.EmploymentMapper">
+
+    <!-- 雇佣列清单 -->
+    <sql id="Columns">
+        id, tenant_id, employee_id, legal_entity_id, employment_type, employment_status,
+        probation_end_date, start_date, end_date,
+        creator_id, creator_name, create_time, updater_id, update_time, deleted, version
+    </sql>
+
+    <!-- 按 ID 查询未删除雇佣 -->
+    <select id="selectCurrentById" resultType="com.snail.platform.hrm.infrastructure.persistence.po.employee.EmploymentPo">
+        SELECT <include refid="Columns"/>
+        FROM hrm_employment
+        WHERE tenant_id = #{tenantId} AND id = #{id} AND deleted = 0
+    </select>
+
+    <!-- 查询员工全部未删除雇佣，按起始日倒序 -->
+    <select id="selectByEmployeeId" resultType="com.snail.platform.hrm.infrastructure.persistence.po.employee.EmploymentPo">
+        SELECT <include refid="Columns"/>
+        FROM hrm_employment
+        WHERE tenant_id = #{tenantId} AND employee_id = #{employeeId} AND deleted = 0
+        ORDER BY start_date DESC, id DESC
+    </select>
+
+    <!-- 按 ID 升序加锁读取员工雇佣，避免死锁 -->
+    <select id="selectByEmployeeIdForUpdate" resultType="com.snail.platform.hrm.infrastructure.persistence.po.employee.EmploymentPo">
+        SELECT <include refid="Columns"/>
+        FROM hrm_employment
+        WHERE tenant_id = #{tenantId} AND employee_id = #{employeeId} AND deleted = 0
+        ORDER BY id ASC
+        FOR UPDATE
+    </select>
+
+    <!-- 统计员工在当前雇佣之前的历史雇佣数量，用于识别再次入职 -->
+    <select id="countPriorEmployments" resultType="int">
+        SELECT COUNT(*) FROM hrm_employment
+        WHERE tenant_id = #{tenantId} AND employee_id = #{employeeId} AND deleted = 0
+          AND id &lt; #{toEmploymentId}
+    </select>
+
+    <!-- 乐观锁更新雇佣状态与结束日期 -->
+    <update id="updateStatusAndEndDate">
+        UPDATE hrm_employment
+        SET employment_status = #{status}, end_date = #{endDate,jdbcType=DATE},
+            version = version + 1, updater_id = #{updaterId}, update_time = #{updateTime}
+        WHERE tenant_id = #{tenantId} AND id = #{id} AND deleted = 0 AND version = #{version}
+    </update>
+</mapper>
