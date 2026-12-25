@@ -229,6 +229,13 @@
             </dependency>
 
             <!-- Testcontainers JUnit 5 扩展：管理测试容器生命周期 -->
+            <!-- 显式锁定核心版本，避免被 Spring Boot BOM 提升后与 1.21.x 模块混用 -->
+            <dependency>
+                <groupId>org.testcontainers</groupId>
+                <artifactId>testcontainers</artifactId>
+                <version>${testcontainers.version}</version>
+            </dependency>
+
             <dependency>
                 <groupId>org.testcontainers</groupId>
                 <artifactId>junit-jupiter</artifactId>

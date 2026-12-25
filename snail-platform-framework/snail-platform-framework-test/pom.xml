@@ -11,10 +11,59 @@
     <artifactId>snail-platform-framework-test</artifactId>
     <packaging>jar</packaging>
     <name>snail-platform-framework-test</name>
+    <properties>
+        <!-- 日常测试不触发 Docker；docker-tests Profile 将其替换为不存在的标签以解除排除。 -->
+        <snail.test.excludedGroups>docker</snail.test.excludedGroups>
+    </properties>
     <dependencies>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>
         </dependency>
+        <dependency>
+            <groupId>com.snail</groupId>
+            <artifactId>snail-platform-framework-bootstrap</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>mysql</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>com.mysql</groupId>
+            <artifactId>mysql-connector-j</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <excludedGroups>${snail.test.excludedGroups}</excludedGroups>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+    <profiles>
+        <profile>
+            <id>docker-tests</id>
+            <properties>
+                <!-- 显式启用需 Docker 的用例；CI 可同时以 -Dgroups=docker 仅运行该组。 -->
+                <snail.test.excludedGroups>no-excluded-tests</snail.test.excludedGroups>
+            </properties>
+        </profile>
+    </profiles>
 </project>
