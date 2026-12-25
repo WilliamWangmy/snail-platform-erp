@@ -22,6 +22,7 @@
         <module>snail-platform-framework-event</module>
         <module>snail-platform-framework-cache</module>
         <module>snail-platform-framework-observability</module>
+        <module>snail-platform-framework-excel</module>
         <module>snail-platform-framework-archunit</module>
         <module>snail-platform-framework-test</module>
     </modules>

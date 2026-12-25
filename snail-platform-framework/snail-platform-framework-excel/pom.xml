@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.snail</groupId>
+        <artifactId>snail-platform-framework</artifactId>
+        <version>${revision}</version>
+    </parent>
+    <artifactId>snail-platform-framework-excel</artifactId>
+    <packaging>jar</packaging>
+    <name>snail-platform-framework-excel</name>
+    <description>框架流式 xlsx 导入导出</description>
+    <dependencies>
+        <dependency>
+            <groupId>com.snail</groupId>
+            <artifactId>snail-platform-framework-core</artifactId>
+        </dependency>
+        <!-- 表头与错误消息本地化按需启用 -->
+        <dependency>
+            <groupId>com.snail</groupId>
+            <artifactId>snail-platform-framework-i18n</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <!-- 选型结论：使用 BOM 已管理的 FastExcel 1.3.0 作为唯一流式引擎 -->
+        <dependency>
+            <groupId>cn.idev.excel</groupId>
+            <artifactId>fastexcel</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.assertj</groupId>
+            <artifactId>assertj-core</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+</project>
