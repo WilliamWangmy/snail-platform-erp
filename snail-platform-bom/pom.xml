@@ -299,6 +299,13 @@
                 <version>${revision}</version>
             </dependency>
 
+            <!-- 框架缓存：本地与 Redis 可选适配 -->
+            <dependency>
+                <groupId>com.snail</groupId>
+                <artifactId>snail-platform-framework-cache</artifactId>
+                <version>${revision}</version>
+            </dependency>
+
             <!-- 框架 ArchUnit：可复用架构约束规则 -->
             <dependency>
                 <groupId>com.snail</groupId>

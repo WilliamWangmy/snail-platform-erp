@@ -1,0 +1,3 @@
+com.snail.platform.framework.cache.autoconfigure.SnailCacheAutoConfiguration
+com.snail.platform.framework.cache.observe.SnailCacheMetricsAutoConfiguration
+com.snail.platform.framework.cache.observe.SnailCacheHealthAutoConfiguration

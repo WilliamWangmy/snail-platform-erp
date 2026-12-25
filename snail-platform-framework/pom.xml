@@ -20,6 +20,7 @@
         <module>snail-platform-framework-security</module>
         <module>snail-platform-framework-i18n</module>
         <module>snail-platform-framework-event</module>
+        <module>snail-platform-framework-cache</module>
         <module>snail-platform-framework-archunit</module>
         <module>snail-platform-framework-test</module>
     </modules>
