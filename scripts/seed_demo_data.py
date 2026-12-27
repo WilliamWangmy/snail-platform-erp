@@ -64,6 +64,7 @@ PERMISSIONS = [
     "iam:audit:view", "iam:data-rule:view", "iam:data-rule:manage",
     "iam:permission:view", "iam:permission:register", "iam:role:view", "iam:role:create",
     "iam:role:update", "iam:grant:manage", "iam:sso:view", "iam:sso:manage", "iam:session:revoke",
+    "iam:menu:view", "iam:menu:create", "iam:menu:update", "iam:menu:delete",
     "hrm:employee:view", "hrm:employee:update-basic", "hrm:employee-profile:view",
     "hrm:employee-profile:update", "hrm:org:view", "hrm:org:create", "hrm:org:update",
     "hrm:org:move", "hrm:org:change-status", "hrm:position:view", "hrm:position:create",
@@ -385,6 +386,83 @@ def verify(accounts):
         log("  %-10s %-12s %s" % (u, "id=%s" % a["id"], a["name"]))
 
 
+MENUS = [
+    # (code, parent, name, type, path, component, permissionCode, sortOrder)
+    ("workbench", None, "工作台", "DIRECTORY", "/workbench", None, None, 0),
+    ("workbench.home", "workbench", "首页", "MENU", "/workbench/home", "workbench/home", "hrm:employee:view", 0),
+    ("hrm", None, "组织人事", "DIRECTORY", "/hrm", None, None, 10),
+    ("hrm.org", "hrm", "组织管理", "MENU", "/hrm/org", "hrm/org", "hrm:org:view", 0),
+    ("hrm.org.create", "hrm.org", "新增组织", "BUTTON", None, None, "hrm:org:create", 0),
+    ("hrm.employee", "hrm", "员工管理", "MENU", "/hrm/employee", "hrm/employee", "hrm:employee:view", 10),
+    ("hrm.change", "hrm", "异动管理", "MENU", "/hrm/change", "hrm/change", "hrm:change:view", 20),
+    ("iam", None, "身份权限", "DIRECTORY", "/iam", None, None, 20),
+    ("iam.account", "iam", "账号管理", "MENU", "/iam/account", "iam/account", "iam:account:view", 0),
+    ("iam.role", "iam", "角色管理", "MENU", "/iam/role", "iam/role", "iam:role:view", 10),
+    ("iam.audit", "iam", "审计日志", "MENU", "/iam/audit", "iam/audit", "iam:audit:view", 20),
+    ("system", None, "系统管理", "DIRECTORY", "/system", None, None, 30),
+    ("system.menu", "system", "菜单管理", "MENU", "/system/menu", "system/menu", "iam:menu:view", 0),
+]
+
+
+def ensure_menus():
+    """幂等 upsert 演示菜单树（平台级配置）。返回 code -> id 映射。"""
+    existing = {}
+
+    def walk(nodes):
+        for n in nodes or []:
+            existing[n["code"]] = int(n["id"])
+            walk(n.get("children"))
+
+    s, d = call("GET", "/api/v1/iam/menus/tree")
+    if ok(s, d):
+        walk(d.get("data"))
+    ids = {}
+    for code, parent, name, mtype, path, comp, perm, sort in MENUS:
+        if code in existing:
+            ids[code] = existing[code]
+            continue
+        body = {"code": code, "name": name, "menuType": mtype, "sortOrder": sort, "visible": True}
+        if parent:
+            body["parentId"] = ids.get(parent)
+        if path:
+            body["path"] = path
+        if comp:
+            body["component"] = comp
+        if perm:
+            body["permissionCode"] = perm
+        s, d = call("POST", "/api/v1/iam/menus", body)
+        if not ok(s, d):
+            raise RuntimeError("创建菜单失败 %s: %s" % (code, d))
+        ids[code] = int((d.get("data") or {}).get("id"))
+    log("[8] 演示菜单树就绪，共 %d 个节点" % len(ids))
+    return ids
+
+
+def ensure_role_menus(role_ids, menu_ids):
+    """角色-菜单授权：PLATFORM_ADMIN 全量；HR_MANAGER 仅工作台+组织人事子树。"""
+    all_codes = [m[0] for m in MENUS]
+    plans = {
+        "PLATFORM_ADMIN": all_codes,
+        "HR_MANAGER": [c for c in all_codes if c.startswith("hrm") or c.startswith("workbench")],
+    }
+    for code, want_codes in plans.items():
+        if code not in role_ids:
+            continue
+        rid = role_ids[code]
+        want = sorted({menu_ids[c] for c in want_codes if c in menu_ids})
+        existing = mysql("SELECT m.code FROM iam_role_menu rm JOIN iam_menu m ON m.id=rm.menu_id "
+                         "WHERE rm.role_id=%s" % rid, "snail_platform_iam").splitlines()
+        existing_ids = sorted({menu_ids[c] for c in existing if c in menu_ids})
+        if existing_ids == want:
+            continue
+        ver = sql_one("SELECT version FROM iam_role WHERE id=%s" % rid, "snail_platform_iam")
+        s, d = call("PUT", "/api/v1/iam/roles/%s/menus" % rid,
+                    {"version": int(ver or 0), "menuIds": want})
+        if not ok(s, d):
+            raise RuntimeError("菜单授权失败 %s: %s" % (code, d))
+    log("[9] 角色菜单授权就绪")
+
+
 def main():
     global BASE, MYSQL_PWD
     ap = argparse.ArgumentParser()
@@ -412,6 +490,8 @@ def main():
     registered_perms = ensure_permissions()
     role_ids = ensure_roles(registered_perms)
     ensure_role_assign(accounts, role_ids)
+    menu_ids = ensure_menus()
+    ensure_role_menus(role_ids, menu_ids)
     finalize_tenant(org_ids["DEMO-LE"])
     verify(accounts)
 
