@@ -63,7 +63,7 @@ PERMISSIONS = [
     "iam:account:view", "iam:account:create", "iam:account:update", "iam:credential:reset",
     "iam:audit:view", "iam:data-rule:view", "iam:data-rule:manage",
     "iam:permission:view", "iam:permission:register", "iam:role:view", "iam:role:create",
-    "iam:role:update", "iam:grant:manage", "iam:sso:view", "iam:session:revoke",
+    "iam:role:update", "iam:grant:manage", "iam:sso:view", "iam:sso:manage", "iam:session:revoke",
     "hrm:employee:view", "hrm:employee:update-basic", "hrm:employee-profile:view",
     "hrm:employee-profile:update", "hrm:org:view", "hrm:org:create", "hrm:org:update",
     "hrm:org:move", "hrm:org:change-status", "hrm:position:view", "hrm:position:create",
