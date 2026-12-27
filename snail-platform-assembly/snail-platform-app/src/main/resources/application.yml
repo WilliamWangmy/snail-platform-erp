@@ -84,6 +84,7 @@ snail:
         - iam_sso_provider
         - iam_audit_log
         - iam_token_key
+        - iam_menu
   i18n:
     default-locale: zh-CN
     supported-locales:
@@ -91,6 +92,10 @@ snail:
       - en-US
     fallback-locale: zh-CN
     message-basename: classpath:i18n/messages,classpath:i18n/hrm/messages,classpath:i18n/iam/messages
+  operation-log:
+    # 通用操作日志切面总开关（详细设计 §7）；关闭时切面不装配
+    enabled: true
+    max-detail-length: 2000
   hrm:
     business-zone: Asia/Shanghai
     default-locale: zh-CN

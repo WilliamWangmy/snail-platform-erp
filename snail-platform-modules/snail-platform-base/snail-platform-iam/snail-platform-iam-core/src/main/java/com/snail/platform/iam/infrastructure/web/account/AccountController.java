@@ -3,6 +3,7 @@ package com.snail.platform.iam.infrastructure.web.account;
 import com.snail.platform.framework.core.response.ApiResponse;
 import com.snail.platform.framework.core.response.PageResult;
 import com.snail.platform.framework.security.permission.RequiresPermission;
+import com.snail.platform.framework.web.operationlog.OperationLog;
 import com.snail.platform.iam.api.dto.account.AccountCreateRequest;
 import com.snail.platform.iam.api.dto.account.AccountQuery;
 import com.snail.platform.iam.api.dto.account.AccountUpdateRequest;
@@ -74,6 +75,7 @@ public class AccountController {
      */
     @PostMapping
     @RequiresPermission("iam:account:create")
+    @OperationLog(module = "iam", action = "account:create", targetType = "Account")
     public ApiResponse<AccountView> create(@Valid @RequestBody AccountCreateRequest request) {
         return ApiResponse.success(accounts.create(request));
     }
@@ -103,6 +105,7 @@ public class AccountController {
      */
     @PatchMapping("/{id}")
     @RequiresPermission("iam:account:update")
+    @OperationLog(module = "iam", action = "account:update", targetType = "Account", targetSpEL = "#a0")
     public ApiResponse<AccountView> update(@PathVariable long id, @Valid @RequestBody AccountUpdateRequest request) {
         return ApiResponse.success(accounts.update(id, request));
     }
@@ -118,6 +121,7 @@ public class AccountController {
      */
     @PostMapping("/{id}/enable")
     @RequiresPermission("iam:account:update")
+    @OperationLog(module = "iam", action = "account:enable", targetType = "Account", targetSpEL = "#a0")
     public ApiResponse<AccountView> enable(@PathVariable long id, @Valid @RequestBody com.snail.platform.iam.api.dto.common.VersionRequest version) {
         return ApiResponse.success(accounts.enable(id, version.version()));
     }
@@ -133,6 +137,7 @@ public class AccountController {
      */
     @PostMapping("/{id}/disable")
     @RequiresPermission("iam:account:update")
+    @OperationLog(module = "iam", action = "account:disable", targetType = "Account", targetSpEL = "#a0")
     public ApiResponse<AccountView> disable(@PathVariable long id, @Valid @RequestBody com.snail.platform.iam.api.dto.common.VersionRequest version) {
         return ApiResponse.success(accounts.disable(id, version.version()));
     }
@@ -148,6 +153,7 @@ public class AccountController {
      */
     @PostMapping("/{id}/unlock")
     @RequiresPermission("iam:account:update")
+    @OperationLog(module = "iam", action = "account:unlock", targetType = "Account", targetSpEL = "#a0")
     public ApiResponse<AccountView> unlock(@PathVariable long id, @Valid @RequestBody com.snail.platform.iam.api.dto.common.VersionRequest version) {
         return ApiResponse.success(accounts.unlock(id, version.version(), credentials));
     }

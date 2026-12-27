@@ -29,6 +29,14 @@ public enum IamErrorCode implements ErrorCode {
     LOGIN_METHOD_DISABLED("iam.login.method-disabled", 403),
     /** 登录名跨租户重名，须携 tenantCode 消歧后重试。 */
     TENANT_SELECTION_REQUIRED("iam.login.tenant-selection-required", 409),
+    /** 菜单不存在或已删除。 */
+    MENU_NOT_FOUND("iam.menu.not-found", 404),
+    /** 菜单编码平台内重复。 */
+    MENU_CODE_DUPLICATE("iam.menu.code-duplicate", 409),
+    /** 菜单存在未删除子节点或仍被角色授权引用，禁止删除。 */
+    MENU_HAS_CHILDREN("iam.menu.has-children", 409),
+    /** 菜单父节点变更形成环。 */
+    MENU_CYCLIC_PARENT("iam.menu.cyclic-parent", 409),
     /** 平台令牌签发组件不可用；签发侧系统错误，须告警。 */
     TOKEN_ISSUE_FAILED("iam.token.issue-failed", 500),
     /** 密码不满足长度 / 复杂度 / 租户字典策略。 */

@@ -5,6 +5,7 @@ import com.snail.platform.framework.core.response.ApiResponse;
 import com.snail.platform.framework.security.context.SecurityContextFacade;
 import org.springframework.beans.factory.ObjectProvider;
 import com.snail.platform.framework.security.permission.RequiresPermission;
+import com.snail.platform.framework.web.operationlog.OperationLog;
 import com.snail.platform.iam.api.dto.password.PasswordChangeRequest;
 import com.snail.platform.iam.api.dto.password.PasswordResetRequest;
 import com.snail.platform.iam.application.account.AccountApplicationService;
@@ -56,6 +57,7 @@ public class PasswordController {
      * @return 成功响应
      */
     @PostMapping("/account/{accountId}/password/change")
+    @OperationLog(module = "iam", action = "password:change", targetType = "Account", targetSpEL = "#a0")
     public ApiResponse<Void> change(@PathVariable long accountId, @Valid @RequestBody PasswordChangeRequest request) {
         // authenticated-self：上下文缺失或令牌 uid 与目标账号不一致一律拒绝，跨账号改密无入口
         SecurityContextFacade facade = securityContexts.getIfAvailable();
@@ -79,6 +81,7 @@ public class PasswordController {
      */
     @PostMapping("/admin/accounts/{id}/password/reset")
     @RequiresPermission("iam:credential:reset")
+    @OperationLog(module = "iam", action = "password:admin-reset", targetType = "Account", targetSpEL = "#a0")
     public ApiResponse<String> reset(@PathVariable long id, @Valid @RequestBody PasswordResetRequest request) {
         return ApiResponse.success(credentials.adminReset(id, request.version()));
     }

@@ -7,6 +7,8 @@ import com.snail.platform.iam.api.dto.role.RoleCreateRequest;
 import com.snail.platform.iam.api.dto.role.RolePermissionsRequest;
 import com.snail.platform.iam.api.dto.role.RoleUpdateRequest;
 import com.snail.platform.iam.api.dto.role.RoleView;
+import com.snail.platform.iam.api.dto.menu.RoleMenusRequest;
+import com.snail.platform.iam.application.menu.MenuApplicationService;
 import com.snail.platform.iam.application.permission.RoleApplicationService;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -28,14 +30,18 @@ public class RoleController {
 
     /** 角色应用服务。 */
     private final RoleApplicationService roles;
+    /** 菜单应用服务，角色-菜单授权用。 */
+    private final MenuApplicationService menus;
 
     /**
      * 创建角色控制器。
      *
      * @param roles 角色应用服务
+     * @param menus 菜单应用服务
      */
-    public RoleController(RoleApplicationService roles) {
+    public RoleController(RoleApplicationService roles, MenuApplicationService menus) {
         this.roles = roles;
+        this.menus = menus;
     }
 
     /**
@@ -108,5 +114,20 @@ public class RoleController {
     @RequiresPermission("iam:grant:manage")
     public ApiResponse<Long> replaceAccountRoles(@PathVariable long id, @Valid @RequestBody AccountRolesRequest request) {
         return ApiResponse.success(roles.replaceAccountRoles(id, request));
+    }
+
+    /**
+     * 全量覆盖角色-菜单授权；授权后立即影响该角色账号的 /menus/my 下发。
+     *
+     * <p>PUT /api/v1/iam/roles/{id}/menus，权限 iam:grant:manage。</p>
+     *
+     * @param id 角色 ID
+     * @param request 覆盖请求
+     * @return 授权菜单数
+     */
+    @PutMapping("/roles/{id}/menus")
+    @RequiresPermission("iam:grant:manage")
+    public ApiResponse<Integer> replaceRoleMenus(@PathVariable long id, @Valid @RequestBody RoleMenusRequest request) {
+        return ApiResponse.success(menus.grantRoleMenus(id, request));
     }
 }

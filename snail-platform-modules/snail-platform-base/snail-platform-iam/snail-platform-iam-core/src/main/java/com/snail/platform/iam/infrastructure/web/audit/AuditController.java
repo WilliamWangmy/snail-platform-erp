@@ -3,10 +3,12 @@ package com.snail.platform.iam.infrastructure.web.audit;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.snail.platform.framework.core.error.BizException;
 import com.snail.platform.framework.core.response.ApiResponse;
 import com.snail.platform.framework.core.response.PageResult;
 import com.snail.platform.framework.security.permission.RequiresPermission;
 import com.snail.platform.iam.api.dto.audit.AuditView;
+import com.snail.platform.iam.api.error.IamErrorCode;
 import com.snail.platform.iam.config.IamTenantContext;
 import com.snail.platform.iam.infrastructure.convert.AuditConverter;
 import com.snail.platform.iam.infrastructure.persistence.mapper.audit.AuditLogMapper;
@@ -61,12 +63,15 @@ public class AuditController {
     /**
      * 分页查询脱敏审计（detail 为受控摘要，前端原样展示）。
      *
-     * <p>GET /api/v1/iam/audit-logs，权限 iam:audit:view。</p>
+     * <p>GET /api/v1/iam/audit-logs，权限 iam:audit:view。scope=platform 时按 event_type
+     * 界定平台级查询范围（此时 event_type 必填），其余场景固定租户谓词禁止全表导出。</p>
      *
      * @param eventType 事件类型过滤，可空
      * @param accountId 账号过滤，可空
      * @param from 开始时间，可空
      * @param to 结束时间，可空
+     * @param subjectKeyword 主体标识模糊过滤，可空
+     * @param scope 查询范围 tenant/platform，默认 tenant
      * @param page 页码
      * @param size 每页条数
      * @return 审计分页
@@ -77,14 +82,26 @@ public class AuditController {
                                                    @RequestParam(required = false) Long accountId,
                                                    @RequestParam(required = false) Instant from,
                                                    @RequestParam(required = false) Instant to,
+                                                   @RequestParam(required = false) String subjectKeyword,
+                                                   @RequestParam(defaultValue = "tenant") String scope,
                                                    @RequestParam(defaultValue = "1") int page,
                                                    @RequestParam(defaultValue = "20") int size) {
-        long tenantId = tenantContext.requireTenantId();
-        LambdaQueryWrapper<AuditLogPo> wrapper = new LambdaQueryWrapper<AuditLogPo>()
-                // 租户级查询显式追加 tenant_id 谓词，禁止无谓词全表导出
-                .eq(AuditLogPo::getTenantId, tenantId)
-                .eq(eventType != null && !eventType.isBlank(), AuditLogPo::getEventType, eventType)
-                .eq(accountId != null, AuditLogPo::getAccountId, accountId)
+        boolean platformScope = "platform".equalsIgnoreCase(scope);
+        LambdaQueryWrapper<AuditLogPo> wrapper = new LambdaQueryWrapper<AuditLogPo>();
+        if (platformScope) {
+            // 平台级查询必须以事件类型界定范围，杜绝无谓词全表导出
+            if (eventType == null || eventType.isBlank()) {
+                throw new BizException(IamErrorCode.REQUEST_INVALID);
+            }
+            wrapper.eq(AuditLogPo::getEventType, eventType);
+        } else {
+            long tenantId = tenantContext.requireTenantId();
+            // 租户级查询显式追加 tenant_id 谓词，禁止无谓词全表导出
+            wrapper.eq(AuditLogPo::getTenantId, tenantId)
+                    .eq(eventType != null && !eventType.isBlank(), AuditLogPo::getEventType, eventType);
+        }
+        wrapper.eq(accountId != null, AuditLogPo::getAccountId, accountId)
+                .like(subjectKeyword != null && !subjectKeyword.isBlank(), AuditLogPo::getSubject, subjectKeyword)
                 .ge(from != null, AuditLogPo::getOccurredAt, from)
                 .le(to != null, AuditLogPo::getOccurredAt, to)
                 .orderByDesc(AuditLogPo::getOccurredAt)
