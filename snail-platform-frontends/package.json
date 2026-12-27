@@ -1,0 +1,13 @@
+{
+  "name": "@snail/frontends",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "shared",
+    "platform-frontend-admin"
+  ],
+  "scripts": {
+    "admin": "npm run dev --workspace platform-frontend-admin",
+    "admin:build": "npm run build --workspace platform-frontend-admin"
+  }
+}

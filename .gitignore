@@ -29,6 +29,9 @@ target/
 # Frontend dependencies
 node_modules/
 
+# Frontend build output
+dist/
+
 # IDE
 .idea/
 *.iml
