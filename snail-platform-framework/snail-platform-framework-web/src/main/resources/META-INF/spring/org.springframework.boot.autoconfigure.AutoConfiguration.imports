@@ -1,1 +1,2 @@
 com.snail.platform.framework.web.i18n.WebAutoConfiguration
+com.snail.platform.framework.web.operationlog.WebOperationLogAutoConfiguration

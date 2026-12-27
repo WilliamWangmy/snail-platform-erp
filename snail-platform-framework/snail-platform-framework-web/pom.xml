@@ -24,6 +24,11 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-web</artifactId>
         </dependency>
+        <!-- @Aspect 注解 AOP 运行时；Spring Boot 4 起无 starter-aop，直接依赖 aspectjweaver -->
+        <dependency>
+            <groupId>org.aspectj</groupId>
+            <artifactId>aspectjweaver</artifactId>
+        </dependency>
         <!-- MockMvc 与真实 MVC 链路集成测试依赖 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
