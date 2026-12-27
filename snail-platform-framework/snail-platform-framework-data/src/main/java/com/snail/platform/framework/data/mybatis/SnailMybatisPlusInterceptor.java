@@ -118,14 +118,27 @@ public final class SnailMybatisPlusInterceptor extends MybatisPlusInterceptor {
             if (entity == null) {
                 return;
             }
-            if (command == SqlCommandType.INSERT) {
-                AuditFields.requireAuditableProperties(SystemMetaObject.forObject(entity),
-                        AuditFields.CREATOR_ID, AuditFields.CREATOR_NAME, AuditFields.CREATE_TIME,
-                        AuditFields.UPDATER_ID, AuditFields.UPDATE_TIME);
+            // 日志型表（如 iam_audit_log）用 @NoAuditColumns 显式声明豁免
+            if (entity.getClass().isAnnotationPresent(
+                    com.snail.platform.framework.data.audit.NoAuditColumns.class)) {
                 return;
             }
-            AuditFields.requireAuditableProperties(SystemMetaObject.forObject(entity),
-                    AuditFields.UPDATER_ID, AuditFields.UPDATE_TIME);
+            org.apache.ibatis.reflection.MetaObject metaObject = SystemMetaObject.forObject(entity);
+            // 完全未声明审计属性的实体必须拒绝：防止静默落入数据库默认值冒充可信审计；
+            // 声明了的任一审计属性都必须具备可读写访问器，否则在 SQL 执行前失败
+            boolean declaresAny = false;
+            for (String field : AuditFields.DECLARABLE_AUDIT_FIELDS) {
+                if (metaObject.hasGetter(field) || metaObject.hasSetter(field)) {
+                    declaresAny = true;
+                    AuditFields.requireAuditableProperties(metaObject, field);
+                }
+            }
+            if (!declaresAny) {
+                throw new IllegalStateException("Entity '" + entity.getClass().getName()
+                        + "' declares no audit properties such as '" + AuditFields.CREATOR_ID
+                        + "'; refusing to rely on database defaults. "
+                        + "Append-only tables without audit columns must be annotated with @NoAuditColumns");
+            }
         }
 
         /**
@@ -136,6 +149,11 @@ public final class SnailMybatisPlusInterceptor extends MybatisPlusInterceptor {
          */
         private Object findEntity(Object parameter) {
             if (parameter instanceof Map<?, ?> values) {
+                // MyBatis ParamMap 对缺失键的 get 会抛 BindingException，
+                // 必须先 containsKey：无实体参数的自定义 XML 更新（散装 @Param）是合法场景
+                if (!values.containsKey(Constants.ENTITY)) {
+                    return null;
+                }
                 Object entity = values.get(Constants.ENTITY);
                 return isEntity(entity) ? entity : null;
             }

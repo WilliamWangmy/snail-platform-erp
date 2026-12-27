@@ -169,12 +169,97 @@ public class SecurityAutoConfiguration {
     }
 
     /**
+     * 按类名导入包私有的 Spring Security HttpSecurityConfiguration：
+     * 应用排除 Boot Security 自动装配时（部署基线即如此），HttpSecurity 原型 Bean
+     * 无其他来源，缺少它安全链将无法构建导致启动失败。
+     */
+    static class HttpSecurityImportSelector
+            implements org.springframework.context.annotation.ImportSelector {
+
+        /**
+         * 返回 HttpSecurityConfiguration 类名。
+         *
+         * @param metadata 导入方注解元数据
+         * @return 导入类名数组
+         */
+        @Override
+        public String[] selectImports(org.springframework.core.type.AnnotationMetadata metadata) {
+            // HttpSecurityConfiguration 包私有且依赖 ObjectPostProcessor 与
+            // AuthenticationConfiguration，二者在排除 Boot Security 自动装配时同样无人提供
+            return new String[]{
+                    "org.springframework.security.config.annotation.web.configuration.HttpSecurityConfiguration",
+                    "org.springframework.security.config.annotation.configuration.ObjectPostProcessorConfiguration",
+                    "org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration"};
+        }
+    }
+
+    /**
      * Servlet Web 安全链装配：仅在 Servlet 环境生效。
+     *
+     * <p>显式导入 Spring Security 的 HttpSecurityConfiguration（见
+     * {@link HttpSecurityImportSelector}），保证安全链在任何装配基线下可构建。</p>
      */
     @Configuration(proxyBeanMethods = false)
     @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
     @ConditionalOnClass(SecurityFilterChain.class)
+    @org.springframework.context.annotation.Import(HttpSecurityImportSelector.class)
     static class ServletSecurityConfiguration {
+
+        /**
+         * 注册 springSecurityFilterChain（FilterChainProxy）。
+         *
+         * <p>应用排除 Boot Security 自动装配时无人开启 @EnableWebSecurity，
+         * SecurityFilterChain Bean 不会被包装成名为 springSecurityFilterChain 的
+         * FilterChainProxy；本 Bean 补齐该缺位。Boot 自动装配在场时，Boot 的
+         * WebSecurityEnablerConfiguration 因本 Bean 已存在而跳过 @EnableWebSecurity，
+         * 不会产生同名 Bean 冲突。</p>
+         *
+         * @param snailSecurityFilterChain 本模块装配的安全过滤链
+         * @return FilterChainProxy
+         */
+        @Bean(name = "springSecurityFilterChain")
+        @ConditionalOnMissingBean(name = "springSecurityFilterChain")
+        public org.springframework.security.web.FilterChainProxy snailSpringSecurityFilterChain(
+                SecurityFilterChain snailSecurityFilterChain) {
+            return new org.springframework.security.web.FilterChainProxy(snailSecurityFilterChain);
+        }
+
+        /**
+         * 把 springSecurityFilterChain 挂入 Servlet 容器（仅当 Boot 未注册时）。
+         *
+         * <p>部署基线排除 Boot SecurityFilterAutoConfiguration 后，无人注册
+         * DelegatingFilterProxyRegistrationBean；本工厂后置处理器在 Bean 定义层
+         * 检测 Boot 的 securityFilterChainRegistration 是否存在，缺失时补注册，
+         * 两者在场时（Boot 自动装配未排除）互斥，避免同名过滤器重复注册。</p>
+         *
+         * @return BeanFactoryPostProcessor
+         */
+        @Bean
+        public static org.springframework.beans.factory.config.BeanFactoryPostProcessor
+                snailSecurityFilterChainRegistrationGuard() {
+            return beanFactory -> {
+                if (beanFactory.containsBeanDefinition("securityFilterChainRegistration")) {
+                    // Boot SecurityFilterAutoConfiguration 在场，由 Boot 注册过滤链代理
+                    return;
+                }
+                org.springframework.beans.factory.support.BeanDefinitionBuilder builder =
+                        org.springframework.beans.factory.support.BeanDefinitionBuilder
+                                .genericBeanDefinition(
+                                        org.springframework.boot.web.servlet.DelegatingFilterProxyRegistrationBean.class,
+                                        () -> {
+                                            org.springframework.boot.web.servlet.DelegatingFilterProxyRegistrationBean
+                                                    registration =
+                                                    new org.springframework.boot.web.servlet.DelegatingFilterProxyRegistrationBean(
+                                                            "springSecurityFilterChain");
+                                            registration.setOrder(WebFilterOrder.SECURITY_FILTER_CHAIN);
+                                            return registration;
+                                        });
+                org.springframework.beans.factory.support.BeanDefinitionRegistry registry =
+                        (org.springframework.beans.factory.support.BeanDefinitionRegistry) beanFactory;
+                registry.registerBeanDefinition("snailSecurityFilterChainRegistration",
+                        builder.getBeanDefinition());
+            };
+        }
 
         /**
          * 带 framework-web 错误出口的完整安全链装配。

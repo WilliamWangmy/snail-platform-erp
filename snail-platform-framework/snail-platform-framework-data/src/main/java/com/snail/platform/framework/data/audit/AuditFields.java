@@ -2,6 +2,8 @@ package com.snail.platform.framework.data.audit;
 
 import org.apache.ibatis.reflection.MetaObject;
 
+import java.util.List;
+
 /**
  * 公共审计字段名约定：前五个常量是实体属性名，后五个是对应的数据库列名。
  */
@@ -28,6 +30,10 @@ public final class AuditFields {
     public static final String UPDATER_ID_COLUMN = "updater_id";
     /** 更新时间的数据库列名。 */
     public static final String UPDATE_TIME_COLUMN = "update_time";
+
+    /** 实体可声明的全部审计属性名，按填充顺序排列。 */
+    public static final List<String> DECLARABLE_AUDIT_FIELDS = List.of(
+            CREATOR_ID, CREATOR_NAME, CREATE_TIME, UPDATER_ID, UPDATE_TIME);
 
     /** 常量工具类，禁止实例化。 */
     private AuditFields() {

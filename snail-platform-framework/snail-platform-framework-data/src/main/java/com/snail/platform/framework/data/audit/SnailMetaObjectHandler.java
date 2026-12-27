@@ -3,6 +3,8 @@ package com.snail.platform.framework.data.audit;
 import com.baomidou.mybatisplus.core.handlers.MetaObjectHandler;
 import com.snail.platform.framework.core.clock.SnailClock;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import org.apache.ibatis.reflection.MetaObject;
 
@@ -29,46 +31,91 @@ public final class SnailMetaObjectHandler implements MetaObjectHandler {
     }
 
     /**
-     * 新增填充：写入创建人 ID、创建人显示名、创建时间以及更新人 ID、更新时间。
-     * 创建时间与更新时间共用同一 UTC 时刻；缺少可信操作者或时钟返回 null 时拒绝写入。
+     * 新增填充：按实体实际声明的审计属性逐一写入（创建人 ID、创建人显示名、创建时间、
+     * 更新人 ID、更新时间）。创建时间与更新时间共用同一 UTC 时刻。
      *
-     * @throws IllegalStateException 缺少可信操作者
+     * <p>只追加型表（如密码历史、SSO 会话、审计日志）不含全部审计列，其 PO 只声明
+     * 实际存在的列；本填充器只为已声明的属性赋值，避免向不存在的列写值。
+     * 实体声明的任一审计属性缺少可读写访问器时仍拒绝写入（fail-closed）。</p>
+     *
+     * @throws IllegalStateException 实体声明的审计属性缺少访问器，或缺少可信操作者
      * @throws NullPointerException 时钟返回 null
      */
     @Override
     public void insertFill(MetaObject metaObject) {
-        // 先确认实体能写入并回读全部审计列，避免缺字段时由数据库默认值冒充可信审计值。
-        AuditFields.requireAuditableProperties(metaObject, AuditFields.CREATOR_ID, AuditFields.CREATOR_NAME,
-                AuditFields.CREATE_TIME, AuditFields.UPDATER_ID, AuditFields.UPDATE_TIME);
+        // 只为实体声明且具备读写访问器的审计属性填充，缺访问器仍按 fail-closed 拒绝
+        List<String> declared = new ArrayList<>();
+        for (String field : FILL_FIELDS) {
+            if (metaObject.hasSetter(field) && metaObject.hasGetter(field)) {
+                declared.add(field);
+            } else if (metaObject.hasGetter(field) || metaObject.hasSetter(field)) {
+                AuditFields.requireAuditableProperties(metaObject, field);
+            }
+        }
+        if (declared.isEmpty()) {
+            // 实体不含任何审计属性（如 iam_audit_log），不做填充
+            return;
+        }
         // 先确认可信操作者，缺失时拒绝写入
         AuditActor actor = requireActor();
         // 创建时间与更新时间共用同一 UTC 时刻
         Instant now = Objects.requireNonNull(clock.now(), "clock returned null");
-        // 覆盖新增实体的五列审计字段
-        metaObject.setValue(AuditFields.CREATOR_ID, actor.id());
-        metaObject.setValue(AuditFields.CREATOR_NAME, actor.displayName());
-        metaObject.setValue(AuditFields.CREATE_TIME, now);
-        metaObject.setValue(AuditFields.UPDATER_ID, actor.id());
-        metaObject.setValue(AuditFields.UPDATE_TIME, now);
+        // 逐一覆盖新增实体的审计字段
+        for (String field : declared) {
+            metaObject.setValue(field, valueFor(field, actor, now));
+        }
     }
 
     /**
-     * 更新填充：仅刷新更新人 ID 与更新时间，不改写创建信息。
+     * 更新填充：仅刷新实体声明的更新人 ID 与更新时间属性，不改写创建信息。
      * 缺少可信操作者或时钟返回 null 时拒绝写入。
      *
-     * @throws IllegalStateException 缺少可信操作者
+     * @throws IllegalStateException 实体声明的更新审计属性缺少访问器，或缺少可信操作者
      * @throws NullPointerException 时钟返回 null
      */
     @Override
     public void updateFill(MetaObject metaObject) {
-        // 更新必须真正写入两项更新审计属性，不能因实体缺字段而保留原值或数据库默认值。
-        AuditFields.requireAuditableProperties(metaObject, AuditFields.UPDATER_ID, AuditFields.UPDATE_TIME);
+        List<String> declared = new ArrayList<>();
+        for (String field : List.of(AuditFields.UPDATER_ID, AuditFields.UPDATE_TIME)) {
+            if (metaObject.hasSetter(field) && metaObject.hasGetter(field)) {
+                declared.add(field);
+            } else if (metaObject.hasGetter(field) || metaObject.hasSetter(field)) {
+                AuditFields.requireAuditableProperties(metaObject, field);
+            }
+        }
+        if (declared.isEmpty()) {
+            // 实体不声明更新审计属性（如只追加表），不做更新填充
+            return;
+        }
         // 更新同样要求可信操作者
         AuditActor actor = requireActor();
         // 同一次更新只取一次 UTC 时刻
         Instant now = Objects.requireNonNull(clock.now(), "clock returned null");
-        metaObject.setValue(AuditFields.UPDATER_ID, actor.id());
-        metaObject.setValue(AuditFields.UPDATE_TIME, now);
+        for (String field : declared) {
+            metaObject.setValue(field, valueFor(field, actor, now));
+        }
+    }
+
+    /** 审计填充字段顺序。 */
+    private static final List<String> FILL_FIELDS = List.of(
+            AuditFields.CREATOR_ID, AuditFields.CREATOR_NAME, AuditFields.CREATE_TIME,
+            AuditFields.UPDATER_ID, AuditFields.UPDATE_TIME);
+
+    /**
+     * 按属性名取填充值。
+     *
+     * @param field 审计属性名
+     * @param actor 可信操作者
+     * @param now 当前 UTC 时刻
+     * @return 填充值
+     */
+    private Object valueFor(String field, AuditActor actor, Instant now) {
+        return switch (field) {
+            case AuditFields.CREATOR_ID, AuditFields.UPDATER_ID -> actor.id();
+            case AuditFields.CREATOR_NAME -> actor.displayName();
+            case AuditFields.CREATE_TIME, AuditFields.UPDATE_TIME -> now;
+            default -> throw new IllegalStateException("Unexpected audit field: " + field);
+        };
     }
 
     /** 取得当前可信操作者，缺失时拒绝匿名写入。 */

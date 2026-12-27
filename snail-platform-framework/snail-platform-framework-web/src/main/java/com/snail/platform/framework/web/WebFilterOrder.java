@@ -26,6 +26,12 @@ public final class WebFilterOrder {
     public static final int LOCALE_FILTER = -104;
 
     /**
+     * Spring Security 过滤链代理注册顺序：与 SecurityProperties.DEFAULT_FILTER_ORDER 一致。
+     * 应用排除 Boot SecurityFilterAutoConfiguration 时由 framework-security 自行注册。
+     */
+    public static final int SECURITY_FILTER_CHAIN = -100;
+
+    /**
      * 安全显式身份绑定兜底清理过滤器顺序：位于 Security 过滤链（-100）之后，
      * 在请求退出时清理框架显式身份绑定，防止线程复用残留身份。
      */
