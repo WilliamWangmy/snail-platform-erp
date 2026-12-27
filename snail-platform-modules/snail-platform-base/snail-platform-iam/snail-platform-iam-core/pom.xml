@@ -11,6 +11,12 @@
     <artifactId>snail-platform-iam-core</artifactId>
     <packaging>jar</packaging>
     <name>snail-platform-iam-core</name>
+
+    <properties>
+        <!-- MapStruct 版本与 BOM 一致，供 annotationProcessorPaths 显式引用 -->
+        <mapstruct.version>1.6.3</mapstruct.version>
+    </properties>
+
     <dependencies>
         <dependency>
             <groupId>com.snail</groupId>
@@ -20,5 +26,69 @@
             <groupId>com.snail</groupId>
             <artifactId>snail-platform-framework-core</artifactId>
         </dependency>
+        <dependency>
+            <groupId>com.snail</groupId>
+            <artifactId>snail-platform-framework-data</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.snail</groupId>
+            <artifactId>snail-platform-framework-web</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.snail</groupId>
+            <artifactId>snail-platform-framework-security</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.snail</groupId>
+            <artifactId>snail-platform-framework-i18n</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.snail</groupId>
+            <artifactId>snail-platform-framework-event</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-redis</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.mapstruct</groupId>
+            <artifactId>mapstruct</artifactId>
+        </dependency>
     </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <annotationProcessorPaths>
+                        <path>
+                            <groupId>org.mapstruct</groupId>
+                            <artifactId>mapstruct-processor</artifactId>
+                            <version>${mapstruct.version}</version>
+                        </path>
+                    </annotationProcessorPaths>
+                    <compilerArgs>
+                        <!-- 生成实现加 @Generated 并对未映射目标属性报错，防止新增字段静默丢列 -->
+                        <compilerArg>-Amapstruct.defaultComponentModel=spring</compilerArg>
+                        <compilerArg>-Amapstruct.unmappedTargetPolicy=ERROR</compilerArg>
+                    </compilerArgs>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
 </project>

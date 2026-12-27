@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.snail.platform.iam.infrastructure.persistence.mapper.role.RolePermissionMapper">
+
+    <!-- 全量覆盖角色权限前清空既有授权（物理删除，授权关系属派生数据） -->
+    <delete id="deleteByRole">
+        DELETE FROM iam_role_permission
+        WHERE tenant_id = #{tenantId} AND role_id = #{roleId}
+    </delete>
+</mapper>

@@ -11,4 +11,15 @@
     <artifactId>snail-platform-iam-api</artifactId>
     <packaging>jar</packaging>
     <name>snail-platform-iam-api</name>
+    <dependencies>
+        <!-- 只依赖核心契约（ErrorCode/PageQuery），保持纯契约不引入 Web/持久化 -->
+        <dependency>
+            <groupId>com.snail</groupId>
+            <artifactId>snail-platform-framework-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>jakarta.validation</groupId>
+            <artifactId>jakarta.validation-api</artifactId>
+        </dependency>
+    </dependencies>
 </project>

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.snail.platform.iam.infrastructure.persistence.mapper.account.AccountMapper">
+
+    <!-- 乐观锁更新账号基础信息（显示名/语言/时区） -->
+    <update id="updateProfile">
+        UPDATE iam_account
+        SET display_name = #{displayName}, locale = #{locale}, time_zone = #{timeZone},
+            version = version + 1, updater_id = #{updaterId}, update_time = #{updateTime}
+        WHERE tenant_id = #{tenantId} AND id = #{id} AND deleted = 0 AND version = #{version}
+    </update>
+
+    <!-- 乐观锁更新账号状态（启停用/解锁/激活） -->
+    <update id="updateStatus">
+        UPDATE iam_account
+        SET status = #{status}, version = version + 1,
+            updater_id = #{updaterId}, update_time = #{updateTime}
+        WHERE tenant_id = #{tenantId} AND id = #{id} AND deleted = 0 AND version = #{version}
+    </update>
+
+    <!-- 回写 keycloak_sub（首次登录对账时绑定） -->
+    <update id="updateKeycloakSub">
+        UPDATE iam_account
+        SET keycloak_sub = #{keycloakSub}, version = version + 1,
+            updater_id = #{updaterId}, update_time = #{updateTime}
+        WHERE tenant_id = #{tenantId} AND id = #{id} AND deleted = 0 AND version = #{version}
+    </update>
+</mapper>
