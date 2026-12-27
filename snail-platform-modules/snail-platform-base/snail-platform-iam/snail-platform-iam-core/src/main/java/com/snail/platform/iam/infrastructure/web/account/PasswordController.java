@@ -7,6 +7,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import com.snail.platform.framework.security.permission.RequiresPermission;
 import com.snail.platform.iam.api.dto.password.PasswordChangeRequest;
 import com.snail.platform.iam.api.dto.password.PasswordResetRequest;
+import com.snail.platform.iam.application.account.AccountApplicationService;
 import com.snail.platform.iam.application.account.CredentialApplicationService;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -25,6 +26,8 @@ public class PasswordController {
 
     /** 凭据应用服务。 */
     private final CredentialApplicationService credentials;
+    /** 账号应用服务：首次改密成功后联动激活。 */
+    private final AccountApplicationService accounts;
     /** 只读安全上下文门面，取当前登录人；安全关闭时无 Bean，容忍缺失。 */
     private final ObjectProvider<SecurityContextFacade> securityContexts;
 
@@ -32,11 +35,14 @@ public class PasswordController {
      * 创建密码控制器。
      *
      * @param credentials 凭据应用服务
+     * @param accounts 账号应用服务
      * @param securityContexts 安全上下文门面提供者
      */
     public PasswordController(CredentialApplicationService credentials,
+                              AccountApplicationService accounts,
                               ObjectProvider<SecurityContextFacade> securityContexts) {
         this.credentials = credentials;
+        this.accounts = accounts;
         this.securityContexts = securityContexts;
     }
 
@@ -58,6 +64,8 @@ public class PasswordController {
             throw BizException.forbidden();
         }
         credentials.changePassword(accountId, request.oldPassword(), request.newPassword());
+        // 首次改密成功即激活账号：PENDING_ACTIVATION → ACTIVE（幂等，详细设计 §6.1）
+        accounts.activateIfPending(accountId);
         return ApiResponse.success();
     }
 

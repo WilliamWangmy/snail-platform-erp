@@ -16,6 +16,8 @@ public class IamProperties {
     private final Auth auth = new Auth();
     /** Keycloak 配置即代码组。 */
     private final Keycloak keycloak = new Keycloak();
+    /** 平台令牌签发配置组。 */
+    private final Token token = new Token();
 
     /**
      * 获取密码策略配置组。
@@ -51,6 +53,92 @@ public class IamProperties {
      */
     public Keycloak getKeycloak() {
         return keycloak;
+    }
+
+    /**
+     * 获取平台令牌签发配置组。
+     *
+     * @return 平台令牌签发配置
+     */
+    public Token getToken() {
+        return token;
+    }
+
+    /**
+     * 平台令牌签发配置（账号密码登录，详细设计 §8）；私钥生产经环境变量注入。
+     */
+    public static class Token {
+
+        /** 登录功能总开关，false 时 /login 返回 404 语义错误。 */
+        private boolean enabled = true;
+        /** iss 声明值，须与 issuers.platform.issuer-uri 一致；生产为 HTTPS 对外地址。 */
+        private String issuerUri;
+        /** aud 声明值，须与 issuers.platform.audiences 一致。 */
+        private String audience = "snail-platform";
+        /** 正常令牌有效期（秒），≤15 分钟与既有 TTL 约定一致。 */
+        private int accessTtlSeconds = 900;
+        /** 强改密受限令牌有效期（秒）。 */
+        private int restrictedAccessTtlSeconds = 300;
+        /** 私钥 PKCS#8 PEM；非空则注入使用不落库，空则首次使用自动生成并落 iam_token_key。 */
+        private String privateKey = "";
+        /** 旧密钥退役宽限期（秒），期内公钥仍在 JWKS 输出。 */
+        private long keyRotationGraceSeconds = 86400;
+
+        public boolean isEnabled() {
+            return enabled;
+        }
+
+        public void setEnabled(boolean enabled) {
+            this.enabled = enabled;
+        }
+
+        public String getIssuerUri() {
+            return issuerUri;
+        }
+
+        public void setIssuerUri(String issuerUri) {
+            this.issuerUri = issuerUri;
+        }
+
+        public String getAudience() {
+            return audience;
+        }
+
+        public void setAudience(String audience) {
+            this.audience = audience;
+        }
+
+        public int getAccessTtlSeconds() {
+            return accessTtlSeconds;
+        }
+
+        public void setAccessTtlSeconds(int accessTtlSeconds) {
+            this.accessTtlSeconds = accessTtlSeconds;
+        }
+
+        public int getRestrictedAccessTtlSeconds() {
+            return restrictedAccessTtlSeconds;
+        }
+
+        public void setRestrictedAccessTtlSeconds(int restrictedAccessTtlSeconds) {
+            this.restrictedAccessTtlSeconds = restrictedAccessTtlSeconds;
+        }
+
+        public String getPrivateKey() {
+            return privateKey;
+        }
+
+        public void setPrivateKey(String privateKey) {
+            this.privateKey = privateKey;
+        }
+
+        public long getKeyRotationGraceSeconds() {
+            return keyRotationGraceSeconds;
+        }
+
+        public void setKeyRotationGraceSeconds(long keyRotationGraceSeconds) {
+            this.keyRotationGraceSeconds = keyRotationGraceSeconds;
+        }
     }
 
     /**

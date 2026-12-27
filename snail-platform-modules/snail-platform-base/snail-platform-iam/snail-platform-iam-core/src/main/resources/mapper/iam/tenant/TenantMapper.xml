@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.snail.platform.iam.infrastructure.persistence.mapper.tenant.TenantMapper">
+
+    <!-- 乐观锁更新本地登录开关：版本不匹配或已删除时影响行数为 0 -->
+    <update id="updateLoginPolicy">
+        UPDATE iam_tenant
+        SET local_login_enabled = #{localLoginEnabled},
+            updater_id          = #{updaterId},
+            update_time         = #{updateTime},
+            version             = version + 1
+        WHERE id = #{id}
+          AND version = #{version}
+          AND deleted = 0
+    </update>
+</mapper>

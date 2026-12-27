@@ -11,11 +11,11 @@
         WHERE tenant_id = #{tenantId} AND id = #{id} AND deleted = 0 AND version = #{version}
     </update>
 
-    <!-- 乐观锁更新账号状态（启停用/解锁/激活） -->
+    <!-- 乐观锁更新账号状态（启停用/解锁/激活）；updater_id 为空表示系统动作（如登录失败锁定），回退 0 -->
     <update id="updateStatus">
         UPDATE iam_account
         SET status = #{status}, version = version + 1,
-            updater_id = #{updaterId}, update_time = #{updateTime}
+            updater_id = COALESCE(#{updaterId}, 0), update_time = #{updateTime}
         WHERE tenant_id = #{tenantId} AND id = #{id} AND deleted = 0 AND version = #{version}
     </update>
 

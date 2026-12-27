@@ -33,15 +33,26 @@ snail:
       operator-id: 999999
       display-name: system
       all-tenants: true
-    # OIDC 前端入口免认证路径
+    # OIDC 前端入口免认证路径；login 为账号密码登录端点，jwks 为平台自签公钥发布
     permit-paths:
       - /api/v1/iam/auth/login-url
       - /api/v1/iam/auth/callback
       - /api/v1/iam/auth/logout
+      - /api/v1/iam/auth/login
+      - /api/v1/iam/auth/login-methods
+      - /.well-known/jwks
     issuers:
       primary:
         issuer-uri: http://127.0.0.1:18081
         jwk-set-uri: http://127.0.0.1:18081/jwks
+        audiences:
+          - snail-platform
+        algorithms:
+          - RS256
+      # 平台自签发行方：账号密码登录签发与验签闭环；生产 issuer-uri 改为 HTTPS 对外地址
+      platform:
+        issuer-uri: http://127.0.0.1:8080
+        jwk-set-uri: http://127.0.0.1:8080/.well-known/jwks
         audiences:
           - snail-platform
         algorithms:
@@ -72,6 +83,7 @@ snail:
         - iam_permission
         - iam_sso_provider
         - iam_audit_log
+        - iam_token_key
   i18n:
     default-locale: zh-CN
     supported-locales:
@@ -92,6 +104,16 @@ snail:
       # 本地 OIDC 前端入口指向 JWKS 签发服务；生产替换为真实身份提供方地址
       authorization-uri: http://127.0.0.1:18081/authorize
       token-uri: http://127.0.0.1:18081/token
+    token:
+      # 账号密码本地登录签发配置：iss/aud 与 issuers.platform 保持一致；
+      # 生产 issuer-uri 改为 HTTPS 对外地址，private-key 经环境变量注入（空则自动生成落库）
+      enabled: true
+      issuer-uri: http://127.0.0.1:8080
+      audience: snail-platform
+      access-ttl-seconds: 900
+      restricted-access-ttl-seconds: 300
+      private-key: ${SNAIL_IAM_TOKEN_PRIVATE_KEY:}
+      key-rotation-grace-seconds: 86400
     password:
       # 本地开发默认 HMAC 密钥（Base64 32 字节）；生产必须在环境变量注入独立密钥。
       hmac-key: ${SNAIL_IAM_PASSWORD_HMAC_KEY:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}

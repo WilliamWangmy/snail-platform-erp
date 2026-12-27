@@ -227,6 +227,22 @@ public class AccountApplicationService {
     }
 
     /**
+     * 改密后激活：待激活账号完成首次改密即转 ACTIVE（详细设计 §6.1）。
+     *
+     * <p>幂等：非 PENDING_ACTIVATION 状态直接返回，不改状态不写审计。</p>
+     *
+     * @param id 账号 ID
+     */
+    public void activateIfPending(long id) {
+        long tenantId = tenantContext.requireTenantId();
+        AccountPo po = requireAccount(tenantId, id);
+        if (!AccountStatus.PENDING_ACTIVATION.name().equals(po.getStatus())) {
+            return;
+        }
+        changeStatus(id, po.getVersion(), AccountStatus.ACTIVE);
+    }
+
+    /**
      * 停用账号：状态转 DISABLED 并联动 Keycloak 禁用用户。
      *
      * @param id 账号 ID

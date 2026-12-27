@@ -21,6 +21,16 @@ public enum IamErrorCode implements ErrorCode {
     ACCOUNT_DISABLED("iam.account.disabled", 403),
     /** 账号处于锁定窗口内，拒绝认证。 */
     ACCOUNT_LOCKED("iam.account.locked", 403),
+    /** 账号待激活（首次改密未完成），不能凭密码直接登录。 */
+    ACCOUNT_PENDING_ACTIVATION("iam.account.pending-activation", 403),
+    /** 登录功能总开关关闭，端点不对外暴露。 */
+    LOGIN_DISABLED("iam.login.disabled", 404),
+    /** 目标租户未启用账号密码本地登录。 */
+    LOGIN_METHOD_DISABLED("iam.login.method-disabled", 403),
+    /** 登录名跨租户重名，须携 tenantCode 消歧后重试。 */
+    TENANT_SELECTION_REQUIRED("iam.login.tenant-selection-required", 409),
+    /** 平台令牌签发组件不可用；签发侧系统错误，须告警。 */
+    TOKEN_ISSUE_FAILED("iam.token.issue-failed", 500),
     /** 密码不满足长度 / 复杂度 / 租户字典策略。 */
     PASSWORD_WEAK("iam.password.weak", 400),
     /** 新密码命中最近历史摘要，禁止复用。 */

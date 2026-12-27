@@ -300,11 +300,15 @@ public class CredentialApplicationService {
     public void clearLockOnUnlock(long accountId) {
         long tenantId = tenantContext.requireTenantId();
         transactions.execute(() -> {
-            AccountCredentialPo credential = requireCredentialForUpdate(tenantId, accountId);
-            credential.setFailedAttempts(0);
-            credential.setLockedUntil(null);
-            credential.setUpdateTime(Instant.now());
-            credentialMapper().updateById(credential);
+            // 解锁必须显式置空 locked_until：MP updateById 默认忽略 null 字段，
+            // 若走实体更新锁定时刻永远清不掉，解锁后登录仍被判锁定
+            credentialMapper().update(null,
+                    new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<AccountCredentialPo>()
+                            .eq(AccountCredentialPo::getTenantId, tenantId)
+                            .eq(AccountCredentialPo::getAccountId, accountId)
+                            .set(AccountCredentialPo::getFailedAttempts, 0)
+                            .set(AccountCredentialPo::getLockedUntil, null)
+                            .set(AccountCredentialPo::getUpdateTime, Instant.now()));
             return null;
         });
     }
