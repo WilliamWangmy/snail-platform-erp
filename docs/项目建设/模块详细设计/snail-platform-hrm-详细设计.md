@@ -3,7 +3,7 @@
 | 项目 | 内容 |
 | --- | --- |
 | 文档名称 | snail-platform-hrm 组织人事系统详细设计 |
-| 文档版本 | V0.2 |
+| 文档版本 | V0.3 |
 | 文档状态 | 详细设计（P0 代码已落地，真实环境验收待执行） |
 | 适用模块 | `snail-platform-hrm` |
 | 目标数据库 | MySQL 8.4，Schema `snail_platform_hrm` |
@@ -18,6 +18,7 @@
 | --- | --- | --- | --- |
 | V0.1 | 2026-12-25 | 形成 HRM P0 详细设计初稿：范围、总体架构、领域模型、数据模型与完整 DDL、核心流程、API、事件、安全、实施与验收 | 待评审 |
 | V0.2 | 2026-12-25 | 对照实际代码同步实现基线：方案 A 名称落库、组织类型不可改、下属接口权限、三套装配配置与迁移状态、密钥轮换现状及待验收项 | 已同步实现 |
+| V0.3 | 2026-12-28 | 整合通用操作日志接入设计（§7.8）：明确 `@OperationLog` + IAM Sink 留痕、脱敏/降级/权限边界与当前未标注现状；同步 §1.3、§9.1、§9.4 | 设计整合稿 |
 
 ## 1 概述
 
@@ -64,6 +65,7 @@
 - 人事异动：入职、转正、调动（同法人/跨法人）、离职、再次入职；成功异动写入不可篡改的流水。
 - 对外契约：REST 管理接口、权限点、稳定错误码、领域事件、静态文案国际化。
 - 质量保障：MySQL 8.4 真实迁移与约束测试、事务/幂等/并发测试、敏感数据保护验证。
+- 审计留痕：异动流水与主数据审计列；写操作按 §7.8 接入 `framework-web` 通用 `@OperationLog`（框架与 IAM Sink 已具备，HRM 标注待补），操作日志集中落 IAM `iam_audit_log`，不新建 HRM 日志表。
 
 **P1 及以后：**
 
@@ -95,7 +97,7 @@
 | `hrm-starter` | `HrmAutoConfiguration` 已完成组件扫描、配置绑定与 Mapper 定义；保留 `META-INF/snail-module.yml`（`id: snail-platform-hrm`、Schema `snail_platform_hrm`、迁移位置 `classpath:db/migration/snail_platform_hrm`） |
 | 数据库迁移 | `V1__create_hrm_tables.sql` 建立 7 张业务表与方案 A 的 `hrm_i18n_name`；`V2__init_hrm_outbox.sql` 建立 `outbox_event`/`outbox_delivery` |
 | 装配入口 | `snail-hrm-app`、`snail-full-app`、`snail-platform-app` 的 POM 已引入 `snail-platform-hrm-starter`；三者应用配置均已包含 HRM 的租户过滤、事件模块、国际化 basename 与 `snail.hrm.*`；`snail-hrm-app` 本地默认端口 8082，事件为 `outbox-local` |
-| 当前缺口 | 真实 MySQL 8.4 迁移/约束/锁与并发验收、真实 Keycloak/JWKS 认证、MQ 中继、BFF/前端页面尚未完成；加密密钥多版本轮换未实现（单密钥版本，不匹配失败关闭） |
+| 当前缺口 | 真实 MySQL 8.4 迁移/约束/锁与并发验收、真实 Keycloak/JWKS 认证、MQ 中继、BFF/前端页面尚未完成；加密密钥多版本轮换未实现（单密钥版本，不匹配失败关闭）；通用操作日志切面与 IAM Sink 已落地，HRM 写接口尚未标注 `@OperationLog`（接入约定见 §7.8） |
 | 框架能力边界 | 框架提供数据源/迁移/租户/审计、JWT 资源服务器、Outbox、消息文件、Web/异常、观测等内核；真实 MySQL 8.4 与 Keycloak/JWKS 端到端验证、MQ 适配等仍有未完成项，不得在 HRM 设计或验收中假定其已完成 |
 
 ### 1.6 关键设计决策
@@ -1102,6 +1104,23 @@ sequenceDiagram
 
 映射原则：SQL 唯一键冲突若为业务预期（编码/工号/request_id）翻译成对应 409；预期 FK `RESTRICT` 违背翻译成相应引用冲突 `has-references` 或 `not-found`，不得把底层错误名暴露；未知持久化异常按框架内部错误处理并只留在安全日志。HTTP 401/403 由框架安全过滤器与权限处理返回，不在 HRM 业务错误枚举重复定义。
 
+### 7.8 通用操作日志接入设计
+
+> 本节为《菜单管理与操作日志-详细设计》并入 HRM 的接入约定。通用操作日志的框架切面、IAM Sink、菜单管理与审计查询完整设计见 IAM 详细设计 §13。
+
+1. **覆盖范围**：HRM 写操作（组织/岗位维护、员工入职/转正/调动/离职/再入职等异动、敏感资料维护）在后续补齐时统一通过 `framework-web` 的 `@OperationLog` 声明式留痕（现状见本节第 8 条）。操作日志是“谁在何时对哪个对象做了什么、成功与否”的审计记录，不替代 Outbox 领域事件、不参与业务状态机、不进入 HRM 业务表。
+2. **落库路径**：HRM 只添加注解，不依赖 `iam-core`、不新增表、不直接写 IAM 表。`OperationLogAspect` 采集可信安全上下文（操作人、租户、traceId）、参数摘要、耗时与结果，调用 `OperationLogSink`。IAM 默认 `IamOperationLogSink` 在租户上下文经 `writeTenantEvent` 写 `iam_audit_log(tenant_id=当前租户, event_type=OPERATION)`，无租户上下文经 `writePlatformEvent` 写平台级事件（`tenant_id=NULL`）；`result=SUCCESS/FAILURE`，`detail` 含 `module/action/targetType/targetId/args/elapsedMs/failureHint/traceId`。
+3. **标注规范（后续补齐时执行）**：
+   - `module = "hrm"`；`action` 采用 `资源:动作`（如 `org:create`、`position:update`、`employee:onboard`、`employee:transfer`、`employee:offboard`）；
+   - `targetType` 使用稳定聚合名（`Organization`、`Position`、`Employee`、`Profile` 等）；`targetSpEL` 指向方法入参中的目标 ID/请求对象字段（如 `#a0`、`#request.id`），不得把敏感值写入 `targetId`；
+   - 仅标注写操作；查询/导出不默认记录。失败请求同样由切面记录 `FAILURE`（`failureHint` 为异常简单类名，不含异常消息/堆栈）。
+4. **脱敏与截断**：切面默认掩码字段名 `password/oldPassword/newPassword/secret/token/credential/privateCipher`，并通过注解 `mask` 补充 HRM 独有字段（如 `idNo`、`idNoCipher`、`phone`、`email`、`bankAccount` 等，以实际 DTO 为准）；敏感值不得进入 `targetId`/`action`。参数序列化超过 `snail.operation-log.max-detail-length`（默认 2000）截断并标记。业务方法不得把 `@OperationLog` 当作脱敏的唯一手段，日志/异常堆栈/事件仍须按 §9.2 禁止输出敏感值。
+5. **隔离与失败语义**：操作日志成功或失败记录均不改变业务事务结果；切面捕获 Sink 异常仅 WARN 日志降级，不吞业务异常、不因审计写入失败回滚已成功业务。审计范围由 IAM Sink 按可信 `IamTenantContext` 决定，HRM 不通过请求体指定租户；HRM 日志不得包含其他租户数据。
+6. **配置与开关**：`snail.operation-log.enabled`（总开关，默认 true，关闭时切面不装配）与 `max-detail-length`（默认 2000）为全局配置，由装配应用统一提供；IAM 平台表 `iam_audit_log` 已在白名单中，HRM 无需调整表或白名单。
+7. **查询与权限**：审计集中经 IAM `GET /api/v1/iam/audit-logs` 查询，需 `iam:audit:view`；HRM 不提供独立操作日志查询接口。当前按 `eventType=OPERATION` 查询，`subjectKeyword` 按 `subject` 模糊匹配（OPERATION 的 subject 为操作人姓名），`module/action` 仅在 detail 中，不能直接按模块用户名/动作过滤；`scope=platform` 须显式 `eventType`；默认 `scope=tenant`。
+8. **当前实现状态与待办**：通用切面与默认 Sink 已实现，IAM `AccountController`/`PasswordController` 已标注示范；HRM 当前没有 `@OperationLog` 标注，因此 HRM 操作不会自动进入操作日志表。后续补齐时按本节规范覆盖上述写接口，并补充 MockMvc/集成测试，验证成功/失败记录、掩码、Sink 降级与租户隔离；补齐前 HRM 仍以业务审计列、异动流水与安全审计日志作为审计依据。
+9. **与 IAM 登录/菜单能力的边界**：账号创建、密码/登录、菜单与角色-菜单授权归 IAM（见 IAM 详细设计 §12、§13）；HRM 不保存密码、不调用登录/授权接口。HRM 若需展示操作人姓名，只依赖可信主体显示名，不反查 IAM 表；操作日志中的操作人/租户由框架上下文提供，不能伪造。
+
 ## 8 领域事件与集成契约
 
 ### 8.1 事件原则
@@ -1208,7 +1227,7 @@ sequenceDiagram
 3. **可信上下文**：租户、操作人 ID/姓名、traceId 由框架从可信令牌/请求上下文解析并注入；DTO 中的同名/相似字段拒绝绑定。审计人快照不取请求体姓名；系统/任务账号也必须对应可归因平台主体，不能伪造 `creator_id`。
 4. **多租户**：所有 SQL 带租户条件由框架租户拦截器强化；不使用平台表白名单绕过；跨租户资源按“不存在”处理（避免泄露其他租户 ID 是否存在）。唯一性只在租户内，跨租户相同编码/工号合法；数据源、Outbox、迁移均按模块 Schema 隔离。
 5. **越权与注入**：只读 DTO 投影不返回多余字段；更新只取允许字段白名单；所有 Mapper 参数用 `#{}` 绑定，禁止拼接用户输入、禁止 `${}`；排序字段使用枚举白名单映射列名，不接受任意列名；分页上限由框架防止大查询；文件上传/导出不属 P0。
-6. **审计**：业务主表审计列自动记录创建/更新；异动流水 append-only；敏感资料 GET 写安全审计日志（操作人、员工 ID、时间、操作结果，不记录证件值）。服务端须记录失败登录/越权由框架安全审计约定负责；HRM 不重复记录密码类敏感信息。
+6. **审计**：业务主表审计列自动记录创建/更新；异动流水 append-only；敏感资料 GET 写安全审计日志（操作人、员工 ID、时间、操作结果，不记录证件值）。服务端须记录失败登录/越权由框架安全审计约定负责；HRM 不重复记录密码类敏感信息。通用操作日志按 §7.8 通过 `@OperationLog` 接入（当前 HRM 尚未标注），写操作成功/失败留痕统一落 IAM `iam_audit_log(event_type=OPERATION)`；敏感字段必须脱敏，日志失败不阻断业务。
 7. **CORS/CSRF**：P0 是管理端经 BFF 的 Bearer Token API，不启用浏览器 Cookie 会话；CORS 由 BFF/网关配置，不在 HRM 任意放行 `*`。
 
 ### 9.2 敏感资料保护与密钥
@@ -1229,7 +1248,7 @@ sequenceDiagram
 
 ### 9.4 可观测性与运维接口
 
-- **日志**：应用日志结构化，至少包含时间、级别、线程、traceId、模块 `snail-platform-hrm`、用例/错误码、必要的实体 ID；不记录请求体原文、JWT、证件号/手机号/邮箱/密钥。HRM 不自建日志表或日志框架，使用框架日志/观测能力；若框架现有日志级别没有方法级审计，则依赖数据库审计列/异动表，不打印敏感值做“审计”。
+- **日志**：应用日志结构化，至少包含时间、级别、线程、traceId、模块 `snail-platform-hrm`、用例/错误码、必要的实体 ID；不记录请求体原文、JWT、证件号/手机号/邮箱/密钥。HRM 不自建日志表或日志框架，使用框架日志/观测能力；方法级操作审计按 §7.8 使用 `framework-web` `@OperationLog`（标注待补），集中落 IAM 审计表，审计查询依赖 `iam:audit:view`；未接入前依赖数据库审计列/异动表，不打印敏感值做“审计”。
 - **指标**：可使用框架观测的 Micrometer 能力记录低基数指标（如 HRM 各类异动成功/失败次数、锁冲突计数、异动耗时），标签不得是员工 ID、证件号等；无指标后端/CMDB 集成时不得假定监控告警已具备，部署需补。P0 性能容量指标未给定，不以无依据的 SLA 数字承诺；上线前以业务规模压测确定。
 - **健康/就绪**：复用框架数据源/应用健康检查，HRM 不自建替代健康端点；数据库/加密密钥不可用时，读基础数据/写敏感资料应返回可识别 503/错误，不降级为明文写库。
 - **运维排障**：按 traceId + 业务 ID 查询；异动失败先看错误码/流水是否提交（重放幂等会返回原结果），无法定位时由 DBA/平台按框架运维流程查 Outbox，不直接改异动表。任何数据库备份/恢复/监控告警阈值属于部署与运维方案，本文件只给设计约束。
@@ -1373,4 +1392,3 @@ sequenceDiagram
 
 - **当前状态**：P0 业务代码、DTO/事件/错误码契约、V1/V2 迁移、`snail-hrm-app` 等装配配置与 21 个 H2/MockMvc 自动化测试已落地；真实 MySQL 8.4、真实 Keycloak/JWKS、MQ 中继、并发压测与 BFF/前端验收尚未执行。多版本密钥轮换与目标组织法人子树校验未在 P0 实现。
 - **建议下一步**：在真实环境执行 Flyway/约束/锁与并发验证（S0/S5），与 IAM 联调事件字段，再推进 BFF/前端；如需数据权限、密钥多版本轮换或目标法人子树校验，按 O5/O6/O7 另行评审并更新本文件“修订记录”和受影响章节，同时对接口/事件/DDL 做兼容性判断。
-

@@ -42,7 +42,7 @@
 | vue-i18n | 11.1.12 | 国际化（zh-CN / en-US） |
 | ECharts | 6.1.0 | 图表（仅工作台/报表页） |
 
-接口规划经 `snail-erp-bff-admin` 聚合；登录支持账号密码与 Keycloak OIDC SSO；菜单树规划消费 IAM `GET /api/v1/iam/menus/my`（见《菜单管理与操作日志-详细设计》§6.5）。**实现现状（2026-12-28）**：`snail-erp-bff-admin` 尚未建设，前端经 Vite 代理（开发期）或 nginx（生产）直连 `snail-platform-app` 的 `/api/v1/iam`、`/api/v1/hrm`；`GET /menus/my` 仅封装未接入，菜单由静态路由 + `meta.permission` 过滤生成（无动态路由、无 `visible=0` 处理）；SSO 已接入（`/auth/login-url` 生成授权 URL 与 PKCE 会话，回调 `/login?code=&state=` 调用 `/auth/callback`）。
+接口规划经 `snail-erp-bff-admin` 聚合；登录支持账号密码与 Keycloak OIDC SSO；菜单树规划消费 IAM `GET /api/v1/iam/menus/my`（见IAM 详细设计 §13.6.5）。**实现现状（2026-12-28）**：`snail-erp-bff-admin` 尚未建设，前端经 Vite 代理（开发期）或 nginx（生产）直连 `snail-platform-app` 的 `/api/v1/iam`、`/api/v1/hrm`；`GET /menus/my` 仅封装未接入，菜单由静态路由 + `meta.permission` 过滤生成（无动态路由、无 `visible=0` 处理）；SSO 已接入（`/auth/login-url` 生成授权 URL 与 PKCE 会话，回调 `/login?code=&state=` 调用 `/auth/callback`）。
 
 ## 3 Design Tokens 规范
 
@@ -465,7 +465,7 @@ KPI 卡 1×4（图标块 46px + 数值 Display + 环比箭头 + 88×30 Sparkline
 
 | 既有文档 | 衔接点 |
 | --- | --- |
-| 《菜单管理与操作日志-详细设计》§6.5 | **规划**：前端动态路由与菜单渲染消费 `GET /menus/my` 树；菜单可见性 `visible=0` 走隐藏路由；按钮级权限点映射 `iam:xx:xx` 码。**实现现状（2026-12-28）**：未接入 `/menus/my`，无 `router.addRoute` 动态路由与 `visible=0` 处理；菜单由静态路由按 `meta.permission` 过滤生成 |
-| 《账号密码登录-详细设计》 | 登录页状态机与错误码文案（§6.3） |
+| IAM 详细设计 §13.6.5 | **规划**：前端动态路由与菜单渲染消费 `GET /menus/my` 树；菜单可见性 `visible=0` 走隐藏路由；按钮级权限点映射 `iam:xx:xx` 码。**实现现状（2026-12-28）**：未接入 `/menus/my`，无 `router.addRoute` 动态路由与 `visible=0` 处理；菜单由静态路由按 `meta.permission` 过滤生成 |
+| IAM 详细设计 §12 | 登录页状态机与错误码文案（§6.3） |
 | 《技术选型清单》 | §2 版本锁定 |
 | 《系统划分与服务建设方案》 | 本设计系统对全部 12 个前端项目生效；shared 语言资源为跨项目唯一文案来源 |
