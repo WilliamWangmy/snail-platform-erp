@@ -302,7 +302,7 @@ snail:
 
 ### 4.6 权限码、角色与数据权限
 
-- 权限码格式 `<domain>:<resource>:<action>`，由 `chk_permission_code_format` 做基础校验，服务层按 `PermissionCodePolicy` 做严格正则、长度与全域唯一校验；禁止 `*`、通配前缀与角色名代替权限码。
+- 权限码格式 `<domain>:<resource>:<action>`，由 `chk_permission_code_format` 做基础校验，服务层按 `PermissionCodePolicy` 做严格正则、长度与全域唯一校验；每段以小写字母开头，允许小写字母、数字及段内连字符（连字符不得位于段首或段尾），禁止 `*`、通配前缀与角色名代替权限码。
 - 角色 `data_scope_default` 与 `iam_data_permission_rule.scope_type` 取值一致：`ALL/SELF/DEPARTMENT/DEPARTMENT_WITH_CHILDREN/ORGANIZATIONS/CUSTOMERS`，与 `DataPermissionScope` 的 6 种记录一一对应。
 - 规则主体 `principal_type=ACCOUNT|ROLE`，按 `(tenant_id, principal_type, principal_id, domain, resource_type, status, priority)` 命中；`priority` 数值越小越优先；集合类范围 `ORGANIZATIONS/CUSTOMERS` 的 `scope_ids` 必填且由服务层校验为正整数、去重、非空数组。
 - 多条同优先级规则冲突、无命中规则、规则执行异常一律返回拒绝；数据权限与 `framework-data` 的 `tenant_id` 行过滤**叠加而非替代**。
@@ -484,7 +484,7 @@ snail:
 | GET / PATCH | `/api/v1/iam/accounts/{id}` | `iam:account:view` / `update` | 详情；改 `displayName/locale/timeZone`；启停用须独立动作 |
 | POST | `/api/v1/iam/accounts/{id}/enable` `/disable` `/unlock` | `iam:account:update` | 版本校验，同步 Keycloak 用户启用/禁用，写审计 |
 | GET / POST / PATCH | `/api/v1/iam/roles` `/{id}` | `iam:role:view` / `create` / `update` | 角色维护，含 `dataScopeDefault` 与多语言名称 |
-| PUT | `/api/v1/iam/roles/{id}/permissions` | `iam:grant:manage` | 全量覆盖角色权限码，写入 `iam_role_permission` 与 Outbox |
+| GET / PUT | `/api/v1/iam/roles/{id}/permissions` | `iam:grant:view` / `iam:grant:manage` | 查询角色当前权限码；全量覆盖角色权限码，写入 `iam_role_permission` 与 Outbox |
 | PUT | `/api/v1/iam/accounts/{id}/roles` | `iam:grant:manage` | 全量覆盖账号角色，校验有效期与授权范围 |
 | GET / POST | `/api/v1/iam/permissions` | `iam:permission:view` / `register` | 权限码目录查询与注册；权限码创建后不可改 |
 | GET / POST / PATCH | `/api/v1/iam/data-rules` `/{id}` | `iam:data-rule:view` / `manage` | 数据权限规则维护，校验 `scope_ids` 与优先级 |

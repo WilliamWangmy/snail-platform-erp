@@ -12,7 +12,8 @@ import jakarta.validation.constraints.Size;
  */
 public record PermissionRegisterRequest(
         @NotBlank @Size(max = 128)
-        @Pattern(regexp = "[a-z][a-z0-9]*(:[a-z][a-z0-9]*){2}", message = "permission code must be <domain>:<resource>:<action>")
+        @Pattern(regexp = "[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?::[a-z][a-z0-9]*(?:-[a-z0-9]+)*){2}",
+                message = "permission code must be <domain>:<resource>:<action>")
         String permissionCode,
         @Size(max = 255) String description) {
 }

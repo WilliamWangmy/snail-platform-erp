@@ -3,6 +3,7 @@ package com.snail.platform.iam.infrastructure.web.auth;
 import com.snail.platform.framework.core.error.BizException;
 import com.snail.platform.framework.core.response.ApiResponse;
 import com.snail.platform.framework.security.context.SecurityContextFacade;
+import com.snail.platform.framework.security.permission.NoPermissionRequired;
 import com.snail.platform.framework.security.principal.PlatformPrincipal;
 import com.snail.platform.iam.api.dto.auth.CallbackRequest;
 import com.snail.platform.iam.api.dto.auth.CallbackResponse;
@@ -69,6 +70,7 @@ public class AuthController {
      * @param redirectUri 回调地址（精确白名单）
      * @return 授权 URL 与 sessionRef
      */
+    @NoPermissionRequired
     @GetMapping("/login-url")
     public ApiResponse<LoginUrlResponse> loginUrl(@RequestParam String clientId,
                                                   @RequestParam String redirectUri) {
@@ -84,6 +86,7 @@ public class AuthController {
      * @param httpRequest 原始请求，客户端 IP 摘要审计用
      * @return 登录响应（accessToken / mustChangePassword）
      */
+    @NoPermissionRequired
     @PostMapping("/login")
     public ApiResponse<LoginResponse> login(@Valid @RequestBody LoginRequest request,
                                             HttpServletRequest httpRequest) {
@@ -98,6 +101,7 @@ public class AuthController {
      * @param tenantCode 租户编码，可选
      * @return 可用模式清单
      */
+    @NoPermissionRequired
     @GetMapping("/login-methods")
     public ApiResponse<LoginMethodsResponse> loginMethods(@RequestParam(required = false) String tenantCode) {
         return ApiResponse.success(policyService.loginMethods(tenantCode));
@@ -111,6 +115,7 @@ public class AuthController {
      * @param request 回调请求
      * @return 对账结果
      */
+    @NoPermissionRequired
     @PostMapping("/callback")
     public ApiResponse<CallbackResponse> callback(@Valid @RequestBody CallbackRequest request) {
         return ApiResponse.success(auth.callback(request));
@@ -124,6 +129,7 @@ public class AuthController {
      * @param request 登出请求
      * @return end_session URL
      */
+    @NoPermissionRequired
     @PostMapping("/logout")
     public ApiResponse<String> logout(@Valid @RequestBody LogoutRequest request) {
         return ApiResponse.success(auth.logout(request));
@@ -136,6 +142,7 @@ public class AuthController {
      *
      * @return 主体视图
      */
+    @NoPermissionRequired
     @GetMapping("/me")
     public ApiResponse<MeView> me() {
         // 经安全门面取不可变主体；主体缺失（未认证或安全关闭）一律拒绝，不做强转

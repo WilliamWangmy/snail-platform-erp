@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue';
+import { onMounted, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { ElMessage, type FormInstance } from 'element-plus';
 import { User, Plus, Search } from '@element-plus/icons-vue';
@@ -31,7 +31,10 @@ const EMPLOYMENT_STATUS: Record<EmploymentStatus, { pill: string; label: string 
   RESIGNED: { pill: 'is-info', label: 'sysStatus.resigned' },
 };
 
+let loadSeq = 0;
+
 const load = async () => {
+  const seq = ++loadSeq;
   loading.value = true;
   try {
     const res = await hrmApi.listEmployees({
@@ -41,12 +44,14 @@ const load = async () => {
       pageNum: query.pageNum,
       pageSize: query.pageSize,
     });
+    // 仅采纳最后一次查询的响应，避免慢请求覆盖新的筛选结果。
+    if (seq !== loadSeq) return;
     rows.value = res.items;
     total.value = res.total;
   } catch (e) {
-    ElMessage.error((e as Error).message || t('error.server'));
+    if (seq === loadSeq) ElMessage.error((e as Error).message || t('error.server'));
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) loading.value = false;
   }
 };
 
@@ -60,19 +65,26 @@ const editVisible = ref(false);
 const editLoading = ref(false);
 const editing = ref<{ id: string; employeeNo: string; version: number } | null>(null);
 const editForm = reactive({ name: '' });
+let editLoadSeq = 0;
 
 const openEdit = async (row: EmployeeSummary) => {
+  const seq = ++editLoadSeq;
   editVisible.value = true;
   editLoading.value = true;
+  editing.value = null;
   try {
     const detail = await hrmApi.getEmployee(row.id);
+    // 连续点击不同员工时丢弃过期详情，避免编辑到上一位员工的数据。
+    if (seq !== editLoadSeq) return;
     editing.value = { id: detail.id, employeeNo: detail.employeeNo, version: detail.version };
     editForm.name = detail.name;
   } catch (e) {
-    ElMessage.error((e as Error).message || t('error.server'));
-    editVisible.value = false;
+    if (seq === editLoadSeq) {
+      ElMessage.error((e as Error).message || t('error.server'));
+      editVisible.value = false;
+    }
   } finally {
-    editLoading.value = false;
+    if (seq === editLoadSeq) editLoading.value = false;
   }
 };
 
@@ -99,9 +111,21 @@ const onboardVisible = ref(false);
 const onboardLoading = ref(false);
 const onboardRef = ref<FormInstance>();
 const positions = ref<Array<{ id: string; displayName: string; orgId: string }>>([]);
+const positionsLoading = ref(false);
+let positionsSeq = 0;
+let suppressOrgWatch = false;
+
+/** 生成本地日期 YYYY-MM-DD，避免 toISOString 的 UTC 时区偏移导致日期减一天。 */
+const formatLocalDate = (date = new Date()): string => {
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+};
+
+/** 读取日期字段时只截取日期部分，不做时区换算。 */
+const toDateOnly = (value: string | null | undefined): string => (value ? String(value).slice(0, 10) : '');
 
 const onboardForm = reactive({
-  effectiveDate: new Date().toISOString().slice(0, 10),
+  effectiveDate: formatLocalDate(),
   employeeNo: '',
   name: '',
   orgId: '',
@@ -121,20 +145,42 @@ const onboardRules = {
 
 const openOnboard = async () => {
   onboardVisible.value = true;
+  onboardForm.effectiveDate = formatLocalDate();
+  onboardForm.positionId = '';
+  suppressOrgWatch = true;
   onboardForm.orgId = query.orgId || '';
-  if (orgTree.value.length) {
-    const first = orgTree.value[0]!;
-    await loadPositions(first.id);
-    onboardForm.positionId = positions.value[0]?.id ?? '';
+  suppressOrgWatch = false;
+  // 有选中组织按该组织加载岗位，否则加载全量岗位，不再固定取首个根组织。
+  await loadPositions(onboardForm.orgId || undefined);
+};
+
+/** 按组织加载岗位；orgId 为空时加载全量岗位，并用序列号丢弃过期响应。 */
+const loadPositions = async (orgId?: string) => {
+  const seq = ++positionsSeq;
+  positions.value = [];
+  onboardForm.positionId = '';
+  positionsLoading.value = true;
+  try {
+    const res = await hrmApi.listPositions({ orgId: orgId || undefined, pageSize: 50 });
+    if (seq !== positionsSeq) return;
+    positions.value = res.items;
+    if (res.items.length === 1) onboardForm.positionId = res.items[0]!.id;
+  } catch (e) {
+    if (seq === positionsSeq) ElMessage.error((e as Error).message || t('error.server'));
+  } finally {
+    if (seq === positionsSeq) positionsLoading.value = false;
   }
 };
 
-const loadPositions = async (orgId: string) => {
-  positions.value = [];
-  onboardForm.positionId = '';
-  const res = await hrmApi.listPositions({ orgId, pageSize: 50 });
-  positions.value = res.items;
-};
+// 录入弹窗内切换或清空组织时重新加载岗位；打开弹窗时的初始化由 openOnboard 负责。
+watch(
+  () => onboardForm.orgId,
+  (orgId) => {
+    if (!onboardVisible.value || suppressOrgWatch) return;
+    void loadPositions(orgId || undefined);
+  },
+  { flush: 'sync' },
+);
 
 const submitOnboard = async () => {
   const valid = await onboardRef.value?.validate().then(() => true).catch(() => false);
@@ -233,7 +279,9 @@ onMounted(async () => {
               </span>
             </template>
           </el-table-column>
-          <el-table-column prop="validFrom" label="生效日" width="110" />
+          <el-table-column prop="validFrom" label="生效日" width="110">
+            <template #default="{ row }">{{ toDateOnly(row.validFrom) }}</template>
+          </el-table-column>
           <el-table-column :label="t('common.operation')" width="90" fixed="right">
             <template #default="{ row }">
               <el-button link type="primary" @click="openEdit(row)">{{ t('common.edit') }}</el-button>
@@ -307,13 +355,12 @@ onMounted(async () => {
                 node-key="id"
                 check-strictly
                 style="width:100%;"
-                @node-click="(n: OrganizationNode) => loadPositions(n.id)"
               />
             </el-form-item>
           </el-col>
           <el-col :span="12">
             <el-form-item :label="t('hrm.employee.position')" prop="positionId">
-              <el-select v-model="onboardForm.positionId" style="width:100%;" :disabled="!onboardForm.orgId">
+              <el-select v-model="onboardForm.positionId" style="width:100%;" :loading="positionsLoading">
                 <el-option v-for="p in positions" :key="p.id" :value="p.id" :label="p.displayName" />
               </el-select>
             </el-form-item>

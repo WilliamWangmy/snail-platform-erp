@@ -2,6 +2,7 @@ package com.snail.platform.iam.infrastructure.web.menu;
 
 import com.snail.platform.framework.core.response.ApiResponse;
 import com.snail.platform.framework.security.context.SecurityContextFacade;
+import com.snail.platform.framework.security.permission.NoPermissionRequired;
 import com.snail.platform.framework.security.permission.RequiresPermission;
 import com.snail.platform.iam.api.dto.menu.MenuCreateRequest;
 import com.snail.platform.iam.api.dto.menu.MenuTreeNode;
@@ -65,6 +66,7 @@ public class MenuController {
      *
      * @return 可见树节点清单
      */
+    @NoPermissionRequired
     @GetMapping("/my")
     public ApiResponse<List<MenuTreeNode>> my() {
         // 主体缺失（未认证）时交由安全层拒绝；此端点在过滤链之后可达则必有主体

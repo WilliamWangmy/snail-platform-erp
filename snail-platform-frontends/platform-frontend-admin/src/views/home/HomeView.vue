@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import { markRaw } from 'vue';
@@ -8,7 +8,7 @@ import { User, OfficeBuilding, Key, Stamp, DataAnalysis, Plus } from '@element-p
 import { hrmApi } from '@/api/hrm';
 import { iamApi } from '@/api/iam';
 import { useAuthStore } from '@/stores/auth';
-import type { OrganizationNode } from '@/api/types';
+import type { OrgHeadcount, OrganizationNode } from '@/api/types';
 
 const { t } = useI18n();
 const router = useRouter();
@@ -121,11 +121,16 @@ const resize = () => {
 onMounted(async () => {
   window.addEventListener('resize', resize);
   try {
+    // 按权限条件请求首页数据：无权限的管理接口直接跳过，避免 403 干扰普通用户。
+    const canReport = auth.has('hrm:report:view');
+    const canRole = auth.has('iam:role:view');
+    const canOrg = auth.has('hrm:org:view');
+    const canAccount = auth.has('iam:account:view');
     const [headcount, roles, orgs, accounts] = await Promise.all([
-      hrmApi.orgHeadcount(),
-      iamApi.listRoles().catch(() => []),
-      hrmApi.orgTree().catch(() => [] as OrganizationNode[]),
-      iamApi.listAccounts({ pageNum: 1, pageSize: 1 }).catch(() => null),
+      canReport ? hrmApi.orgHeadcount().catch(() => [] as OrgHeadcount[]) : Promise.resolve([] as OrgHeadcount[]),
+      canRole ? iamApi.listRoles().catch(() => []) : Promise.resolve([]),
+      canOrg ? hrmApi.orgTree().catch(() => [] as OrganizationNode[]) : Promise.resolve([] as OrganizationNode[]),
+      canAccount ? iamApi.listAccounts({ pageNum: 1, pageSize: 1 }).catch(() => null) : Promise.resolve(null),
     ]);
     orgTree.value = orgs;
     headcounts.value = headcount.map((h) => ({ ...h, orgName: orgNameOf(h.orgId) }));
@@ -153,12 +158,15 @@ onBeforeUnmount(() => {
   donutChart?.dispose();
 });
 
-const quicks = [
-  { path: '/hrm/org', key: 'org', icon: OfficeBuilding },
-  { path: '/hrm/employee', key: 'employee', icon: User },
-  { path: '/iam/role', key: 'role', icon: Stamp },
-  { path: '/iam/account', key: 'account', icon: Key },
-];
+/** 快捷入口仅展示当前用户有权限访问的页面，避免点击后落入 403。 */
+const quicks = computed(() =>
+  [
+    { path: '/hrm/org', key: 'org', icon: OfficeBuilding, permission: 'hrm:org:view' },
+    { path: '/hrm/employee', key: 'employee', icon: User, permission: 'hrm:employee:view' },
+    { path: '/iam/role', key: 'role', icon: Stamp, permission: 'iam:role:view' },
+    { path: '/iam/account', key: 'account', icon: Key, permission: 'iam:account:view' },
+  ].filter((q) => auth.has(q.permission)),
+);
 
 const todos = ref([
   { pill: 'warning', label: t('sysStatus.probation'), text: t('home.welcome') },

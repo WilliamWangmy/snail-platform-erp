@@ -36,6 +36,15 @@ export interface LoginMethodsResponse {
   methods: LoginMethod[];
 }
 
+export interface CallbackResponse {
+  accountId: string;
+  displayName: string;
+  forcePasswordChange: boolean;
+  expiresIn: number;
+  accessToken: string;
+  tokenType: 'Bearer';
+}
+
 export interface MeView {
   accountId: string;
   username: string;

@@ -23,6 +23,8 @@ public final class SnailTenantLineHandler implements TenantLineHandler {
     private final TenantTablePolicy tablePolicy;
     /** 当前线程受控跨租户作用域绑定的目标租户 ID；仅在 runWithTenant 内生效。 */
     private final ThreadLocal<Long> scopedTenantId = new ThreadLocal<>();
+    /** 当前线程是否正在处理已判定为受保护表的写入，避免限定表名末段命中白名单时被父类跳过。 */
+    private final ThreadLocal<Boolean> forceProtectedTable = new ThreadLocal<>();
 
     /**
      * 创建处理器。
@@ -111,7 +113,33 @@ public final class SnailTenantLineHandler implements TenantLineHandler {
      */
     @Override
     public boolean ignoreTable(String tableName) {
+        // 写入入口已按完整表引用（含 Schema 限定）判定为受保护表时，父类不能再按末段表名跳过注入。
+        if (Boolean.TRUE.equals(forceProtectedTable.get())) {
+            return false;
+        }
         return tablePolicy.isPlatformTable(tableName);
+    }
+
+    /**
+     * 在已确认受保护表的写入路径上暂时关闭按表名忽略的判断，执行结束或异常后恢复原状态。
+     *
+     * @param action 依赖父类租户改写逻辑执行的动作
+     * @param <T> 返回值类型
+     * @return 动作返回值
+     */
+    <T> T runForProtectedTable(Supplier<T> action) {
+        // 保存外层状态，支持嵌套调用后精确恢复，避免线程池复用残留。
+        Boolean previous = forceProtectedTable.get();
+        forceProtectedTable.set(Boolean.TRUE);
+        try {
+            return action.get();
+        } finally {
+            if (previous == null) {
+                forceProtectedTable.remove();
+            } else {
+                forceProtectedTable.set(previous);
+            }
+        }
     }
 
     /**

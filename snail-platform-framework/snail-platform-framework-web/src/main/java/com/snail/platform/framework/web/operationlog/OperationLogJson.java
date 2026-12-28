@@ -11,7 +11,7 @@ import tools.jackson.databind.node.ObjectNode;
 /**
  * 操作日志 JSON 工具：参数转 JSON 树并按字段名掩码。
  *
- * <p>使用框架统一 Jackson 3（tools.jackson）；序列化失败降级为 toString，绝不向上抛。</p>
+ * <p>使用框架统一 Jackson 3（tools.jackson）；序列化失败仅输出固定占位符，绝不泄露原始对象文本。</p>
  */
 final class OperationLogJson {
 
@@ -26,7 +26,7 @@ final class OperationLogJson {
     }
 
     /**
-     * 序列化单参并掩码；失败降级为 String.valueOf。
+     * 序列化单参并掩码；失败时返回固定占位符，避免 toString 中的敏感信息绕过掩码。
      *
      * @param arg 参数值
      * @param masked 掩码字段名集合（不区分大小写 contains 命中）
@@ -41,7 +41,7 @@ final class OperationLogJson {
             mask(tree, masked);
             return MAPPER.writeValueAsString(tree);
         } catch (Exception degraded) {
-            return quote(String.valueOf(arg));
+            return "\"***\"";
         }
     }
 
@@ -52,7 +52,16 @@ final class OperationLogJson {
      * @param masked 掩码字段名集合
      */
     private static void mask(JsonNode node, Set<String> masked) {
-        if (node == null || node.getNodeType() != JsonNodeType.OBJECT) {
+        if (node == null) {
+            return;
+        }
+        if (node.getNodeType() == JsonNodeType.ARRAY) {
+            for (int i = 0; i < node.size(); i++) {
+                mask(node.get(i), masked);
+            }
+            return;
+        }
+        if (node.getNodeType() != JsonNodeType.OBJECT) {
             return;
         }
         ObjectNode object = (ObjectNode) node;
@@ -84,13 +93,4 @@ final class OperationLogJson {
         return false;
     }
 
-    /**
-     * 简单引号包裹降级文本。
-     *
-     * @param text 原文
-     * @return 带引号文本
-     */
-    private static String quote(String text) {
-        return "\"" + text.replace("\"", "'") + "\"";
-    }
 }

@@ -115,9 +115,10 @@ public final class FlywayMigrationRegistrar {
         ModuleDataAccess access = dataSources.require(moduleId);
         long started = System.nanoTime();
         try {
-            // 通过模块逻辑数据源迁移，借出的连接同样会绑定该模块的主 Schema。
+            // 迁移使用未绑定目标 Schema 的原始数据源，空库首次启动时才能先建 Schema 再迁移；
+            // Flyway 会按 schemas 创建缺失 Schema，运行期读写仍走绑定 Schema 的模块逻辑数据源。
             var configuration = Flyway.configure()
-                    .dataSource(access.dataSource())
+                    .dataSource(dataSources.migrationDataSource(moduleId))
                     .locations(locations.toArray(String[]::new))
                     .schemas(effectiveSchemas.toArray(String[]::new))
                     .defaultSchema(primary)

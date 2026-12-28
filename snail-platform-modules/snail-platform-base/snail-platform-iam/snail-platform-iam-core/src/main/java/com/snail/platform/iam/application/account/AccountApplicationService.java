@@ -16,9 +16,11 @@ import com.snail.platform.iam.api.error.IamErrorCode;
 import com.snail.platform.iam.api.event.AccountSnapshot;
 import com.snail.platform.iam.api.event.IamEventTypes;
 import com.snail.platform.iam.application.audit.IamAuditWriter;
+import com.snail.platform.iam.application.audit.IamAuditJson;
 import com.snail.platform.iam.config.IamTenantContext;
 import com.snail.platform.iam.config.IamTransactions;
 import com.snail.platform.iam.infrastructure.event.IamEventPublisher;
+import com.snail.platform.iam.infrastructure.auth.AccountTokenRevocationStore;
 import com.snail.platform.iam.infrastructure.keycloak.KeycloakAdminClient;
 import com.snail.platform.iam.infrastructure.convert.AccountConverter;
 import com.snail.platform.iam.infrastructure.persistence.mapper.account.AccountMapper;
@@ -57,6 +59,8 @@ public class AccountApplicationService {
     private final IamAuditWriter audit;
     /** 安全上下文门面提供者，取当前操作者主体（ObjectProvider 延迟解析）。 */
     private final ObjectProvider<SecurityContextFacade> securityContextProvider;
+    /** 账号令牌吊销存储，停用/锁定后使既有访问令牌立即失效。 */
+    private final AccountTokenRevocationStore tokenRevocations;
 
     /**
      * 创建账号应用服务。
@@ -68,6 +72,7 @@ public class AccountApplicationService {
      * @param accountConverter 账号映射器
      * @param audit 审计写入器
      * @param securityContextProvider 安全上下文门面提供者
+     * @param tokenRevocations 账号令牌吊销存储
      * @param persistence 模块级 Mapper 获取入口
      */
     public AccountApplicationService(IamPersistence persistence,
@@ -75,9 +80,10 @@ public class AccountApplicationService {
                         IamTenantContext tenantContext,
                         IamEventPublisher events,
                         KeycloakAdminClient keycloak,
-                        AccountConverter accountConverter,
-                        IamAuditWriter audit,
-                        ObjectProvider<SecurityContextFacade> securityContextProvider) {
+                         AccountConverter accountConverter,
+                         IamAuditWriter audit,
+                         ObjectProvider<SecurityContextFacade> securityContextProvider,
+                         AccountTokenRevocationStore tokenRevocations) {
         this.persistence = persistence;
         this.transactions = transactions;
         this.tenantContext = tenantContext;
@@ -86,6 +92,7 @@ public class AccountApplicationService {
         this.accountConverter = accountConverter;
         this.audit = audit;
         this.securityContextProvider = securityContextProvider;
+        this.tokenRevocations = tokenRevocations;
     }
 
     /**
@@ -145,7 +152,8 @@ public class AccountApplicationService {
             events.publish(IamEventTypes.ACCOUNT_CREATED, tenantId, po.getId(),
                     new AccountSnapshot(po.getId(), tenantId, po.getStatus(), po.getAccountType(), po.getEmployeeId()));
             audit.writeTenantEvent("ACCOUNT_CREATED", po.getId(), operatorSubject(), null, "SUCCESS",
-                    "{\"username\":\"" + po.getUsername() + "\",\"accountType\":\"" + po.getAccountType() + "\"}");
+                    "{\"username\":\"" + IamAuditJson.escape(po.getUsername()) + "\",\"accountType\":\""
+                            + IamAuditJson.escape(po.getAccountType()) + "\"}");
             return accountConverter.toView(po);
         });
     }
@@ -210,7 +218,7 @@ public class AccountApplicationService {
             }
             AccountPo refreshed = requireAccount(tenantId, id);
             audit.writeTenantEvent("ACCOUNT_UPDATED", id, operatorSubject(), null, "SUCCESS",
-                    "{\"displayName\":\"" + request.displayName().trim() + "\"}");
+                    "{\"displayName\":\"" + IamAuditJson.escape(request.displayName().trim()) + "\"}");
             return accountConverter.toView(refreshed);
         });
     }
@@ -263,10 +271,12 @@ public class AccountApplicationService {
      */
     public AccountView unlock(long id, Integer version,
                               CredentialApplicationService credentialService) {
-        AccountView view = changeStatus(id, version, AccountStatus.ACTIVE);
-        // 解锁同时清零失败计数与锁定时刻，避免到期前的残余锁定
-        credentialService.clearLockOnUnlock(view.id());
-        return view;
+        // 状态与凭据计数必须同事务提交，避免只解锁账号或只清零计数的半成功状态
+        return transactions.execute(() -> {
+            AccountView view = changeStatus(id, version, AccountStatus.ACTIVE);
+            credentialService.clearLockOnUnlock(view.id());
+            return view;
+        });
     }
 
     /**
@@ -288,6 +298,10 @@ public class AccountApplicationService {
             }
             // Keycloak 联动失败不回滚状态（降级路径返回 null），由审计与对账收敛
             keycloak.setUserEnabled(po.getKeycloakSub(), target == AccountStatus.ACTIVE);
+            if (target != AccountStatus.ACTIVE) {
+                // 停用/锁定/待激活状态不允许继续使用既有访问令牌
+                tokenRevocations.revokeAccountTokens(tenantId, id, now);
+            }
             events.publish(IamEventTypes.ACCOUNT_STATUS_CHANGED, tenantId, id,
                     new AccountSnapshot(id, tenantId, target.name(), po.getAccountType(), po.getEmployeeId()));
             audit.writeTenantEvent("ACCOUNT_STATUS_CHANGED", id, operatorSubject(), null, "SUCCESS",

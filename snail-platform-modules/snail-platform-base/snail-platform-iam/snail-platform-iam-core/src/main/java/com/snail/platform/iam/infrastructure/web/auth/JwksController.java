@@ -2,6 +2,7 @@ package com.snail.platform.iam.infrastructure.web.auth;
 
 import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jose.jwk.JWKSet;
+import com.snail.platform.framework.security.permission.NoPermissionRequired;
 import com.snail.platform.iam.infrastructure.auth.PlatformTokenIssuer;
 import java.util.Map;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -32,6 +33,7 @@ public class JwksController {
      *
      * @return JWKS 文档
      */
+    @NoPermissionRequired
     @GetMapping(value = "/.well-known/jwks", produces = "application/json")
     public Map<String, Object> jwks() {
         // JWKSet 序列化仅含公钥参数，无私钥泄露面

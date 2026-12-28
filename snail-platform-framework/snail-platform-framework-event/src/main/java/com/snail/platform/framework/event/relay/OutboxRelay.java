@@ -17,6 +17,7 @@ import com.snail.platform.framework.event.subscribe.EventSubscription;
 import com.snail.platform.framework.event.subscribe.EventSubscriptionRegistry;
 import com.snail.platform.framework.event.subscribe.InboxRepository;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -26,8 +27,12 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.random.RandomGenerator;
 import org.slf4j.Logger;
@@ -62,6 +67,8 @@ public final class OutboxRelay implements AutoCloseable {
     private final Clock clock;
     /** 有界分发线程池。 */
     private final ThreadPoolExecutor workers;
+    /** 单线程后台续租调度器，为长任务周期性续期 PROCESSING 租约。 */
+    private final ScheduledExecutorService leaseRenewer;
     /** 作用域恢复失败后停止继续复用的失败关闭标记。 */
     private volatile boolean poisoned;
     /** 最近一次完整成功中继的时刻；尚未成功时为空。 */
@@ -108,6 +115,8 @@ public final class OutboxRelay implements AutoCloseable {
                 workersCount, workersCount, 0L, TimeUnit.MILLISECONDS,
                 new ArrayBlockingQueue<>(Math.max(1, properties.getRelay().getBatchSize())),
                 daemonFactory(), new ThreadPoolExecutor.CallerRunsPolicy());
+        this.leaseRenewer = Executors.newSingleThreadScheduledExecutor(
+                daemonFactory("snail-event-relay-lease-"));
     }
 
     /**
@@ -164,17 +173,27 @@ public final class OutboxRelay implements AutoCloseable {
     }
 
     private void process(EventModuleResources producer, ClaimedDelivery claimed) {
+        LeaseRenewal renewal = startLeaseRenewal(producer, claimed);
+        try {
+            processClaimed(producer, claimed);
+        } finally {
+            // 状态回写或异常处理后立即停止该任务的续租，避免无意义的后台更新。
+            renewal.stop();
+        }
+    }
+
+    private void processClaimed(EventModuleResources producer, ClaimedDelivery claimed) {
         OutboxRepository producerRepo = new OutboxRepository(producer.jdbcTemplate());
         Instant now = Instant.now(clock);
         EventSubscription<?> subscription = subscriptions.find(claimed.consumerName()).orElse(null);
         if (subscription == null
                 || !subscription.eventType().equals(claimed.eventType())
                 || subscription.version() != claimed.eventVersion()) {
-            producerRepo.dead(claimed, now, "EventContractException:missing-or-mismatched-subscription");
+            markDead(producerRepo, claimed, now, "EventContractException:missing-or-mismatched-subscription");
             return;
         }
         if (claimed.scope() == EventScope.TENANT && tenantContext == null) {
-            producerRepo.dead(claimed, now, "EventContractException:missing-tenant-context");
+            markDead(producerRepo, claimed, now, "EventContractException:missing-tenant-context");
             return;
         }
         EventEnvelope<Object> event;
@@ -185,12 +204,12 @@ public final class OutboxRelay implements AutoCloseable {
                     claimed.scope(), claimed.tenantId(), claimed.traceId(), claimed.locale(),
                     claimed.aggregateId(), decoded);
         } catch (EventContractException e) {
-            producerRepo.dead(claimed, now, safeError(e));
+            markDead(producerRepo, claimed, now, safeError(e));
             return;
         }
         EventModuleResources consumer = modules.get(subscription.moduleId());
         if (consumer == null) {
-            producerRepo.dead(claimed, now, "EventContractException:missing-consumer-module");
+            markDead(producerRepo, claimed, now, "EventContractException:missing-consumer-module");
             return;
         }
         String previousTrace = TraceContext.capture();
@@ -276,21 +295,91 @@ public final class OutboxRelay implements AutoCloseable {
         Instant now = Instant.now(clock);
         boolean permanent = fatal
                 || failure instanceof EventPermanentException
-                || failure instanceof EventContractException
-                || failure instanceof SecurityException;
+                || failure instanceof EventContractException;
         String error = safeError(failure);
         if (permanent || claimed.attemptCount() >= properties.getRetry().getMaxAttempts()) {
-            repository.dead(claimed, now, error);
-            LOGGER.warn("event delivery failed, eventId={}, eventType={}, version={}, consumer={}, attempt={}, result=DEAD, error={}, traceId={}",
+            boolean recorded = repository.dead(claimed, now, error);
+            LOGGER.warn("event delivery failed, eventId={}, eventType={}, version={}, consumer={}, attempt={}, result=DEAD, recorded={}, error={}, traceId={}",
                     claimed.eventId(), claimed.eventType(), claimed.eventVersion(), claimed.consumerName(),
-                    claimed.attemptCount(), error, claimed.traceId());
+                    claimed.attemptCount(), recorded, error, claimed.traceId());
             return;
         }
         Instant next = retryPolicy.nextAttempt(now, claimed.attemptCount(), RandomGenerator.getDefault());
-        repository.retry(claimed, now, next, error);
-        LOGGER.warn("event delivery failed, eventId={}, eventType={}, version={}, consumer={}, attempt={}, result=RETRY_WAIT, error={}, traceId={}",
+        boolean recorded = repository.retry(claimed, now, next, error);
+        LOGGER.warn("event delivery failed, eventId={}, eventType={}, version={}, consumer={}, attempt={}, result=RETRY_WAIT, recorded={}, error={}, traceId={}",
                 claimed.eventId(), claimed.eventType(), claimed.eventVersion(), claimed.consumerName(),
-                claimed.attemptCount(), error, claimed.traceId());
+                claimed.attemptCount(), recorded, error, claimed.traceId());
+    }
+
+    /** 契约或状态机直接判死时同样校验 owner/lease 栅栏，回写被拒绝只告警不覆盖新持有者。 */
+    private void markDead(OutboxRepository repository, ClaimedDelivery claimed, Instant now, String error) {
+        if (!repository.dead(claimed, now, error)) {
+            LOGGER.warn("event delivery dead-letter rejected by owner lease fence, eventId={}, consumer={}, error={}",
+                    claimed.eventId(), claimed.consumerName(), error);
+        }
+    }
+
+    /** 启动长任务租约续期；间隔为租约时长的三分之一，保证在到期前至少完成两次续租尝试。 */
+    private LeaseRenewal startLeaseRenewal(EventModuleResources producer, ClaimedDelivery claimed) {
+        Duration leaseDuration = properties.getRelay().getLeaseDuration();
+        long intervalMillis = Math.max(1L, leaseDuration.toMillis() / 3L);
+        LeaseRenewal renewal = new LeaseRenewal(producer, claimed, leaseDuration);
+        renewal.future = leaseRenewer.scheduleWithFixedDelay(
+                renewal::renew, intervalMillis, intervalMillis, TimeUnit.MILLISECONDS);
+        return renewal;
+    }
+
+    /** 单个投递任务的续租句柄；使用生产者模块自己的事务管理器在独立短事务中续期。 */
+    private final class LeaseRenewal {
+
+        /** 生产者模块资源。 */
+        private final EventModuleResources producer;
+        /** 当前持有的投递任务。 */
+        private final ClaimedDelivery claimed;
+        /** 每次续期使用的租约时长。 */
+        private final Duration leaseDuration;
+        /** 任务仍在处理中时为 true，停止后不再发起续租。 */
+        private final AtomicBoolean active = new AtomicBoolean(true);
+        /** 定时调度句柄，用于处理结束或关闭时取消。 */
+        private volatile ScheduledFuture<?> future;
+
+        private LeaseRenewal(EventModuleResources producer, ClaimedDelivery claimed, Duration leaseDuration) {
+            this.producer = producer;
+            this.claimed = claimed;
+            this.leaseDuration = leaseDuration;
+        }
+
+        private void renew() {
+            if (!active.get()) {
+                return;
+            }
+            try {
+                Instant now = Instant.now(clock);
+                OutboxRepository repository = new OutboxRepository(producer.jdbcTemplate());
+                Boolean renewed = requiresNew(producer.transactionManager()).execute(
+                        status -> repository.renewLease(claimed, now, leaseDuration));
+                if (!Boolean.TRUE.equals(renewed) && active.get()) {
+                    // 任务仍在处理但续租被 owner/lease 栅栏拒绝，说明持有权已丢失，停止后续续期。
+                    active.set(false);
+                    LOGGER.warn("event delivery lease renewal rejected by owner lease fence, eventId={}, consumer={}",
+                            claimed.eventId(), claimed.consumerName());
+                }
+            } catch (RuntimeException failure) {
+                // 单次续租失败不打断业务处理，下一周期重试；租约过期后状态回写仍受 owner 栅栏保护。
+                if (active.get()) {
+                    LOGGER.warn("event delivery lease renewal failed, eventId={}, consumer={}, error={}",
+                            claimed.eventId(), claimed.consumerName(), safeError(failure));
+                }
+            }
+        }
+
+        private void stop() {
+            active.set(false);
+            ScheduledFuture<?> scheduled = future;
+            if (scheduled != null) {
+                scheduled.cancel(false);
+            }
+        }
     }
 
     private static String safeError(Throwable failure) {
@@ -356,9 +445,13 @@ public final class OutboxRelay implements AutoCloseable {
     }
 
     private static java.util.concurrent.ThreadFactory daemonFactory() {
+        return daemonFactory("snail-event-relay-");
+    }
+
+    private static java.util.concurrent.ThreadFactory daemonFactory(String prefix) {
         AtomicInteger sequence = new AtomicInteger();
         return runnable -> {
-            Thread thread = new Thread(runnable, "snail-event-relay-" + sequence.incrementAndGet());
+            Thread thread = new Thread(runnable, prefix + sequence.incrementAndGet());
             thread.setDaemon(true);
             return thread;
         };
@@ -378,6 +471,9 @@ public final class OutboxRelay implements AutoCloseable {
         } catch (InterruptedException e) {
             workers.shutdownNow();
             Thread.currentThread().interrupt();
+        } finally {
+            // 处理线程全部退出后再停止续租调度，避免关闭排空期间活跃任务失去租约保护。
+            leaseRenewer.shutdownNow();
         }
     }
 

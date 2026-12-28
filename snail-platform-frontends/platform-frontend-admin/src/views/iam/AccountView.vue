@@ -27,15 +27,18 @@ const ACCOUNT_STATUS: Record<AccountStatus, { pill: string; label: string }> = {
   ACTIVE: { pill: 'is-success', label: 'sysStatus.enabled' },
   LOCKED: { pill: 'is-warning', label: 'sysStatus.locked' },
   DISABLED: { pill: 'is-info', label: 'sysStatus.disabled' },
-  PENDING_ACTIVATION: { pill: 'is-primary', label: '待激活' },
+  PENDING_ACTIVATION: { pill: 'is-primary', label: 'sysStatus.pendingActivation' },
 };
 
 const ACCOUNT_TYPE: Record<AccountType, string> = {
-  LOCAL: '本地',
-  EXTERNAL: '外部',
+  LOCAL: 'iam.account.local',
+  EXTERNAL: 'iam.account.external',
 };
 
+let loadSeq = 0;
+
 const load = async () => {
+  const seq = ++loadSeq;
   loading.value = true;
   try {
     const res: PageResult<AccountView> = await iamApi.listAccounts({
@@ -45,12 +48,14 @@ const load = async () => {
       pageNum: query.pageNum,
       pageSize: query.pageSize,
     });
+    // 仅采纳最后一次查询的响应，避免慢请求覆盖新的筛选结果。
+    if (seq !== loadSeq) return;
     rows.value = res.items;
     total.value = res.total;
   } catch (e) {
-    ElMessage.error((e as Error).message || t('error.server'));
+    if (seq === loadSeq) ElMessage.error((e as Error).message || t('error.server'));
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) loading.value = false;
   }
 };
 
@@ -67,7 +72,8 @@ const withConfirm = async (message: string, fn: () => Promise<unknown>) => {
     ElMessage.success(t('common.success'));
     await load();
   } catch (e) {
-    if ((e as Error).name !== 'ElMessageBoxCancel') {
+    const name = (e as { name?: string } | null)?.name;
+    if (name !== 'ElMessageBoxCancel' && e !== 'cancel' && e !== 'close') {
       ElMessage.error((e as Error).message || t('error.server'));
     }
   }
@@ -85,10 +91,68 @@ const unlock = (row: AccountView) =>
   withConfirm(t('iam.account.unlock') + '：' + row.username + '？', () =>
     iamApi.setAccountStatus(row.id, 'unlock', row.version));
 
-/** 管理员重置（POST /admin/accounts/{id}/password/reset；version 为凭据行版本，后端以账号视图 version 对账） */
-const resetPassword = (row: AccountView) =>
-  withConfirm(`${t('iam.account.resetPwdTitle', { name: row.username })}（重置后下次登录需修改密码）`, () =>
-    iamApi.resetPassword(row.id, row.version));
+/** 管理员重置返回的一次性临时密码：只保存在内存弹窗中，不写日志、不持久化。 */
+const resetVisible = ref(false);
+const resetLoading = ref(false);
+const resetTargetName = ref('');
+const tempPassword = ref('');
+
+/** 关闭弹窗时清空临时密码，避免继续残留在内存与 DOM 中。 */
+const clearTempPassword = () => {
+  tempPassword.value = '';
+  resetTargetName.value = '';
+};
+
+/** 复制临时密码；非安全上下文下回退到临时 textarea 复制。 */
+const copyTempPassword = async () => {
+  const value = tempPassword.value;
+  if (!value) return;
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(value);
+    } else {
+      const textarea = document.createElement('textarea');
+      textarea.value = value;
+      textarea.setAttribute('readonly', '');
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      const copied = document.execCommand('copy');
+      document.body.removeChild(textarea);
+      if (!copied) throw new Error('copy failed');
+    }
+    ElMessage.success(t('iam.account.copyOk'));
+  } catch {
+    ElMessage.warning(t('iam.account.copyFailed'));
+  }
+};
+
+/** 管理员重置（POST /admin/accounts/{id}/password/reset；version 为凭据行版本，后端以账号视图 version 对账）。 */
+const resetPassword = async (row: AccountView) => {
+  if (resetLoading.value) return;
+  try {
+    await ElMessageBox.confirm(
+      `${t('iam.account.resetPwdTitle', { name: row.username })}（${t('iam.account.resetPwdHint')}）`,
+      t('common.tip'),
+      { type: 'warning' },
+    );
+  } catch {
+    return;
+  }
+  resetLoading.value = true;
+  try {
+    const password = await iamApi.resetPassword(row.id, row.version);
+    resetTargetName.value = row.username;
+    tempPassword.value = password;
+    resetVisible.value = true;
+    await load();
+  } catch (e) {
+    ElMessage.error((e as Error).message || t('error.server'));
+  } finally {
+    resetLoading.value = false;
+  }
+};
 
 onMounted(load);
 </script>
@@ -110,7 +174,7 @@ onMounted(load);
             </el-form-item>
             <el-form-item :label="t('iam.account.accountType')">
               <el-select v-model="query.accountType" clearable style="width:100%;">
-                <el-option v-for="(v, k) in ACCOUNT_TYPE" :key="k" :value="k" :label="v" />
+                <el-option v-for="(v, k) in ACCOUNT_TYPE" :key="k" :value="k" :label="t(v)" />
               </el-select>
             </el-form-item>
           </div>
@@ -135,7 +199,7 @@ onMounted(load);
           </el-table-column>
           <el-table-column prop="displayName" :label="t('iam.account.displayName')" min-width="120" />
           <el-table-column :label="t('iam.account.accountType')" width="90">
-            <template #default="{ row }"><span class="cell-muted">{{ ACCOUNT_TYPE[row.accountType as AccountType] }}</span></template>
+            <template #default="{ row }"><span class="cell-muted">{{ t(ACCOUNT_TYPE[row.accountType as AccountType]) }}</span></template>
           </el-table-column>
           <el-table-column :label="t('common.status')" width="110">
             <template #default="{ row }">
@@ -151,7 +215,7 @@ onMounted(load);
               <el-button v-if="row.status === 'ACTIVE'" link type="warning" @click="disable(row)">{{ t('common.disable') }}</el-button>
               <el-button v-if="row.status === 'DISABLED'" link type="success" @click="enable(row)">{{ t('common.enable') }}</el-button>
               <el-button v-if="row.status === 'LOCKED'" link type="primary" :icon="Unlock" @click="unlock(row)">{{ t('iam.account.unlock') }}</el-button>
-              <el-button link type="primary" :icon="Lock" @click="resetPassword(row)">{{ t('iam.account.resetPwd') }}</el-button>
+              <el-button link type="primary" :icon="Lock" :loading="resetLoading" @click="resetPassword(row)">{{ t('iam.account.resetPwd') }}</el-button>
             </template>
           </el-table-column>
           <template #empty>
@@ -172,5 +236,38 @@ onMounted(load);
         />
       </div>
     </div>
+
+    <!-- 一次性临时密码弹窗：仅展示本次重置接口返回值 -->
+    <el-dialog
+      v-model="resetVisible"
+      :title="t('iam.account.resetPwdResultTitle')"
+      width="500px"
+      :close-on-click-modal="false"
+      @closed="clearTempPassword"
+    >
+      <el-alert :title="t('iam.account.tempPasswordNotice')" type="warning" show-icon :closable="false" style="margin-bottom:16px;" />
+      <div class="form-hint">{{ t('iam.account.resetTarget', { name: resetTargetName }) }}</div>
+      <div class="temp-password">{{ tempPassword }}</div>
+      <template #footer>
+        <el-button @click="resetVisible = false">{{ t('common.close') }}</el-button>
+        <el-button type="primary" @click="copyTempPassword">{{ t('iam.account.copy') }}</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
+
+<style scoped>
+.temp-password {
+  margin-top: 8px;
+  padding: 12px 16px;
+  border: 1px solid var(--el-border-color);
+  border-radius: 8px;
+  background: var(--el-fill-color-light);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  word-break: break-all;
+  user-select: all;
+}
+</style>

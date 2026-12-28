@@ -234,8 +234,16 @@ final class CellCodec {
      */
     private static Object toIntegral(BigDecimal decimal, Class<?> target) {
         String name = target.getSimpleName();
+        // 先按十进制指数/位数拒绝超大数值，避免 toBigIntegerExact 为 1E+1000000000 物化巨型 BigInteger。
+        if (decimal.signum() != 0 && (long) decimal.precision() - (long) decimal.scale() > 309) {
+            throw new CellConversionException(ExcelRowErrorCode.INVALID_INTEGER, name, "RANGE");
+        }
+        BigDecimal normalized = decimal.stripTrailingZeros();
+        if (normalized.scale() > 0) {
+            throw new CellConversionException(ExcelRowErrorCode.INVALID_INTEGER, name, "FRACTION");
+        }
         try {
-            BigInteger integer = decimal.toBigIntegerExact();
+            BigInteger integer = normalized.toBigIntegerExact();
             if (target == BigInteger.class) {
                 return integer;
             }
@@ -250,8 +258,7 @@ final class CellCodec {
             }
             return integer.longValueExact();
         } catch (ArithmeticException e) {
-            throw new CellConversionException(ExcelRowErrorCode.INVALID_INTEGER, e, name,
-                    decimal.toPlainString().contains(".") ? "FRACTION" : "RANGE");
+            throw new CellConversionException(ExcelRowErrorCode.INVALID_INTEGER, e, name, "RANGE");
         }
     }
 

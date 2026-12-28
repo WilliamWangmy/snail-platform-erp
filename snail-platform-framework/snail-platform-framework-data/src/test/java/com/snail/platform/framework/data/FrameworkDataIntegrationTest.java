@@ -10,7 +10,9 @@ import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.baomidou.mybatisplus.annotation.Version;
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.snail.platform.framework.bootstrap.deployment.DeploymentReport;
 import com.snail.platform.framework.bootstrap.module.ModuleMetadata;
 import com.snail.platform.framework.core.clock.SnailClock;
@@ -45,10 +47,16 @@ import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.apache.ibatis.annotations.Delete;
+import org.apache.ibatis.annotations.Insert;
+import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 import org.apache.ibatis.reflection.MetaObject;
 import org.apache.ibatis.reflection.SystemMetaObject;
 import org.mybatis.spring.SqlSessionTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * 数据访问集成测试：基于 H2 的 MySQL 兼容模式验证审计字段填充、乐观锁、逻辑删除与租户隔离，
@@ -357,6 +365,130 @@ class FrameworkDataIntegrationTest {
     }
 
     /**
+     * 验证未提供 tenant_id 列的 INSERT 也必须由租户插件补齐可信租户；限定其他 Schema 的同名平台表
+     * 写入、更新、删除均按租户隔离，且可信租户缺失时插入拒绝落库。
+     */
+    @Test
+    void insertWithoutTenantColumnGetsTrustedTenantAndQualifiedWritesStayIsolated() {
+        ModuleDataAccess access = dataSources.require(MODULE);
+        access.jdbcTemplate().execute("CREATE TABLE sys_dict (code VARCHAR(16) PRIMARY KEY, label VARCHAR(32) NOT NULL)");
+        access.jdbcTemplate().execute("CREATE SCHEMA other_schema");
+        access.jdbcTemplate().execute("""
+                CREATE TABLE other_schema.sys_dict (
+                  code VARCHAR(16) PRIMARY KEY,
+                  label VARCHAR(32),
+                  tenant_id BIGINT NOT NULL
+                )""");
+        access.jdbcTemplate().update("""
+                INSERT INTO other_schema.sys_dict (code, label, tenant_id)
+                VALUES ('A', 'own', 11), ('B', 'other', 22)""");
+
+        tenant.set(11L);
+        SnailTenantLineHandler tenantHandler =
+                new SnailTenantLineHandler(tenant::get, new TenantTablePolicy(List.of("sys_dict")));
+        MybatisModuleRegistry tenantMybatis = new MybatisModuleRegistry(
+                dataSources,
+                List.of(new ModuleMapperDefinition(MODULE, List.of(), List.of(),
+                        List.of(ItemMapper.class, PlatformTableMapper.class))),
+                handler,
+                tenantHandler);
+        SqlSessionTemplate template = tenantMybatis.require(MODULE).sqlSessionTemplate();
+        ItemMapper itemMapper = template.getMapper(ItemMapper.class);
+        PlatformTableMapper tableMapper = template.getMapper(PlatformTableMapper.class);
+
+        // 实体 tenantId 为空时 MyBatis-Plus 不会生成 tenant_id 列，租户插件仍须强制补齐可信租户。
+        Item bare = new Item();
+        bare.setName("bare-insert");
+        bare.setVersion(0);
+        bare.setDeleted(0);
+        assertThat(itemMapper.insert(bare)).isEqualTo(1);
+        assertThat(access.jdbcTemplate().queryForObject(
+                "SELECT tenant_id FROM biz_item WHERE id = ?", Long.class, bare.getId())).isEqualTo(11L);
+
+        // 当前 Schema 未限定平台表不注入租户列；限定其他 Schema 的同名表必须注入可信租户。
+        assertThat(tableMapper.insertPlatform("P3", "platform")).isEqualTo(1);
+        assertThat(access.jdbcTemplate().queryForObject(
+                "SELECT COUNT(*) FROM sys_dict WHERE code = 'P3'", Integer.class)).isEqualTo(1);
+        assertThat(tableMapper.insertOtherSchema("C")).isEqualTo(1);
+        assertThat(access.jdbcTemplate().queryForObject(
+                "SELECT tenant_id FROM other_schema.sys_dict WHERE code = 'C'", Long.class)).isEqualTo(11L);
+
+        // 租户 22 不能更新或删除租户 11 在限定同名表中的记录。
+        tenant.set(22L);
+        assertThat(tableMapper.updateOtherSchema("C", "hacked")).isZero();
+        assertThat(tableMapper.deleteOtherSchema("C")).isZero();
+        assertThat(tableMapper.deleteOtherSchema("A")).isZero();
+        // 租户 11 仍可正常更新并删除自己的记录。
+        tenant.set(11L);
+        assertThat(tableMapper.updateOtherSchema("C", "mine")).isEqualTo(1);
+        assertThat(tableMapper.deleteOtherSchema("C")).isEqualTo(1);
+        assertThat(tableMapper.deleteOtherSchema("A")).isEqualTo(1);
+
+        // 可信租户上下文缺失时，未带 tenant_id 的插入必须拒绝且不落库。
+        tenant.set(null);
+        Item noTenant = new Item();
+        noTenant.setName("must-fail");
+        noTenant.setVersion(0);
+        noTenant.setDeleted(0);
+        assertThatThrownBy(() -> itemMapper.insert(noTenant))
+                .hasRootCauseInstanceOf(IllegalStateException.class);
+        assertThat(access.jdbcTemplate().queryForObject(
+                "SELECT COUNT(*) FROM biz_item WHERE name = 'must-fail'", Integer.class)).isZero();
+    }
+
+    /**
+     * 验证分页插件未写死 MySQL 方言，按模块连接实际数据库执行分页并返回准确总数。
+     */
+    @Test
+    void paginationUsesConnectionDialectAndReturnsPageRecords() {
+        ItemMapper mapper = mybatis.require(MODULE).sqlSessionTemplate().getMapper(ItemMapper.class);
+        for (int i = 0; i < 3; i++) {
+            Item item = new Item();
+            item.setName("page-" + i);
+            item.setTenantId(11L);
+            item.setVersion(0);
+            item.setDeleted(0);
+            mapper.insert(item);
+        }
+        Page<Item> first = mapper.selectPage(new Page<>(1, 2), new QueryWrapper<Item>().orderByAsc("id"));
+        assertThat(first.getTotal()).isEqualTo(3);
+        assertThat(first.getRecords()).extracting(Item::getName).containsExactly("page-0", "page-1");
+        Page<Item> second = mapper.selectPage(new Page<>(2, 2), new QueryWrapper<Item>().orderByAsc("id"));
+        assertThat(second.getRecords()).extracting(Item::getName).containsExactly("page-2");
+    }
+
+    /**
+     * 验证模块事务管理器绑定该模块的逻辑数据源，事务内连接被复用，回滚后写入不落库。
+     */
+    @Test
+    void moduleTransactionManagerBindsLogicalDataSourceAndRollsBack() {
+        ModuleDataAccess access = dataSources.require(MODULE);
+        DataSourceTransactionManager transactionManager =
+                (DataSourceTransactionManager) access.transactionManager();
+        // 事务管理器与 JdbcTemplate 必须绑定同一模块逻辑数据源，而不是全局主数据源。
+        assertThat(transactionManager.getDataSource()).isSameAs(access.dataSource());
+        assertThat(transactionManager.getDataSource()).isNotSameAs(primary);
+        assertThat(access.jdbcTemplate().getDataSource()).isSameAs(access.dataSource());
+
+        TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
+        assertThatThrownBy(() -> transactionTemplate.executeWithoutResult(status -> {
+            access.jdbcTemplate().update("""
+                    INSERT INTO biz_item (
+                      name, tenant_id, creator_id, creator_name, create_time,
+                      updater_id, update_time, version, deleted
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    "tx-rollback", 11L, 7L, "Alice", Timestamp.from(now.get()),
+                    7L, Timestamp.from(now.get()), 0, 0);
+            // 事务内通过同一逻辑数据源应能看到尚未提交的数据。
+            assertThat(access.jdbcTemplate().queryForObject(
+                    "SELECT COUNT(*) FROM biz_item WHERE name = 'tx-rollback'", Integer.class)).isEqualTo(1);
+            throw new IllegalStateException("force rollback");
+        })).isInstanceOf(IllegalStateException.class);
+        assertThat(access.jdbcTemplate().queryForObject(
+                "SELECT COUNT(*) FROM biz_item WHERE name = 'tx-rollback'", Integer.class)).isZero();
+    }
+
+    /**
      * 验证平台表白名单只放行当前 Schema 的未限定表名，显式限定其他 Schema 的同名表仍按租户过滤，
      * 并覆盖裸写、双引号与反引号三种 SQL 形态及普通业务表过滤。
      */
@@ -658,6 +790,18 @@ class FrameworkDataIntegrationTest {
         /** 查询普通业务表以验证混合 SQL 未被整体豁免。 */
         @Select("SELECT name FROM biz_item ORDER BY name")
         List<String> businessNames();
+        /** 向当前 Schema 未限定的平台表插入数据，不提供 tenant_id 列。 */
+        @Insert("INSERT INTO sys_dict (code, label) VALUES (#{code}, #{label})")
+        int insertPlatform(@Param("code") String code, @Param("label") String label);
+        /** 向其他 Schema 的同名受保护表插入数据，故意不提供 tenant_id 列。 */
+        @Insert("INSERT INTO other_schema.sys_dict (code) VALUES (#{code})")
+        int insertOtherSchema(@Param("code") String code);
+        /** 更新其他 Schema 同名表的标签，应按当前租户过滤。 */
+        @Update("UPDATE other_schema.sys_dict SET label = #{label} WHERE code = #{code}")
+        int updateOtherSchema(@Param("code") String code, @Param("label") String label);
+        /** 删除其他 Schema 同名表的记录，应按当前租户过滤。 */
+        @Delete("DELETE FROM other_schema.sys_dict WHERE code = #{code}")
+        int deleteOtherSchema(@Param("code") String code);
     }
 
     /**

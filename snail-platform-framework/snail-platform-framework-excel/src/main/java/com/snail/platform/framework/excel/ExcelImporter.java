@@ -6,18 +6,21 @@ import cn.idev.excel.enums.ReadDefaultReturnEnum;
 import cn.idev.excel.read.metadata.ReadSheet;
 import cn.idev.excel.support.ExcelTypeEnum;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
-import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
+import javax.xml.stream.XMLInputFactory;
+import javax.xml.stream.XMLStreamConstants;
+import javax.xml.stream.XMLStreamException;
+import javax.xml.stream.XMLStreamReader;
 
 /**
  * 流式 xlsx 导入入口。
@@ -33,9 +36,6 @@ public final class ExcelImporter {
     private static final int COPY_BUFFER_SIZE = 8192;
     /** 自读 workbook.xml 判断 1904 日期系统时最多读取的字节数（workbookPr 位于文档开头附近）。 */
     private static final int WORKBOOK_XML_HEAD_LIMIT = 1024 * 1024;
-    /** 匹配 workbookPr 的 1904 日期系统属性，兼容 1/true 与单双引号。 */
-    private static final Pattern DATE_1904_PATTERN =
-            Pattern.compile("date1904\\s*=\\s*[\"'](?:1|true)[\"']", Pattern.CASE_INSENSITIVE);
 
     /** 创建无状态导入器；每次导入的上下文独立，实例可复用。 */
     public ExcelImporter() {
@@ -182,8 +182,30 @@ public final class ExcelImporter {
             }
             try (InputStream in = zip.getInputStream(entry)) {
                 byte[] head = in.readNBytes(WORKBOOK_XML_HEAD_LIMIT);
-                String xml = new String(head, StandardCharsets.UTF_8);
-                return DATE_1904_PATTERN.matcher(xml).find();
+                XMLInputFactory factory = ZipPreflight.newXmlInputFactory();
+                XMLStreamReader reader = null;
+                try {
+                    // 不指定编码，按 BOM/XML 声明识别 UTF-8、UTF-16 等合法 OOXML 编码
+                    reader = factory.createXMLStreamReader(new ByteArrayInputStream(head));
+                    while (reader.hasNext()) {
+                        if (reader.next() == XMLStreamConstants.START_ELEMENT
+                                && "workbookPr".equals(reader.getLocalName())) {
+                            String value = reader.getAttributeValue(null, "date1904");
+                            return "1".equals(value) || "true".equalsIgnoreCase(value);
+                        }
+                    }
+                    return false;
+                } catch (XMLStreamException e) {
+                    return false;
+                } finally {
+                    if (reader != null) {
+                        try {
+                            reader.close();
+                        } catch (XMLStreamException ignored) {
+                            // 解析已结束或异常退出，关闭失败不覆盖结果
+                        }
+                    }
+                }
             }
         } catch (IOException | RuntimeException e) {
             return false;

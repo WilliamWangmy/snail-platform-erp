@@ -30,7 +30,8 @@
     "success": "操作成功",
     "deleteConfirm": "确认删除「{name}」？该操作不可恢复。",
     "enableConfirm": "确认启用「{name}」？",
-    "disableConfirm": "确认停用「{name}」？"
+    "disableConfirm": "确认停用「{name}」？",
+    "close": "关闭"
   },
   "menu": {
     "home": "工作台",
@@ -99,6 +100,8 @@
     "ssoTitle": "Keycloak 单点登录",
     "ssoDesc": "跳转至统一身份认证平台完成登录，认证成功后将自动返回本系统。",
     "ssoButton": "前往统一认证",
+    "ssoUnavailable": "当前租户未启用 SSO 登录，请确认租户编码",
+    "ssoSessionExpired": "SSO 登录会话已失效，请重新发起登录",
     "forgot": "忘记密码？",
     "forgotTip": "请联系平台管理员执行账号重置（adminReset），重置后首次登录需修改密码。",
     "tenantRequired": "请选择租户后重试",
@@ -113,7 +116,8 @@
     "confirm": "确认新密码",
     "policy": "长度 ≥ 10 位，须包含大小写字母、数字与特殊字符，且不与最近 5 次历史密码重复。",
     "submit": "确认修改",
-    "ok": "密码修改成功，请使用新密码重新登录",
+    "ok": "密码修改成功，正在进入系统",
+    "stillRequired": "强制改密状态尚未清除，请重试或退出后重新登录",
     "errWeak": "密码强度不足：需 ≥10 位且包含大小写字母、数字与特殊字符",
     "errSame": "新密码不能与当前密码相同",
     "errConfirm": "两次输入的新密码不一致"
@@ -165,6 +169,7 @@
       "permConfig": "配置权限",
       "permSelected": "已选 {n} 个权限点",
       "permSearch": "搜索权限点",
+      "permHint": "全量覆盖语义：保存后以本次勾选为准",
       "expandAll": "展开全部",
       "collapseAll": "收起全部",
       "codeRequired": "请输入角色编码",
@@ -183,13 +188,23 @@
       "unlock": "解锁",
       "resetPwdTitle": "重置密码：{name}",
       "newPassword": "新密码",
-      "resetPwdOk": "密码已重置，账号下次登录需修改密码"
+      "resetPwdOk": "密码已重置，账号下次登录需修改密码",
+      "resetPwdHint": "重置后原密码立即失效，并生成一次性临时密码；用户下次登录需修改密码",
+      "resetPwdResultTitle": "一次性临时密码",
+      "resetTarget": "账号：{name}",
+      "tempPasswordNotice": "请立即复制并通过安全渠道告知用户；关闭后将无法再次查看该临时密码。",
+      "copy": "复制密码",
+      "copyOk": "临时密码已复制",
+      "copyFailed": "复制失败，请手动选择密码文本复制",
+      "local": "本地",
+      "external": "外部"
     }
   },
   "sysStatus": {
     "enabled": "启用",
     "disabled": "停用",
     "locked": "已锁定",
+    "pendingActivation": "待激活",
     "active": "在职",
     "probation": "试用",
     "resigned": "离职"
@@ -198,6 +213,11 @@
     "network": "网络异常，请稍后重试",
     "unauthorized": "登录已失效，请重新登录",
     "forbidden": "无权访问该资源",
+    "forbiddenDesc": "您没有访问该页面的权限，请联系管理员授权。",
+    "notFound": "页面不存在",
+    "notFoundDesc": "您访问的页面不存在或已被移除。",
+    "backHome": "返回工作台",
+    "back": "返回",
     "server": "服务异常，请联系管理员"
   }
 }

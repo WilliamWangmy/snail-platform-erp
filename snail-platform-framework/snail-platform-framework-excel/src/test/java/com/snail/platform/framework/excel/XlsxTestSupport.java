@@ -2,6 +2,7 @@ package com.snail.platform.framework.excel;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -107,6 +108,12 @@ final class XlsxTestSupport {
         /** 是否声明 1904 日期系统。 */
         private boolean date1904;
 
+        /** XML 部件使用的编码，默认 UTF-8。 */
+        private Charset xmlCharset = StandardCharsets.UTF_8;
+
+        /** XML 部件是否带 BOM，默认不带。 */
+        private boolean xmlBom;
+
         /** 追加一个工作表。 */
         Workbook sheet(String name, List<List<Cell>> rows) {
             sheets.put(name, rows);
@@ -116,6 +123,13 @@ final class XlsxTestSupport {
         /** 启用 1904 日期系统。 */
         Workbook date1904() {
             this.date1904 = true;
+            return this;
+        }
+
+        /** 指定所有 XML 部件的编码与是否带 BOM，用于覆盖合法 UTF-16 工作簿。 */
+        Workbook xmlEncoding(Charset charset, boolean withBom) {
+            this.xmlCharset = charset;
+            this.xmlBom = withBom;
             return this;
         }
 
@@ -160,10 +174,11 @@ final class XlsxTestSupport {
             return out.toByteArray();
         }
 
-        /** XML 声明加 UTF-8 字节。 */
-        private static byte[] xml(String body) {
-            return ("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" + body)
-                    .getBytes(StandardCharsets.UTF_8);
+        /** XML 声明按配置编码，并按需前置 BOM。 */
+        private byte[] xml(String body) {
+            String document = "<?xml version=\"1.0\" encoding=\"" + xmlCharset.name()
+                    + "\" standalone=\"yes\"?>" + body;
+            return encodeXml(document, xmlCharset, xmlBom);
         }
 
         /** 内容类型清单，涵盖工作簿、样式、共享字符串与各工作表。 */
@@ -333,5 +348,44 @@ final class XlsxTestSupport {
             }
         }
         return out.toByteArray();
+    }
+
+    /**
+     * 按指定字符集编码 XML 文本，可为 UTF-8/UTF-16LE/UTF-16BE 前置 BOM。
+     *
+     * @param xml XML 文本
+     * @param charset 目标字符集
+     * @param withBom 是否前置 BOM
+     * @return 编码后的字节
+     */
+    static byte[] encodeXml(String xml, Charset charset, boolean withBom) {
+        byte[] content = xml.getBytes(charset);
+        byte[] bom = withBom ? bomFor(charset) : new byte[0];
+        if (bom.length == 0) {
+            return content;
+        }
+        byte[] result = new byte[bom.length + content.length];
+        System.arraycopy(bom, 0, result, 0, bom.length);
+        System.arraycopy(content, 0, result, bom.length, content.length);
+        return result;
+    }
+
+    /**
+     * 返回 UTF-8/UTF-16LE/UTF-16BE 的 BOM；其他字符集不追加。
+     *
+     * @param charset 目标字符集
+     * @return BOM 字节
+     */
+    private static byte[] bomFor(Charset charset) {
+        if (StandardCharsets.UTF_8.equals(charset)) {
+            return new byte[]{(byte) 0xEF, (byte) 0xBB, (byte) 0xBF};
+        }
+        if (StandardCharsets.UTF_16LE.equals(charset)) {
+            return new byte[]{(byte) 0xFF, (byte) 0xFE};
+        }
+        if (StandardCharsets.UTF_16BE.equals(charset)) {
+            return new byte[]{(byte) 0xFE, (byte) 0xFF};
+        }
+        return new byte[0];
     }
 }

@@ -17,6 +17,7 @@ import com.snail.platform.iam.application.audit.IamAuditWriter;
 import com.snail.platform.iam.config.IamTenantContext;
 import com.snail.platform.iam.infrastructure.convert.SsoSessionConverter;
 import com.snail.platform.iam.config.IamTransactions;
+import com.snail.platform.iam.infrastructure.auth.AccountTokenRevocationStore;
 import com.snail.platform.iam.infrastructure.event.IamEventPublisher;
 import com.snail.platform.iam.infrastructure.keycloak.KeycloakAdminClient;
 import com.snail.platform.iam.infrastructure.persistence.mapper.account.AccountMapper;
@@ -59,6 +60,8 @@ public class SsoSessionController {
     private final IamAuditWriter audit;
     /** 安全上下文门面提供者，取当前操作者主体（ObjectProvider 延迟解析）。 */
     private final ObjectProvider<com.snail.platform.framework.security.context.SecurityContextFacade> securityContextProvider;
+    /** 账号访问令牌吊销存储。 */
+    private final AccountTokenRevocationStore tokenRevocations;
 
     /**
      * 创建会话控制器。
@@ -71,6 +74,7 @@ public class SsoSessionController {
      * @param audit 审计写入器
      * @param securityContextProvider 安全上下文门面提供者
      * @param persistence 模块级 Mapper 获取入口
+     * @param tokenRevocations 账号访问令牌吊销存储
      */
     public SsoSessionController(IamPersistence persistence,
                         KeycloakAdminClient keycloak,
@@ -79,7 +83,8 @@ public class SsoSessionController {
                         IamTenantContext tenantContext,
                         SsoSessionConverter sessionConverter,
                         IamAuditWriter audit,
-                        ObjectProvider<com.snail.platform.framework.security.context.SecurityContextFacade> securityContextProvider) {
+                        ObjectProvider<com.snail.platform.framework.security.context.SecurityContextFacade> securityContextProvider,
+                        AccountTokenRevocationStore tokenRevocations) {
         this.persistence = persistence;
         this.keycloak = keycloak;
         this.events = events;
@@ -88,6 +93,7 @@ public class SsoSessionController {
         this.sessionConverter = sessionConverter;
         this.audit = audit;
         this.securityContextProvider = securityContextProvider;
+        this.tokenRevocations = tokenRevocations;
     }
 
     /**
@@ -123,6 +129,8 @@ public class SsoSessionController {
     public ApiResponse<PageResult<SessionView>> list(@RequestParam(required = false) Long accountId,
                                                      @RequestParam(defaultValue = "1") int page,
                                                      @RequestParam(defaultValue = "20") int size) {
+        page = Math.max(1, page);
+        size = Math.max(1, Math.min(size, 200));
         long tenantId = tenantContext.requireTenantId();
         LambdaQueryWrapper<SsoSessionPo> wrapper = new LambdaQueryWrapper<SsoSessionPo>()
                 .eq(SsoSessionPo::getTenantId, tenantId)
@@ -146,7 +154,7 @@ public class SsoSessionController {
     @RequiresPermission("iam:session:revoke")
     public ApiResponse<Void> revoke(@PathVariable long id) {
         long tenantId = tenantContext.requireTenantId();
-        transactions.execute(() -> {
+        RevokedSession revoked = transactions.execute(() -> {
             SsoSessionPo session = sessionMapper().selectOne(new LambdaQueryWrapper<SsoSessionPo>()
                     .eq(SsoSessionPo::getTenantId, tenantId)
                     .eq(SsoSessionPo::getId, id)
@@ -154,27 +162,31 @@ public class SsoSessionController {
             if (session == null) {
                 throw new BizException(IamErrorCode.SESSION_NOT_FOUND);
             }
+            Instant now = Instant.now();
             // 终态字段成对写入（CHECK 约束）
             session.setStatus(SsoSessionStatus.ADMIN_FORCE.name());
             session.setLogoutReason("ADMIN_FORCE");
-            session.setLogoutAt(Instant.now());
+            session.setLogoutAt(now);
             sessionMapper().updateById(session);
-            // 联动删除 Keycloak 侧全部用户会话
             AccountPo account = accountMapper().selectOne(new LambdaQueryWrapper<AccountPo>()
                     .eq(AccountPo::getTenantId, tenantId).eq(AccountPo::getId, session.getAccountId()));
-            if (account != null) {
-                keycloak.deleteUserSessions(account.getKeycloakSub());
-            }
             events.publish(IamEventTypes.SESSION_REVOKED, tenantId, session.getAccountId(),
-                    new SessionRevokedPayload(session.getAccountId(), session.getSid(), "ADMIN_FORCE", Instant.now()));
+                    new SessionRevokedPayload(session.getAccountId(), session.getSid(), "ADMIN_FORCE", now));
             String operator = securityContextProvider.getIfAvailable() == null ? null
                     : securityContextProvider.getIfAvailable().currentPrincipal()
                             .map(com.snail.platform.framework.security.principal.PlatformPrincipal::displayName)
                             .orElse(null);
             audit.writeTenantEvent("SESSION_FORCE_OFFLINE", session.getAccountId(), operator, null, "SUCCESS",
                     "{\"sessionId\":" + id + ",\"reason\":\"ADMIN_FORCE\"}");
-            return null;
+            return new RevokedSession(session.getAccountId(), account == null ? null : account.getKeycloakSub(), now);
         });
+        // 事务提交后立即吊销本地访问令牌；Keycloak 未启用或失败不影响本地吊销生效
+        tokenRevocations.revokeAccountTokens(tenantId, revoked.accountId(), revoked.revokedAt());
+        keycloak.deleteUserSessions(revoked.keycloakSub());
         return ApiResponse.success();
+    }
+
+    /** 强制下线事务提交后的联动所需数据。 */
+    private record RevokedSession(long accountId, String keycloakSub, Instant revokedAt) {
     }
 }

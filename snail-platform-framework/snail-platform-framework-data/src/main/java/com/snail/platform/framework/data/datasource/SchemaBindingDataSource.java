@@ -5,9 +5,13 @@ import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.sql.CallableStatement;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.SQLFeatureNotSupportedException;
+import java.sql.Statement;
 import java.util.Objects;
 import java.util.concurrent.Executor;
 import java.util.logging.Logger;
@@ -427,12 +431,40 @@ final class SchemaBindingDataSource extends AbstractDataSource {
                 }
                 throw new SQLFeatureNotSupportedException("schema-bound connection cannot change schema");
             }
+            // 禁止通过 unwrap 取得底层连接旁路模块数据源与 Schema 绑定。
+            if ("unwrap".equals(name)) {
+                Class<?> iface = args != null && args.length == 1 ? (Class<?>) args[0] : null;
+                if (iface != null && iface.isInstance(proxy)) {
+                    return iface.cast(proxy);
+                }
+                throw new SQLFeatureNotSupportedException("schema-bound connection cannot be unwrapped to "
+                        + (iface == null ? "null" : iface.getName()));
+            }
+            if ("isWrapperFor".equals(name)) {
+                Class<?> iface = args != null && args.length == 1 ? (Class<?>) args[0] : null;
+                return iface != null && iface.isInstance(proxy);
+            }
+            if ("prepareStatement".equals(name) || "prepareCall".equals(name)) {
+                // 预编译入口先校验 SQL，拒绝切库语句进入驱动。
+                if (args != null && args.length > 0 && args[0] instanceof String sql) {
+                    SchemaBoundSqlGuard.check(sql);
+                }
+            }
+            Object result;
             try {
                 // 还原反射包装，向调用方抛出底层方法的原始结果或异常。
-                return method.invoke(delegate, args);
+                result = method.invoke(delegate, args);
             } catch (InvocationTargetException e) {
                 throw e.getTargetException();
             }
+            // 语句与结果集同样需要代理，防止通过 getConnection/unwrap 取回未受控对象。
+            if (result instanceof Statement statement) {
+                Class<?> statementType = statementType(name);
+                if (statementType != null) {
+                    return wrapStatement(statement, statementType, proxy);
+                }
+            }
+            return result;
         }
 
         /**
@@ -467,6 +499,184 @@ final class SchemaBindingDataSource extends AbstractDataSource {
             }
             // 只有恢复成功才走底层连接的正常归还路径。
             delegate.close();
+        }
+    }
+
+    /**
+     * 按创建语句的连接方法返回需要暴露的 JDBC 接口类型。
+     *
+     * @param methodName 连接方法名
+     * @return 语句接口类型；非语句创建方法返回 {@code null}
+     */
+    private static Class<?> statementType(String methodName) {
+        switch (methodName) {
+            case "createStatement":
+                return Statement.class;
+            case "prepareStatement":
+                return PreparedStatement.class;
+            case "prepareCall":
+                return CallableStatement.class;
+            default:
+                return null;
+        }
+    }
+
+    /**
+     * 包装物理语句，拦截字符串执行入口的切库 SQL 并遮蔽底层解包能力。
+     *
+     * @param delegate 底层语句
+     * @param statementType 对外暴露的语句接口
+     * @param connectionProxy 所属模块连接代理
+     * @return 语句代理
+     */
+    private static Object wrapStatement(Statement delegate, Class<?> statementType, Object connectionProxy) {
+        InvocationHandler handler = new SchemaBoundStatement(delegate, connectionProxy);
+        return Proxy.newProxyInstance(
+                SchemaBindingDataSource.class.getClassLoader(), new Class<?>[] {statementType}, handler);
+    }
+
+    /**
+     * 包装物理结果集，使其 getStatement 返回受控语句代理且不能解包到底层对象。
+     *
+     * @param delegate 底层结果集
+     * @param statementProxy 创建该结果集的语句代理
+     * @return 结果集代理
+     */
+    private static Object wrapResultSet(ResultSet delegate, Object statementProxy) {
+        InvocationHandler handler = new SchemaBoundResultSet(delegate, statementProxy);
+        return Proxy.newProxyInstance(
+                SchemaBindingDataSource.class.getClassLoader(), new Class<?>[] {ResultSet.class}, handler);
+    }
+
+    /**
+     * 模块语句代理：执行字符串 SQL 前做切库校验，其余调用转发给底层语句。
+     */
+    private static final class SchemaBoundStatement implements InvocationHandler {
+
+        /** 被代理的底层语句。 */
+        private final Statement delegate;
+        /** 创建该语句的模块连接代理。 */
+        private final Object connectionProxy;
+
+        /**
+         * 创建语句代理处理器。
+         *
+         * @param delegate 底层语句
+         * @param connectionProxy 模块连接代理
+         */
+        SchemaBoundStatement(Statement delegate, Object connectionProxy) {
+            this.delegate = delegate;
+            this.connectionProxy = connectionProxy;
+        }
+
+        /**
+         * 拦截字符串执行、addBatch 与解包语义，其余方法转发给底层语句。
+         *
+         * @param proxy 语句代理自身
+         * @param method 被调用的 JDBC 方法
+         * @param args 方法参数，可为 {@code null}
+         * @return 底层返回值；结果集会被包装为受控代理
+         * @throws Throwable 底层异常或切库、禁止解包时的 SQLException
+         */
+        @Override
+        public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+            String name = method.getName();
+            switch (name) {
+                case "getConnection":
+                    return connectionProxy;
+                case "unwrap": {
+                    Class<?> iface = args != null && args.length == 1 ? (Class<?>) args[0] : null;
+                    if (iface != null && iface.isInstance(proxy)) {
+                        return iface.cast(proxy);
+                    }
+                    throw new SQLFeatureNotSupportedException("schema-bound statement cannot be unwrapped to "
+                            + (iface == null ? "null" : iface.getName()));
+                }
+                case "isWrapperFor": {
+                    Class<?> iface = args != null && args.length == 1 ? (Class<?>) args[0] : null;
+                    return iface != null && iface.isInstance(proxy);
+                }
+                case "execute":
+                case "executeUpdate":
+                case "executeLargeUpdate":
+                case "addBatch":
+                    // 直接执行/批处理的 SQL 文本同样禁止切换 Schema。
+                    if (args != null && args.length > 0 && args[0] instanceof String sql) {
+                        SchemaBoundSqlGuard.check(sql);
+                    }
+                    break;
+                default:
+                    break;
+            }
+            Object result;
+            try {
+                result = method.invoke(delegate, args);
+            } catch (InvocationTargetException e) {
+                throw e.getTargetException();
+            }
+            if (result instanceof ResultSet resultSet) {
+                return wrapResultSet(resultSet, proxy);
+            }
+            return result;
+        }
+    }
+
+    /**
+     * 模块结果集代理：遮蔽底层语句与解包能力，其余调用转发给底层结果集。
+     */
+    private static final class SchemaBoundResultSet implements InvocationHandler {
+
+        /** 被代理的底层结果集。 */
+        private final ResultSet delegate;
+        /** 产生该结果集的模块语句代理。 */
+        private final Object statementProxy;
+
+        /**
+         * 创建结果集代理处理器。
+         *
+         * @param delegate 底层结果集
+         * @param statementProxy 模块语句代理
+         */
+        SchemaBoundResultSet(ResultSet delegate, Object statementProxy) {
+            this.delegate = delegate;
+            this.statementProxy = statementProxy;
+        }
+
+        /**
+         * 返回受控语句代理，拒绝解包到底层结果集，其余方法转发。
+         *
+         * @param proxy 结果集代理自身
+         * @param method 被调用的 JDBC 方法
+         * @param args 方法参数，可为 {@code null}
+         * @return 底层结果集返回值或受控语句代理
+         * @throws Throwable 底层异常或禁止解包时的 SQLException
+         */
+        @Override
+        public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+            String name = method.getName();
+            switch (name) {
+                case "getStatement":
+                    return statementProxy;
+                case "unwrap": {
+                    Class<?> iface = args != null && args.length == 1 ? (Class<?>) args[0] : null;
+                    if (iface != null && iface.isInstance(proxy)) {
+                        return iface.cast(proxy);
+                    }
+                    throw new SQLFeatureNotSupportedException("schema-bound result set cannot be unwrapped to "
+                            + (iface == null ? "null" : iface.getName()));
+                }
+                case "isWrapperFor": {
+                    Class<?> iface = args != null && args.length == 1 ? (Class<?>) args[0] : null;
+                    return iface != null && iface.isInstance(proxy);
+                }
+                default:
+                    break;
+            }
+            try {
+                return method.invoke(delegate, args);
+            } catch (InvocationTargetException e) {
+                throw e.getTargetException();
+            }
         }
     }
 }

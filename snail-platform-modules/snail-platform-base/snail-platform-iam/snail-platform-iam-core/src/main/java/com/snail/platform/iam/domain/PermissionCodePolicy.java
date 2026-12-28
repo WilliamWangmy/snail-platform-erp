@@ -14,8 +14,9 @@ import org.springframework.stereotype.Component;
 @Component
 public class PermissionCodePolicy {
 
-    /** 三段式格式：段以小写字母开头，允许小写字母数字；段间以冒号分隔。 */
-    private static final Pattern FORMAT = Pattern.compile("[a-z][a-z0-9]*(:[a-z][a-z0-9]*){2}");
+    /** 三段式格式：段以小写字母开头，允许小写字母、数字及段内连字符；段间以冒号分隔。 */
+    private static final Pattern FORMAT =
+            Pattern.compile("[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?::[a-z][a-z0-9]*(?:-[a-z0-9]+)*){2}");
     /** 权限码最大长度，与 iam_permission.permission_code 列宽一致。 */
     private static final int MAX_LENGTH = 128;
 

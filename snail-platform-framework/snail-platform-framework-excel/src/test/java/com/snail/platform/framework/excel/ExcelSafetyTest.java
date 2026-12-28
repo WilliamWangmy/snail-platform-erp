@@ -11,6 +11,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.math.BigDecimal;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -482,6 +483,57 @@ class ExcelSafetyTest {
         Map<String, byte[]> big = baseEntries();
         big.put("xl/media/big.bin", "A".repeat(200_000).getBytes(StandardCharsets.UTF_8));
         assertRejected(XlsxTestSupport.zip(big), ExcelLimits.builder().maxCompressionRatio(10).build(),
+                ExcelErrorCode.ZIP_COMPRESSION_RATIO_EXCEEDED);
+    }
+
+    /**
+     * 验证 UTF-16LE/BE（含/不含 BOM）、大写 XML 扩展名与多点路径均不能绕过预检，
+     * 且 UTF-16 压缩炸弹与普通条目一样按实际解压字节计入压缩比限制。
+     *
+     * @throws IOException 构造 ZIP 失败
+     */
+    @Test
+    void rejectsUnicodeEncodedXmlDtdAndMeasuresUtf16ZipBombByActualBytes() throws IOException {
+        ExcelLimits defaults = ExcelLimits.builder().build();
+        for (Charset charset : List.of(StandardCharsets.UTF_16LE, StandardCharsets.UTF_16BE)) {
+            for (boolean bom : new boolean[]{false, true}) {
+                String encoding = charset.name();
+                String xml = "<?xml version=\"1.0\" encoding=\"" + encoding
+                        + "\"?><!DOCTYPE workbook [<!ENTITY xxe SYSTEM \"file:///etc/passwd\">]><workbook/>";
+                Map<String, byte[]> entries = baseEntries();
+                entries.put("xl/workbook.xml", XlsxTestSupport.encodeXml(xml, charset, bom));
+                assertRejected(XlsxTestSupport.zip(entries), defaults, ExcelErrorCode.UNSAFE_XML);
+            }
+        }
+
+        Map<String, byte[]> undeclared = baseEntries();
+        undeclared.put("xl/workbook.xml",
+                XlsxTestSupport.encodeXml("<!DOCTYPE workbook><workbook/>", StandardCharsets.UTF_16LE, false));
+        assertRejected(XlsxTestSupport.zip(undeclared), defaults, ExcelErrorCode.UNSAFE_XML);
+
+        Map<String, byte[]> styles = baseEntries();
+        styles.put("xl/styles.xml", XlsxTestSupport.encodeXml(
+                "<?xml version=\"1.0\" encoding=\"UTF-16BE\"?><!DOCTYPE styleSheet><styleSheet/>",
+                StandardCharsets.UTF_16BE, true));
+        assertRejected(XlsxTestSupport.zip(styles), defaults, ExcelErrorCode.UNSAFE_XML);
+
+        // 大写扩展名条目仍须按 XML 扫描，不能因大小写判断遗漏
+        Map<String, byte[]> uppercase = baseEntries();
+        uppercase.remove("xl/workbook.xml");
+        uppercase.put("xl/WORKBOOK.XML", "<!DOCTYPE workbook><workbook/>".getBytes(StandardCharsets.UTF_8));
+        assertRejected(XlsxTestSupport.zip(uppercase), defaults, ExcelErrorCode.UNSAFE_XML);
+
+        Map<String, byte[]> dotSegment = baseEntries();
+        dotSegment.put("xl/./evil.xml", "<x/>".getBytes(StandardCharsets.UTF_8));
+        assertRejected(XlsxTestSupport.zip(dotSegment), defaults, ExcelErrorCode.ZIP_UNSAFE_ENTRY);
+
+        // UTF-16 编码的大内容同样逐字节计入压缩比，不能借编码差异绕过解压炸弹限制
+        String bigXml = "<?xml version=\"1.0\" encoding=\"UTF-16LE\"?><workbook>"
+                + " ".repeat(20_000) + "</workbook>";
+        Map<String, byte[]> utf16Bomb = baseEntries();
+        utf16Bomb.put("xl/workbook.xml",
+                XlsxTestSupport.encodeXml(bigXml, StandardCharsets.UTF_16LE, true));
+        assertRejected(XlsxTestSupport.zip(utf16Bomb), ExcelLimits.builder().maxCompressionRatio(5).build(),
                 ExcelErrorCode.ZIP_COMPRESSION_RATIO_EXCEEDED);
     }
 

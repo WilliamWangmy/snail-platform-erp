@@ -57,6 +57,10 @@ public class PasswordLoginService {
     private final IamProperties properties;
     /** 系统身份管理器：permit 登录无令牌，凭系统主体作用域跨租户查询。 */
     private final SystemIdentityManager identityManager;
+    /** 登录尝试限流器。 */
+    private final LoginRateLimiter rateLimiter;
+    /** 惰性生成并复用的合法密文，供不存在账号的等价耗时伪校验解密。 */
+    private volatile byte[] decoyCipher;
 
     /**
      * 创建账号密码登录应用服务。
@@ -70,6 +74,7 @@ public class PasswordLoginService {
      * @param crypto 信封加解密服务
      * @param properties IAM 配置
      * @param identityManager 系统身份管理器
+     * @param rateLimiter 登录尝试限流器
      */
     public PasswordLoginService(IamPersistence persistence,
                                 CredentialApplicationService credentials,
@@ -77,9 +82,10 @@ public class PasswordLoginService {
                                 IamPermissionAssembler permissionAssembler,
                                 IamAuditWriter audit,
                                 PlatformTokenIssuer tokenIssuer,
-                                IamCryptoService crypto,
-                                IamProperties properties,
-                                SystemIdentityManager identityManager) {
+                                 IamCryptoService crypto,
+                                 IamProperties properties,
+                                 SystemIdentityManager identityManager,
+                                 LoginRateLimiter rateLimiter) {
         this.persistence = persistence;
         this.credentials = credentials;
         this.policyService = policyService;
@@ -89,6 +95,7 @@ public class PasswordLoginService {
         this.crypto = crypto;
         this.properties = properties;
         this.identityManager = identityManager;
+        this.rateLimiter = rateLimiter;
     }
 
     /**
@@ -103,6 +110,7 @@ public class PasswordLoginService {
         if (!properties.getToken().isEnabled()) {
             throw new BizException(IamErrorCode.LOGIN_DISABLED);
         }
+        rateLimiter.checkAndRecord(clientIp, request.username());
         // 消歧：permit 登录无令牌，候选检索按租户逐个以系统主体作用域执行（租户拦截器要求具体租户 ID）
         AccountPo account = resolveAccount(request);
         // 状态机全程绑定目标租户作用域：凭据读写、失败计数与权限组装均为租户表访问
@@ -111,9 +119,11 @@ public class PasswordLoginService {
             // 模式开关 → 账号状态 → 锁定 → 凭据 → 密码
             policyService.requireLocalLoginEnabled(tenant);
             requireUsableStatus(account, clientIp);
-            AccountCredentialPo credential = requireCredential(account);
+            AccountCredentialPo credential = requireCredential(account, clientIp);
             verifyOrThrow(credential, request.password(), account, clientIp);
-            return issueToken(account, tenant);
+            LoginResponse response = issueToken(account, tenant, "PASSWORD", "password");
+            rateLimiter.reset(clientIp, request.username());
+            return response;
         }
     }
 
@@ -172,24 +182,35 @@ public class PasswordLoginService {
      * @return 永不返回，恒抛出
      */
     private AccountPo rejectUnknownIdentity(LoginRequest request) {
-        pseudoVerify();
+        pseudoVerify(request.password());
         throw new BizException(IamErrorCode.CREDENTIAL_INVALID);
     }
 
     /**
-     * 等价耗时伪校验：随机密文解密 + 常量时间比较，耗时形态与真实校验对齐。
+     * 等价耗时伪校验：解密合法信封密文 + 常量时间比较，耗时形态与真实校验对齐。
+     *
+     * @param submittedPassword 用户提交的密码
      */
-    private void pseudoVerify() {
-        byte[] noise = new byte[64];
-        ThreadLocalRandom.current().nextBytes(noise);
-        try {
-            // 随机内容必然解密失败，仅消耗与真实解密同量级的时间
-            crypto.decryptSecret(noise);
-        } catch (RuntimeException ignored) {
-            // 伪校验必失败，吞掉解密异常
+    private void pseudoVerify(String submittedPassword) {
+        byte[] cipher = decoyCipher;
+        if (cipher == null) {
+            synchronized (this) {
+                if (decoyCipher == null) {
+                    byte[] seed = new byte[24];
+                    ThreadLocalRandom.current().nextBytes(seed);
+                    decoyCipher = crypto.encryptSecret(java.util.Base64.getEncoder().encodeToString(seed)).cipher();
+                }
+                cipher = decoyCipher;
+            }
         }
-        MessageDigest.isEqual(noise, String.valueOf(ThreadLocalRandom.current().nextLong())
-                .getBytes(StandardCharsets.UTF_8));
+        try {
+            // 使用真实合法密文走完整 AES-GCM 解密，避免随机字节在格式解析处早退
+            String decoy = crypto.decryptSecret(cipher);
+            MessageDigest.isEqual(decoy.getBytes(StandardCharsets.UTF_8),
+                    (submittedPassword == null ? "" : submittedPassword).getBytes(StandardCharsets.UTF_8));
+        } catch (RuntimeException ignored) {
+            // 解密失败仅吞掉异常，结果不参与登录判定
+        }
     }
 
     /**
@@ -215,11 +236,11 @@ public class PasswordLoginService {
     private void requireUsableStatus(AccountPo account, String clientIp) {
         if (AccountStatus.DISABLED.name().equals(account.getStatus())) {
             auditFailure(account, "DISABLED", clientIp);
-            throw new BizException(IamErrorCode.ACCOUNT_DISABLED);
+            throw new BizException(IamErrorCode.CREDENTIAL_INVALID);
         }
         if (AccountStatus.PENDING_ACTIVATION.name().equals(account.getStatus())) {
             auditFailure(account, "PENDING_ACTIVATION", clientIp);
-            throw new BizException(IamErrorCode.ACCOUNT_PENDING_ACTIVATION);
+            throw new BizException(IamErrorCode.CREDENTIAL_INVALID);
         }
     }
 
@@ -227,20 +248,23 @@ public class PasswordLoginService {
      * 加载 PASSWORD 凭据并校验锁定与存在性。
      *
      * @param account 目标账号
+     * @param clientIp 客户端 IP 摘要
      * @return ACTIVE 凭据
      */
-    private AccountCredentialPo requireCredential(AccountPo account) {
+    private AccountCredentialPo requireCredential(AccountPo account, String clientIp) {
         AccountCredentialPo credential = credentialMapper().selectOne(new LambdaQueryWrapper<AccountCredentialPo>()
                 .eq(AccountCredentialPo::getTenantId, account.getTenantId())
                 .eq(AccountCredentialPo::getAccountId, account.getId())
                 .eq(AccountCredentialPo::getCredentialType, "PASSWORD"));
         // 凭据缺失或非 ACTIVE 与密码错误同码，不泄露账号凭据状态
         if (credential == null || !"ACTIVE".equals(credential.getStatus())) {
+            auditFailure(account, "NO_CREDENTIAL", clientIp);
             throw new BizException(IamErrorCode.CREDENTIAL_INVALID);
         }
         // 锁定校验前置于密码校验，锁定期不消耗解密比较
         if (credential.getLockedUntil() != null && credential.getLockedUntil().isAfter(java.time.Instant.now())) {
-            throw new BizException(IamErrorCode.ACCOUNT_LOCKED);
+            auditFailure(account, "LOCKED", clientIp);
+            throw new BizException(IamErrorCode.CREDENTIAL_INVALID);
         }
         return credential;
     }
@@ -271,9 +295,11 @@ public class PasswordLoginService {
      *
      * @param account 目标账号
      * @param tenant 目标租户
+     * @param auditClientId 审计记录的客户端标识（账号密码登录固定为 PASSWORD，SSO 为真实客户端）
+     * @param mode 审计 detail 中的登录模式（password/sso）
      * @return 登录响应
      */
-    private LoginResponse issueToken(AccountPo account, TenantPo tenant) {
+    public LoginResponse issueToken(AccountPo account, TenantPo tenant, String auditClientId, String mode) {
         // 成功登录清零失败计数并解除锁定窗口
         credentials.clearLockOnUnlock(account.getId());
         // 过期检查可能翻转强改密标记，必须先于判定执行
@@ -289,7 +315,7 @@ public class PasswordLoginService {
                 account.getId(), account.getDisplayName(), account.getTenantId(),
                 resolveLegalEntityId(account, tenant), permissions, ttl, forceChange));
         audit.writeTenantEvent("LOGIN_SUCCESS", account.getId(), account.getUsername(),
-                "PASSWORD", "SUCCESS", "{\"mode\":\"password\",\"forcePasswordChange\":" + forceChange + "}");
+                auditClientId, "SUCCESS", "{\"mode\":\"" + mode + "\",\"forcePasswordChange\":" + forceChange + "}");
         return LoginResponse.bearer(accessToken, ttl, forceChange,
                 LoginResponse.summary(account.getId(), account.getUsername(), account.getDisplayName()));
     }
@@ -306,7 +332,7 @@ public class PasswordLoginService {
                 .eq(AccountTenantPo::getTenantId, account.getTenantId())
                 .eq(AccountTenantPo::getAccountId, account.getId())
                 .eq(AccountTenantPo::getIsPrimary, 1)
-                .eq(AccountTenantPo::getStatus, "ACTIVE"));
+                .eq(AccountTenantPo::getStatus, "ENABLED"));
         if (binding != null && binding.getLegalEntityId() != null) {
             return binding.getLegalEntityId();
         }

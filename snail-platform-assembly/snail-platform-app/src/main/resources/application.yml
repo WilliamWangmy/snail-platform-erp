@@ -109,6 +109,8 @@ snail:
       # 本地 OIDC 前端入口指向 JWKS 签发服务；生产替换为真实身份提供方地址
       authorization-uri: http://127.0.0.1:18081/authorize
       token-uri: http://127.0.0.1:18081/token
+      issuer-uri: http://127.0.0.1:18081
+      jwk-set-uri: http://127.0.0.1:18081/jwks
     token:
       # 账号密码本地登录签发配置：iss/aud 与 issuers.platform 保持一致；
       # 生产 issuer-uri 改为 HTTPS 对外地址，private-key 经环境变量注入（空则自动生成落库）

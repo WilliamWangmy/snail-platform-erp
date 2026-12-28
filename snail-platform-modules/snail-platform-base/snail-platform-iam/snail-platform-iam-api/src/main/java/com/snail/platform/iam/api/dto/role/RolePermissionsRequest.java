@@ -1,7 +1,6 @@
 package com.snail.platform.iam.api.dto.role;
 
 import com.snail.platform.iam.api.enums.DataScopeType;
-import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 
 import java.util.List;
@@ -14,5 +13,5 @@ import java.util.List;
  */
 public record RolePermissionsRequest(
         @NotNull Integer version,
-        @NotEmpty List<String> permissionCodes) {
+        @NotNull List<String> permissionCodes) {
 }

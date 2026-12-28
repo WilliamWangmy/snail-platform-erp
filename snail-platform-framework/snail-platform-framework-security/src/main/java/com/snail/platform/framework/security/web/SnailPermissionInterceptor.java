@@ -2,6 +2,7 @@ package com.snail.platform.framework.security.web;
 
 import com.snail.platform.framework.core.context.TraceContext;
 import com.snail.platform.framework.core.error.CommonErrorCode;
+import com.snail.platform.framework.security.permission.NoPermissionRequired;
 import com.snail.platform.framework.security.permission.PermissionChecker;
 import com.snail.platform.framework.security.permission.RequiresPermission;
 import com.snail.platform.framework.web.error.SnailErrorWriter;
@@ -58,8 +59,14 @@ public final class SnailPermissionInterceptor implements HandlerInterceptor {
         }
         RequiresPermission required = findRequiredPermission(handlerMethod);
         if (required == null) {
-            // 未声明权限校验的接口不能被当作已授权，仍须独立满足认证和业务访问控制
-            return true;
+            // 未声明功能权限的接口默认失败关闭，公共/自助接口必须显式标注 NoPermissionRequired
+            if (hasNoPermissionRequired(handlerMethod)) {
+                return true;
+            }
+            log.warn("Permission denied: endpoint without permission declaration; path={}; traceId={}",
+                    request.getRequestURI(), TraceContext.get());
+            errorWriter.write(response, CommonErrorCode.FORBIDDEN.defaultHttpStatus(), CommonErrorCode.FORBIDDEN);
+            return false;
         }
         if (required.value().length == 0) {
             // 显式声明了空的权限集合属于非法授权声明，按失败关闭拒绝
@@ -101,6 +108,24 @@ public final class SnailPermissionInterceptor implements HandlerInterceptor {
             }
         }
         return null;
+    }
+
+    /** 判断方法或类型层级是否显式标注无需功能权限。 */
+    private static boolean hasNoPermissionRequired(HandlerMethod handlerMethod) {
+        List<Class<?>> hierarchy = typeHierarchy(handlerMethod.getBeanType());
+        Method handler = handlerMethod.getMethod();
+        for (Class<?> type : hierarchy) {
+            Method candidate = findDeclaredMethod(type, handler);
+            if (candidate != null && AnnotatedElementUtils.hasAnnotation(candidate, NoPermissionRequired.class)) {
+                return true;
+            }
+        }
+        for (Class<?> type : hierarchy) {
+            if (AnnotatedElementUtils.hasAnnotation(type, NoPermissionRequired.class)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** 查找类型上声明的同签名方法，找不到返回 null。 */

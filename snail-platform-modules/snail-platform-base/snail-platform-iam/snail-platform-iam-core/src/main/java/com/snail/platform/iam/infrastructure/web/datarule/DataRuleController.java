@@ -50,6 +50,8 @@ public class DataRuleController {
     public ApiResponse<PageResult<DataRuleView>> list(@RequestParam(defaultValue = "1") int page,
                                                       @RequestParam(defaultValue = "20") int size,
                                                       @RequestParam(required = false) String domain) {
+        page = Math.max(1, page);
+        size = Math.max(1, Math.min(size, 200));
         return ApiResponse.success(rules.list(page, size, domain));
     }
 

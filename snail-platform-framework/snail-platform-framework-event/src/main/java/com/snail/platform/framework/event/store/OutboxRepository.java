@@ -36,7 +36,7 @@ public final class OutboxRepository {
                    SELECT 1 FROM outbox_delivery p
                     WHERE p.consumer_name = d.consumer_name
                       AND p.aggregate_id = d.aggregate_id
-                      AND p.status IN ('PENDING', 'PROCESSING', 'RETRY_WAIT', 'DEAD')
+                      AND p.status IN ('PENDING', 'PROCESSING', 'RETRY_WAIT')
                       AND p.delivery_seq < d.delivery_seq)
              ORDER BY d.delivery_seq
              LIMIT ?
@@ -229,6 +229,24 @@ public final class OutboxRepository {
                    AND lease_until > ?
                 """, error, utc(now), claimed.eventId(), claimed.consumerName(), claimed.leaseOwner(),
                 utc(now)) == 1;
+    }
+
+    /**
+     * 带 owner 栅栏地续期当前处理中任务的租约，避免长任务处理期间被其他 worker 重领。
+     *
+     * @param claimed 已领取任务
+     * @param now 当前 UTC 时刻
+     * @param leaseDuration 续期后的租约时长
+     * @return 当前 owner 仍持有有效租约并续期成功时 true
+     */
+    public boolean renewLease(ClaimedDelivery claimed, Instant now, java.time.Duration leaseDuration) {
+        return jdbc.update("""
+                UPDATE outbox_delivery
+                   SET lease_until = ?, updated_at = ?
+                 WHERE event_id = ? AND consumer_name = ? AND status = 'PROCESSING' AND lease_owner = ?
+                   AND lease_until > ?
+                """, utc(now.plus(leaseDuration)), utc(now), claimed.eventId(), claimed.consumerName(),
+                claimed.leaseOwner(), utc(now)) == 1;
     }
 
     /**

@@ -1,5 +1,6 @@
 import { api } from './http';
 import type {
+  CallbackResponse,
   LoginMethodsResponse,
   LoginRequest,
   LoginResponse,
@@ -20,6 +21,11 @@ export const authApi = {
       '/api/v1/iam/auth/login-url',
       { clientId, redirectUri },
     );
+  },
+
+  /** POST /api/v1/iam/auth/callback —— 服务端交换授权码、校验 ID Token 并签发平台令牌（permit）。 */
+  callback(req: { sessionRef: string; code: string; state: string; clientId: string }) {
+    return api.post<CallbackResponse>('/api/v1/iam/auth/callback', req);
   },
 
   /** POST /api/v1/iam/auth/login —— 账号密码登录；409 TENANT_SELECTION_REQUIRED 时补 tenantCode 重试。 */

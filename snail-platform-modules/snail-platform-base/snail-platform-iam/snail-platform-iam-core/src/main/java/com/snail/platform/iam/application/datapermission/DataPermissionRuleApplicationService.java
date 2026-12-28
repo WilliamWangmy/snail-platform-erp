@@ -11,6 +11,7 @@ import com.snail.platform.iam.api.error.IamErrorCode;
 import com.snail.platform.iam.api.event.DataRuleChangedPayload;
 import com.snail.platform.iam.api.event.IamEventTypes;
 import com.snail.platform.iam.application.audit.IamAuditWriter;
+import com.snail.platform.iam.application.audit.IamAuditJson;
 import com.snail.platform.iam.config.IamTenantContext;
 import com.snail.platform.iam.config.IamTransactions;
 import com.snail.platform.iam.domain.DataScopeResolver;
@@ -103,9 +104,9 @@ public class DataPermissionRuleApplicationService {
             po.setStatus("ENABLED");
             ruleMapper().insert(po);
             audit.writeTenantEvent("DATA_RULE_CREATED", null, null, null, "SUCCESS",
-                    "{\"ruleId\":" + po.getId() + ",\"domain\":\"" + po.getDomain()
-                    + "\",\"resourceType\":\"" + po.getResourceType()
-                    + "\",\"principalType\":\"" + po.getPrincipalType()
+                    "{\"ruleId\":" + po.getId() + ",\"domain\":\"" + IamAuditJson.escape(po.getDomain())
+                    + "\",\"resourceType\":\"" + IamAuditJson.escape(po.getResourceType())
+                    + "\",\"principalType\":\"" + IamAuditJson.escape(po.getPrincipalType())
                     + "\",\"principalId\":" + po.getPrincipalId() + "}");
             publishChanged(tenantId, po);
             return ruleConverter.toView(po);
@@ -136,8 +137,8 @@ public class DataPermissionRuleApplicationService {
                 throw new BizException(IamErrorCode.VERSION_CONFLICT);
             }
             audit.writeTenantEvent("DATA_RULE_UPDATED", null, null, null, "SUCCESS",
-                    "{\"ruleId\":" + id + ",\"domain\":\"" + po.getDomain()
-                    + "\",\"resourceType\":\"" + po.getResourceType() + "\"}");
+                    "{\"ruleId\":" + id + ",\"domain\":\"" + IamAuditJson.escape(po.getDomain())
+                    + "\",\"resourceType\":\"" + IamAuditJson.escape(po.getResourceType()) + "\"}");
             publishChanged(tenantId, requireRule(tenantId, id));
             return ruleConverter.toView(requireRule(tenantId, id));
         });

@@ -1,4 +1,4 @@
-import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router';
+import { createRouter, createWebHistory, type RouteLocationNormalized, type RouteRecordRaw } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
 
 const LoginView = () => import('@/views/login/LoginView.vue');
@@ -8,6 +8,9 @@ const OrgView = () => import('@/views/hrm/OrgView.vue');
 const EmployeeView = () => import('@/views/hrm/EmployeeView.vue');
 const RoleView = () => import('@/views/iam/RoleView.vue');
 const AccountView = () => import('@/views/iam/AccountView.vue');
+const ChangePasswordView = () => import('@/views/login/ChangePasswordView.vue');
+const ForbiddenView = () => import('@/views/error/ForbiddenView.vue');
+const NotFoundView = () => import('@/views/error/NotFoundView.vue');
 
 /**
  * 静态路由 = 登录 + 布局 + 首页兜底；业务路由由 /menus/my 下发动态注册（design §6.5 / 菜单管理详细设计）。
@@ -15,6 +18,9 @@ const AccountView = () => import('@/views/iam/AccountView.vue');
  */
 const staticRoutes: RouteRecordRaw[] = [
   { path: '/login', name: 'login', component: LoginView, meta: { public: true } },
+  { path: '/change-password', name: 'change-password', component: ChangePasswordView, meta: { titleKey: 'changePwd.title' } },
+  { path: '/403', name: 'forbidden', component: ForbiddenView, meta: { public: true } },
+  { path: '/404', name: 'not-found', component: NotFoundView, meta: { public: true } },
   {
     path: '/',
     component: AdminLayout,
@@ -27,7 +33,7 @@ const staticRoutes: RouteRecordRaw[] = [
       { path: 'iam/account', name: 'iam-account', component: AccountView, meta: { menuKey: 'account', titleKey: 'menu.account', icon: 'Key', permission: 'iam:account:view' } },
     ],
   },
-  { path: '/:pathMatch(.*)*', redirect: '/home' },
+  { path: '/:pathMatch(.*)*', redirect: '/404' },
 ];
 
 const router = createRouter({
@@ -35,10 +41,34 @@ const router = createRouter({
   routes: staticRoutes,
 });
 
+/** 强改密时的统一落点，并尽量保留原目标地址供改密后返回。 */
+const forcePasswordTarget = (to: RouteLocationNormalized) => {
+  if (to.path === '/change-password') return true;
+  const queryRedirect = typeof to.query.redirect === 'string' ? to.query.redirect : '';
+  const redirect = queryRedirect || (to.path !== '/login' ? to.fullPath : '');
+  return { path: '/change-password', query: redirect ? { redirect } : {} };
+};
+
 router.beforeEach(async (to) => {
   const auth = useAuthStore();
   if (to.meta.public) {
-    return auth.isLoggedIn ? { path: '/home' } : true;
+    const ssoCallback = to.path === '/login'
+      && typeof to.query.code === 'string'
+      && typeof to.query.state === 'string';
+    if (!auth.isLoggedIn || ssoCallback) return true;
+    // 403/404 为纯公共提示页，始终放行，不参与登录态与权限判断。
+    if (to.path === '/403' || to.path === '/404') return true;
+    // 已登录访问登录页：先确保强改密不可绕过，再回到首页。
+    if (!auth.me) {
+      try {
+        await auth.fetchMe();
+      } catch {
+        auth.clear();
+        return true;
+      }
+    }
+    if (auth.forcePasswordChange) return forcePasswordTarget(to);
+    return to.path === '/login' ? { path: '/home' } : true;
   }
   if (!auth.isLoggedIn) {
     return { path: '/login', query: to.fullPath !== '/' ? { redirect: to.fullPath } : {} };
@@ -50,6 +80,14 @@ router.beforeEach(async (to) => {
       auth.clear();
       return { path: '/login' };
     }
+  }
+  // 后端持久化的强改密标记优先于所有受保护页面，刷新/路由跳转均不可绕过。
+  if (auth.forcePasswordChange) return forcePasswordTarget(to);
+  if (to.path === '/change-password') return { path: '/home' };
+  // 按后端下发的权限码拦截无权页面；`*` 通配权限由 store.has 处理。
+  const required = to.meta.permission;
+  if (typeof required === 'string' && !auth.has(required)) {
+    return { path: '/403', query: { from: to.fullPath } };
   }
   return true;
 });

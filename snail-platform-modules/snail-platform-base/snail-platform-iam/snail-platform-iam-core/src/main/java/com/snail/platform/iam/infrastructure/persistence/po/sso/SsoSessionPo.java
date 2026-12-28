@@ -44,6 +44,9 @@ public class SsoSessionPo {
     /** 会话过期时刻，UTC。 */
     private Instant expiresAt;
 
+    /** 登录时刻，UTC（数据库非空列）。 */
+    private Instant loginAt;
+
     /** id_token 的 HMAC 摘要，仅用于登出对账，禁止存原始令牌。 */
     private String idTokenHash;
 
@@ -140,6 +143,14 @@ public class SsoSessionPo {
 
     public void setExpiresAt(Instant expiresAt) {
         this.expiresAt = expiresAt;
+    }
+
+    public Instant getLoginAt() {
+        return loginAt;
+    }
+
+    public void setLoginAt(Instant loginAt) {
+        this.loginAt = loginAt;
     }
 
     public String getIdTokenHash() {

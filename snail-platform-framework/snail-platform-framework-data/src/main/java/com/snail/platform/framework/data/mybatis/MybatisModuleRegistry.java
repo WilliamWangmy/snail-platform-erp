@@ -1,6 +1,5 @@
 package com.snail.platform.framework.data.mybatis;
 
-import com.baomidou.mybatisplus.annotation.DbType;
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.config.GlobalConfig;
@@ -144,7 +143,8 @@ public final class MybatisModuleRegistry {
         // 插件按官方建议顺序注册：租户 → 乐观锁 → 防全表更新删除 → 分页
         chain.add(new OptimisticLockerInnerInterceptor());
         chain.add(new BlockAttackInnerInterceptor());
-        PaginationInnerInterceptor pagination = new PaginationInnerInterceptor(DbType.MYSQL);
+        // 不写死 MySQL 方言：每次执行按模块连接实际数据库类型选择方言，多模块可连接不同数据库。
+        PaginationInnerInterceptor pagination = new PaginationInnerInterceptor();
         // 单页上限固定为 MAX_PAGE_SIZE；overflow=false 时超过末页返回空结果而非回退末页
         pagination.setMaxLimit(MAX_PAGE_SIZE);
         pagination.setOverflow(false);

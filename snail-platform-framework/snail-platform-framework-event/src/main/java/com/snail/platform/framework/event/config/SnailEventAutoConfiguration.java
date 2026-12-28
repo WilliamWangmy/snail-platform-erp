@@ -12,6 +12,7 @@ import com.snail.platform.framework.event.relay.OutboxRelayWorker;
 import com.snail.platform.framework.event.retry.EventRecoveryAuditSink;
 import com.snail.platform.framework.event.retry.EventRecoveryAuthorizer;
 import com.snail.platform.framework.event.retry.EventRecoveryService;
+import com.snail.platform.framework.event.retry.JdbcEventRecoveryAuditSink;
 import com.snail.platform.framework.event.serial.EventJsonCodec;
 import com.snail.platform.framework.event.subscribe.EventSubscription;
 import com.snail.platform.framework.event.subscribe.EventSubscriptionRegistry;
@@ -226,6 +227,19 @@ public class SnailEventAutoConfiguration {
         @ConditionalOnMissingBean
         public EventCleanupWorker eventCleanupWorker(EventCleanup cleanup) {
             return new EventCleanupWorker(cleanup);
+        }
+
+        /**
+         * 注册默认的 JDBC 死信治理审计出口；应用可提供自定义 EventRecoveryAuditSink 覆盖。
+         *
+         * @param provider 模块资源
+         * @return 绑定生产者模块事务的审计出口
+         */
+        @Bean
+        @ConditionalOnBean(EventModuleResourcesProvider.class)
+        @ConditionalOnMissingBean
+        public EventRecoveryAuditSink eventRecoveryAuditSink(EventModuleResourcesProvider provider) {
+            return new JdbcEventRecoveryAuditSink(provider);
         }
 
         /**

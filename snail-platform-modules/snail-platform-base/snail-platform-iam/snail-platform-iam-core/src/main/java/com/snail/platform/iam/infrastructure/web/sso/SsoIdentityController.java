@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.snail.platform.framework.core.response.ApiResponse;
 import com.snail.platform.framework.core.error.BizException;
 import com.snail.platform.framework.security.context.SecurityContextFacade;
+import com.snail.platform.framework.security.permission.NoPermissionRequired;
 import com.snail.platform.iam.api.dto.sso.AccountIdentityView;
 import com.snail.platform.iam.api.error.IamErrorCode;
 import com.snail.platform.iam.config.IamTenantContext;
@@ -62,6 +63,7 @@ public class SsoIdentityController {
      *
      * @return 本人绑定视图列表
      */
+    @NoPermissionRequired
     @GetMapping("/identities")
     public ApiResponse<List<AccountIdentityView>> listMine() {
         long tenantId = tenantContext.requireTenantId();

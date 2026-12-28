@@ -230,6 +230,15 @@ public class PasswordPolicy {
     }
 
     /**
+     * 返回密码有效期天数，供凭据签发/轮换计算过期时刻。
+     *
+     * @return 有效期天数
+     */
+    public int expiryDays() {
+        return expiryDays;
+    }
+
+    /**
      * 返回摘要算法名的小写显示（HMAC-SHA256），用于审计说明字段。
      *
      * @return 算法名

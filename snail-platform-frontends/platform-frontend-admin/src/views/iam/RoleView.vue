@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { ElMessage, type FormInstance } from 'element-plus';
 import { Stamp, Plus, Key, Search } from '@element-plus/icons-vue';
@@ -11,15 +11,20 @@ const { t } = useI18n();
 /* ---------------- 角色列表 ---------------- */
 const loading = ref(false);
 const roles = ref<RoleView[]>([]);
+let rolesSeq = 0;
 
 const loadRoles = async () => {
+  const seq = ++rolesSeq;
   loading.value = true;
   try {
-    roles.value = await iamApi.listRoles();
+    const list = await iamApi.listRoles();
+    // 仅采纳最后一次列表请求，避免保存后的刷新被更早的慢响应覆盖。
+    if (seq !== rolesSeq) return;
+    roles.value = list;
   } catch (e) {
-    ElMessage.error((e as Error).message || t('error.server'));
+    if (seq === rolesSeq) ElMessage.error((e as Error).message || t('error.server'));
   } finally {
-    loading.value = false;
+    if (seq === rolesSeq) loading.value = false;
   }
 };
 
@@ -73,10 +78,15 @@ const permLoading = ref(false);
 const permSaving = ref(false);
 const permRole = ref<RoleView | null>(null);
 const permKw = ref('');
-const permTreeRef = ref<{ getCheckedKeys: (leafOnly?: boolean) => string[]; getHalfCheckedKeys: () => string[] }>();
+const permTreeRef = ref<{
+  getCheckedKeys: (leafOnly?: boolean) => string[];
+  getHalfCheckedKeys: () => string[];
+  setCheckedKeys: (keys: string[]) => void;
+}>();
 
 const permissions = ref<PermissionView[]>([]);
-const checkedCodes = ref<string[]>([]);
+const selectedCodes = ref<string[]>([]);
+let permLoadSeq = 0;
 
 /** 权限点按 `模块:资源:动作` 三级成树；分组节点用合成 key（前缀 @group:）。 */
 interface PermGroup {
@@ -114,26 +124,64 @@ const permTree = computed<PermGroup[]>(() => {
   }));
 });
 
-const permCount = computed(() => checkedCodes.value.length);
+const permCount = computed(() => selectedCodes.value.length);
+
+const collectLeafKeys = (nodes: PermGroup[]): string[] =>
+  nodes.flatMap((node) => (node.isLeaf ? [node.key] : collectLeafKeys(node.children)));
+
+/** 关键词过滤后只回显当前可见权限点，已选中的隐藏权限点继续保留在 selectedCodes 中。 */
+const syncVisibleChecks = () => {
+  const visible = new Set(collectLeafKeys(permTree.value));
+  permTreeRef.value?.setCheckedKeys(selectedCodes.value.filter((code) => visible.has(code)));
+};
+
+watch(permTree, async () => {
+  await nextTick();
+  syncVisibleChecks();
+});
+
+const handleCheck = () => {
+  const tree = permTreeRef.value;
+  if (!tree) return;
+  const visible = new Set(collectLeafKeys(permTree.value));
+  const checkedVisible = tree.getCheckedKeys(true) as string[];
+  selectedCodes.value = Array.from(
+    new Set([...selectedCodes.value.filter((code) => !visible.has(code)), ...checkedVisible]),
+  );
+};
 
 const openPerm = async (row: RoleView) => {
+  const seq = ++permLoadSeq;
   permRole.value = row;
   permVisible.value = true;
   permLoading.value = true;
+  permKw.value = '';
+  permissions.value = [];
+  selectedCodes.value = [];
   try {
-    permissions.value = await iamApi.listPermissions();
-    // 当前角色已授权集合后端未提供只读查询端点；首次配置以全不选为基线（全量覆盖语义）
-    checkedCodes.value = [];
+    const [allPermissions, currentCodes] = await Promise.all([
+      iamApi.listPermissions(),
+      iamApi.rolePermissions(row.id),
+    ]);
+    if (seq !== permLoadSeq) return;
+    permissions.value = allPermissions;
+    selectedCodes.value = Array.from(new Set(currentCodes));
+    await nextTick();
+    syncVisibleChecks();
   } catch (e) {
-    ElMessage.error((e as Error).message || t('error.server'));
+    if (seq === permLoadSeq) ElMessage.error((e as Error).message || t('error.server'));
   } finally {
-    permLoading.value = false;
+    if (seq === permLoadSeq) permLoading.value = false;
   }
 };
 
 const savePerm = async () => {
   if (!permRole.value || !permTreeRef.value) return;
-  const leafCodes = permTreeRef.value.getCheckedKeys(true) as string[];
+  const visible = new Set(collectLeafKeys(permTree.value));
+  const checkedVisible = permTreeRef.value.getCheckedKeys(true) as string[];
+  const leafCodes = Array.from(
+    new Set([...selectedCodes.value.filter((code) => !visible.has(code)), ...checkedVisible]),
+  );
   permSaving.value = true;
   try {
     await iamApi.replaceRolePermissions(permRole.value.id, permRole.value.version, leafCodes);
@@ -213,8 +261,8 @@ onMounted(loadRoles);
         :data="permTree"
         show-checkbox
         node-key="key"
-        :default-checked-keys="checkedCodes"
         :props="{ label: 'label', children: 'children' }"
+        @check="handleCheck"
         style="max-height:380px;overflow:auto;"
       >
         <template #default="{ data }">
@@ -225,7 +273,7 @@ onMounted(loadRoles);
         </template>
       </el-tree>
       <div class="form-hint">
-        {{ t('iam.role.permSelected', { n: permCount }) }} · 全量覆盖语义：保存后以本次勾选为准
+        {{ t('iam.role.permSelected', { n: permCount }) }} · {{ t('iam.role.permHint') }}
       </div>
       <template #footer>
         <el-button @click="permVisible = false">{{ t('common.cancel') }}</el-button>

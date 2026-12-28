@@ -15,6 +15,7 @@ import com.snail.platform.iam.infrastructure.persistence.mapper.audit.AuditLogMa
 import com.snail.platform.iam.infrastructure.persistence.po.audit.AuditLogPo;
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -86,14 +87,22 @@ public class AuditController {
                                                    @RequestParam(defaultValue = "tenant") String scope,
                                                    @RequestParam(defaultValue = "1") int page,
                                                    @RequestParam(defaultValue = "20") int size) {
-        boolean platformScope = "platform".equalsIgnoreCase(scope);
+        page = Math.max(1, page);
+        size = Math.max(1, Math.min(size, 200));
+        String normalizedScope = scope == null ? "tenant" : scope.trim().toLowerCase(Locale.ROOT);
+        if (!"tenant".equals(normalizedScope) && !"platform".equals(normalizedScope)) {
+            throw new BizException(IamErrorCode.REQUEST_INVALID);
+        }
+        boolean platformScope = "platform".equals(normalizedScope);
         LambdaQueryWrapper<AuditLogPo> wrapper = new LambdaQueryWrapper<AuditLogPo>();
         if (platformScope) {
             // 平台级查询必须以事件类型界定范围，杜绝无谓词全表导出
             if (eventType == null || eventType.isBlank()) {
                 throw new BizException(IamErrorCode.REQUEST_INVALID);
             }
-            wrapper.eq(AuditLogPo::getEventType, eventType);
+            // 平台事件只包含 tenant_id 为空的行，避免借平台分支读取租户审计
+            wrapper.eq(AuditLogPo::getEventType, eventType)
+                    .isNull(AuditLogPo::getTenantId);
         } else {
             long tenantId = tenantContext.requireTenantId();
             // 租户级查询显式追加 tenant_id 谓词，禁止无谓词全表导出

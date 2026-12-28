@@ -23,6 +23,10 @@ export const iamApi = {
   updateRole(id: string, req: RoleUpdateRequest) {
     return api.patch<RoleView>(`/api/v1/iam/roles/${id}`, req);
   },
+  /** GET /roles/{id}/permissions —— 查询角色当前权限码（iam:grant:view）。 */
+  rolePermissions(id: string) {
+    return api.get<string[]>(`/api/v1/iam/roles/${id}/permissions`);
+  },
   /** PUT /roles/{id}/permissions —— 全量覆盖角色权限码（iam:grant:manage）。 */
   replaceRolePermissions(id: string, version: number, permissionCodes: string[]) {
     return api.put<number>(`/api/v1/iam/roles/${id}/permissions`, { version, permissionCodes });

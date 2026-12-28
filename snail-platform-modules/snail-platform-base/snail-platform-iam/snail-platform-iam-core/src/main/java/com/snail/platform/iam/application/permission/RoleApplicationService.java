@@ -13,19 +13,24 @@ import com.snail.platform.iam.api.error.IamErrorCode;
 import com.snail.platform.iam.api.event.IamEventTypes;
 import com.snail.platform.iam.api.event.PermissionChangedPayload;
 import com.snail.platform.iam.application.audit.IamAuditWriter;
+import com.snail.platform.iam.application.audit.IamAuditJson;
 import com.snail.platform.iam.config.IamProperties;
 import com.snail.platform.iam.config.IamTenantContext;
 import com.snail.platform.iam.config.IamTransactions;
 import com.snail.platform.iam.infrastructure.convert.RoleConverter;
 import com.snail.platform.iam.infrastructure.event.IamEventPublisher;
+import com.snail.platform.iam.infrastructure.auth.AccountTokenRevocationStore;
+import com.snail.platform.iam.infrastructure.persistence.mapper.account.AccountMapper;
 import com.snail.platform.iam.infrastructure.persistence.mapper.role.AccountRoleMapper;
 import com.snail.platform.iam.infrastructure.persistence.mapper.role.RoleMapper;
 import com.snail.platform.iam.infrastructure.persistence.mapper.role.RolePermissionMapper;
+import com.snail.platform.iam.infrastructure.persistence.po.account.AccountPo;
 import com.snail.platform.iam.infrastructure.persistence.po.role.AccountRolePo;
 import com.snail.platform.iam.infrastructure.persistence.po.role.RolePo;
 import com.snail.platform.iam.infrastructure.persistence.po.role.RolePermissionPo;
 import java.time.Instant;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicLong;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 import com.snail.platform.iam.infrastructure.persistence.IamPersistence;
@@ -56,6 +61,10 @@ public class RoleApplicationService {
     private final IamAuditWriter audit;
     /** 安全上下文门面提供者，取当前操作者主体（ObjectProvider 延迟解析）。 */
     private final ObjectProvider<SecurityContextFacade> securityContextProvider;
+    /** 账号令牌吊销存储，权限或角色变化后使受影响账号旧令牌失效。 */
+    private final AccountTokenRevocationStore tokenRevocations;
+    /** 权限变更版本序列，保证同一进程内严格单调递增。 */
+    private final AtomicLong permissionVersion = new AtomicLong();
 
     /**
      * 创建角色应用服务。
@@ -68,6 +77,7 @@ public class RoleApplicationService {
      * @param roleConverter 角色映射器
      * @param audit 审计写入器
      * @param securityContextProvider 安全上下文门面提供者
+     * @param tokenRevocations 账号令牌吊销存储
      * @param persistence 模块级 Mapper 获取入口
      */
     public RoleApplicationService(IamPersistence persistence,
@@ -76,9 +86,10 @@ public class RoleApplicationService {
                         IamTenantContext tenantContext,
                         IamEventPublisher events,
                         IamProperties properties,
-                        RoleConverter roleConverter,
-                        IamAuditWriter audit,
-                        ObjectProvider<SecurityContextFacade> securityContextProvider) {
+                         RoleConverter roleConverter,
+                         IamAuditWriter audit,
+                         ObjectProvider<SecurityContextFacade> securityContextProvider,
+                         AccountTokenRevocationStore tokenRevocations) {
         this.persistence = persistence;
                     this.permissionAssembler = permissionAssembler;
         this.transactions = transactions;
@@ -88,6 +99,7 @@ public class RoleApplicationService {
         this.roleConverter = roleConverter;
         this.audit = audit;
         this.securityContextProvider = securityContextProvider;
+        this.tokenRevocations = tokenRevocations;
     }
 
     /**
@@ -118,6 +130,15 @@ public class RoleApplicationService {
     }
 
     /**
+     * 获取账号 Mapper 代理，随调用绑定当前 IAM 模块事务。
+     *
+     * @return AccountMapper 代理
+     */
+    private AccountMapper accountMapper() {
+        return persistence.mapper(AccountMapper.class);
+    }
+
+    /**
      * 创建角色。
      *
      * @param request 创建请求
@@ -142,7 +163,7 @@ public class RoleApplicationService {
             po.setStatus("ENABLED");
             roleMapper().insert(po);
             audit.writeTenantEvent("ROLE_CREATED", null, operatorSubject(), null, "SUCCESS",
-                    "{\"roleId\":" + po.getId() + ",\"code\":\"" + po.getCode() + "\"}");
+                    "{\"roleId\":" + po.getId() + ",\"code\":\"" + IamAuditJson.escape(po.getCode()) + "\"}");
             return roleConverter.toView(po);
         });
     }
@@ -168,7 +189,7 @@ public class RoleApplicationService {
                 throw new BizException(IamErrorCode.VERSION_CONFLICT);
             }
             audit.writeTenantEvent("ROLE_UPDATED", null, operatorSubject(), null, "SUCCESS",
-                    "{\"roleId\":" + id + ",\"name\":\"" + request.name().trim() + "\"}");
+                    "{\"roleId\":" + id + ",\"name\":\"" + IamAuditJson.escape(request.name().trim()) + "\"}");
             return roleConverter.toView(requireRole(tenantId, id));
         });
     }
@@ -201,7 +222,12 @@ public class RoleApplicationService {
             }
             audit.writeTenantEvent("ROLE_PERMISSIONS_REPLACED", null, operatorSubject(), null, "SUCCESS",
                     "{\"roleId\":" + roleId + ",\"permissions\":" + request.permissionCodes().size() + "}");
-            return publishPermissionChanged(tenantId, roleId);
+            List<Long> affectedAccounts = accountRoleMapper().selectList(new LambdaQueryWrapper<AccountRolePo>()
+                            .eq(AccountRolePo::getTenantId, tenantId)
+                            .eq(AccountRolePo::getRoleId, roleId))
+                    .stream().map(AccountRolePo::getAccountId).distinct().sorted().toList();
+            revokeTokens(tenantId, affectedAccounts);
+            return publishPermissionChanged(tenantId, affectedAccounts, nextPermissionVersion());
         });
     }
 
@@ -215,9 +241,18 @@ public class RoleApplicationService {
     public long replaceAccountRoles(long accountId, AccountRolesRequest request) {
         long tenantId = tenantContext.requireTenantId();
         return transactions.execute(() -> {
+            // 账号必须属于当前租户，并用账号乐观锁串行化授权覆盖。
+            AccountPo account = requireAccount(tenantId, accountId);
+            account.setVersion(request.version());
+            if (accountMapper().updateById(account) == 0) {
+                throw new BizException(IamErrorCode.VERSION_CONFLICT);
+            }
             // 全量覆盖前校验全部角色存在且启用
             for (Long roleId : request.roleIds().stream().distinct().toList()) {
-                requireRole(tenantId, roleId);
+                RolePo role = requireRole(tenantId, roleId);
+                if (!"ENABLED".equals(role.getStatus())) {
+                    throw new BizException(IamErrorCode.REQUEST_INVALID);
+                }
             }
             accountRoleMapper().deleteByAccount(tenantId, accountId);
             for (Long roleId : request.roleIds().stream().distinct().sorted().toList()) {
@@ -230,7 +265,8 @@ public class RoleApplicationService {
             }
             audit.writeTenantEvent("ACCOUNT_ROLES_REPLACED", accountId, operatorSubject(), null, "SUCCESS",
                     "{\"roles\":" + request.roleIds().size() + "}");
-            return publishPermissionChanged(tenantId, accountId);
+            revokeTokens(tenantId, List.of(accountId));
+            return publishPermissionChanged(tenantId, List.of(accountId), nextPermissionVersion());
         });
     }
 
@@ -242,6 +278,28 @@ public class RoleApplicationService {
      */
     public RoleView get(long id) {
         return roleConverter.toView(requireRole(tenantContext.requireTenantId(), id));
+    }
+
+    /**
+     * 查询角色当前已授权权限码，供权限编辑回显。
+     *
+     * @param roleId 角色 ID
+     * @return 当前权限码（去重并排序）
+     */
+    public List<String> getPermissions(long roleId) {
+        long tenantId = tenantContext.requireTenantId();
+        return transactions.read(() -> {
+            requireRole(tenantId, roleId);
+            return rolePermissionMapper().selectList(new LambdaQueryWrapper<RolePermissionPo>()
+                            .eq(RolePermissionPo::getTenantId, tenantId)
+                            .eq(RolePermissionPo::getRoleId, roleId)
+                            .orderByAsc(RolePermissionPo::getPermissionCode))
+                    .stream()
+                    .map(RolePermissionPo::getPermissionCode)
+                    .distinct()
+                    .sorted()
+                    .toList();
+        });
     }
 
     /**
@@ -264,11 +322,51 @@ public class RoleApplicationService {
      * @param aggregateId 受影响聚合（角色或账号 ID）
      * @return 目录版本（以当前时刻秒计，单调递增）
      */
-    private long publishPermissionChanged(long tenantId, long aggregateId) {
-        long version = Instant.now().getEpochSecond();
-        events.publish(IamEventTypes.PERMISSION_CHANGED, tenantId, aggregateId,
-                new PermissionChangedPayload(tenantId, List.of(aggregateId), version, Instant.now()));
+    private long publishPermissionChanged(long tenantId, List<Long> affectedAccountIds, long version) {
+        events.publish(IamEventTypes.PERMISSION_CHANGED, tenantId,
+                affectedAccountIds.isEmpty() ? 0L : affectedAccountIds.get(0),
+                new PermissionChangedPayload(tenantId, affectedAccountIds, version, Instant.now()));
         return version;
+    }
+
+    /**
+     * 权限或角色变化后吊销受影响账号的既有访问令牌，避免旧令牌继续携带已收回的权限。
+     *
+     * @param tenantId 租户 ID
+     * @param accountIds 受影响账号 ID
+     */
+    private void revokeTokens(long tenantId, List<Long> accountIds) {
+        Instant revokedBefore = Instant.now();
+        for (Long accountId : accountIds) {
+            tokenRevocations.revokeAccountTokens(tenantId, accountId, revokedBefore);
+        }
+    }
+
+    /**
+     * 生成进程内严格单调递增的权限变更版本号。
+     *
+     * @return 新的版本号
+     */
+    private long nextPermissionVersion() {
+        long now = System.currentTimeMillis();
+        return permissionVersion.updateAndGet(previous -> Math.max(previous + 1, now));
+    }
+
+    /**
+     * 加载当前租户内账号，不存在或跨租户统一拒绝。
+     *
+     * @param tenantId 租户 ID
+     * @param accountId 账号 ID
+     * @return 账号 PO
+     */
+    private AccountPo requireAccount(long tenantId, long accountId) {
+        AccountPo po = accountMapper().selectOne(new LambdaQueryWrapper<AccountPo>()
+                .eq(AccountPo::getTenantId, tenantId)
+                .eq(AccountPo::getId, accountId));
+        if (po == null) {
+            throw new BizException(IamErrorCode.ACCOUNT_NOT_FOUND);
+        }
+        return po;
     }
 
     /**

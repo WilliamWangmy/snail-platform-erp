@@ -9,6 +9,7 @@ import com.snail.platform.framework.bootstrap.deployment.DeploymentAutoConfigura
 import com.snail.platform.framework.security.task.SnailIdentityHolder;
 import com.snail.platform.framework.security.jwt.JwtTestSupport;
 import com.snail.platform.framework.security.permission.RequiresPermission;
+import com.snail.platform.framework.security.permission.NoPermissionRequired;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -176,6 +177,7 @@ class SecurityFilterChainIntegrationTest {
              * 精确放行端点：无需认证。
              */
             @GetMapping("/security-probe/health")
+            @NoPermissionRequired
             public com.snail.platform.framework.core.response.ApiResponse<String> health() {
                 return com.snail.platform.framework.core.response.ApiResponse.success("ok");
             }
@@ -184,6 +186,7 @@ class SecurityFilterChainIntegrationTest {
              * 受保护端点：仅需认证。
              */
             @GetMapping("/security-probe/open")
+            @NoPermissionRequired
             public com.snail.platform.framework.core.response.ApiResponse<String> open() {
                 return com.snail.platform.framework.core.response.ApiResponse.success("open");
             }

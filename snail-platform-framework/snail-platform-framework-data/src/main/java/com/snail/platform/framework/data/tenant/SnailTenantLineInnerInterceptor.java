@@ -15,6 +15,7 @@ import net.sf.jsqlparser.expression.operators.relational.ExpressionList;
 import net.sf.jsqlparser.expression.operators.relational.ParenthesedExpressionList;
 import net.sf.jsqlparser.schema.Column;
 import net.sf.jsqlparser.schema.Table;
+import net.sf.jsqlparser.statement.delete.Delete;
 import net.sf.jsqlparser.statement.insert.Insert;
 import net.sf.jsqlparser.statement.select.Values;
 import net.sf.jsqlparser.statement.update.Update;
@@ -149,8 +150,11 @@ public final class SnailTenantLineInnerInterceptor extends TenantLineInnerInterc
         }
         // ON DUPLICATE KEY UPDATE 中的 tenant_id 赋值同样移除，防止借冲突分支改租户。
         removeDuplicateTenantAssignments(insert.getDuplicateUpdateSets(), tenantColumn);
-        // 由父类补入可信租户列与参数。
-        super.processInsert(insert, index, sql, obj);
+        // 已按完整表引用判定为受保护表，禁用父类按末段表名忽略的判断，确保补齐可信租户列与参数。
+        tenantHandler.runForProtectedTable(() -> {
+            super.processInsert(insert, index, sql, obj);
+            return null;
+        });
     }
 
     /**
@@ -183,8 +187,33 @@ public final class SnailTenantLineInnerInterceptor extends TenantLineInnerInterc
                 throw new IllegalArgumentException("tenant_id must not be modified by an UPDATE");
             }
         }
-        // 父类统一追加当前可信租户的过滤条件。
-        super.processUpdate(update, index, sql, obj);
+        // 已按完整表引用判定为受保护表，禁用父类按末段表名忽略的判断，统一追加可信租户过滤条件。
+        tenantHandler.runForProtectedTable(() -> {
+            super.processUpdate(update, index, sql, obj);
+            return null;
+        });
+    }
+
+    /**
+     * 处理 DELETE：平台表委托父类；受保护表即使末段表名命中平台表白名单也要追加租户过滤条件，
+     * 防止通过 Schema 限定的同名表跨租户删除。
+     *
+     * @param delete 解析得到的 DELETE 语句
+     * @param index 语句序号
+     * @param sql 原始 SQL
+     * @param obj 参数或实体对象
+     */
+    @Override
+    protected void processDelete(Delete delete, int index, String sql, Object obj) {
+        if (tenantHandler.isPlatformTable(delete.getTable())) {
+            // 仅当前 Schema 下精确命中的平台表不追加租户条件。
+            super.processDelete(delete, index, sql, obj);
+            return;
+        }
+        tenantHandler.runForProtectedTable(() -> {
+            super.processDelete(delete, index, sql, obj);
+            return null;
+        });
     }
 
     /**

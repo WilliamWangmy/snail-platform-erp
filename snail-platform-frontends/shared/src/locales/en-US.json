@@ -30,7 +30,8 @@
     "success": "Success",
     "deleteConfirm": "Delete \"{name}\"? This cannot be undone.",
     "enableConfirm": "Enable \"{name}\"?",
-    "disableConfirm": "Disable \"{name}\"?"
+    "disableConfirm": "Disable \"{name}\"?",
+    "close": "Close"
   },
   "menu": {
     "home": "Home",
@@ -99,6 +100,8 @@
     "ssoTitle": "Keycloak Single Sign-On",
     "ssoDesc": "Continue to the unified identity provider; you will be redirected back after authentication.",
     "ssoButton": "Continue to SSO",
+    "ssoUnavailable": "SSO sign-in is not enabled for this tenant. Check the tenant code.",
+    "ssoSessionExpired": "The SSO sign-in session has expired. Please start again.",
     "forgot": "Forgot password?",
     "forgotTip": "Contact a platform administrator to perform an admin reset. First login afterwards requires a password change.",
     "tenantRequired": "Please choose a tenant and retry",
@@ -113,7 +116,8 @@
     "confirm": "Confirm new password",
     "policy": "At least 10 characters incl. upper/lowercase letters, digits and special characters; must differ from last 5 passwords.",
     "submit": "Confirm",
-    "ok": "Password changed. Please sign in with the new password.",
+    "ok": "Password changed. Entering the system.",
+    "stillRequired": "The required password change is not cleared yet. Please retry or sign in again.",
     "errWeak": "Weak password: ≥10 chars incl. upper/lowercase, digits and special characters",
     "errSame": "New password must differ from the current one",
     "errConfirm": "Passwords do not match"
@@ -165,6 +169,7 @@
       "permConfig": "Configure permissions",
       "permSelected": "{n} permissions selected",
       "permSearch": "Search permissions",
+      "permHint": "Full replacement: the saved permissions are exactly those checked here",
       "expandAll": "Expand all",
       "collapseAll": "Collapse all",
       "codeRequired": "Role code is required",
@@ -183,13 +188,23 @@
       "unlock": "Unlock",
       "resetPwdTitle": "Reset password: {name}",
       "newPassword": "New password",
-      "resetPwdOk": "Password reset. The account must change it at next login."
+      "resetPwdOk": "Password reset. The account must change it at next login.",
+      "resetPwdHint": "The old password is invalidated immediately and a one-time temporary password is generated; the user must change it at next login",
+      "resetPwdResultTitle": "One-time temporary password",
+      "resetTarget": "Account: {name}",
+      "tempPasswordNotice": "Copy it now and share it with the user through a secure channel. It cannot be viewed again after closing.",
+      "copy": "Copy password",
+      "copyOk": "Temporary password copied",
+      "copyFailed": "Copy failed. Select the password text and copy it manually.",
+      "local": "Local",
+      "external": "External"
     }
   },
   "sysStatus": {
     "enabled": "Enabled",
     "disabled": "Disabled",
     "locked": "Locked",
+    "pendingActivation": "Pending activation",
     "active": "Active",
     "probation": "Probation",
     "resigned": "Resigned"
@@ -198,6 +213,11 @@
     "network": "Network error, please retry later",
     "unauthorized": "Session expired, please sign in again",
     "forbidden": "Access denied",
+    "forbiddenDesc": "You do not have permission to access this page. Contact an administrator for access.",
+    "notFound": "Page not found",
+    "notFoundDesc": "The page you requested does not exist or has been removed.",
+    "backHome": "Back to home",
+    "back": "Go back",
     "server": "Server error, please contact the administrator"
   }
 }

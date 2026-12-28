@@ -82,6 +82,28 @@ class MultiIssuerJwtDecoderTest {
     }
 
     @Test
+    void shouldRejectRevokedToken() {
+        MultiIssuerJwtDecoder decoder = new MultiIssuerJwtDecoder(registry(300),
+                List.of(jwt -> true));
+        String token = JwtTestSupport.sign(key1, JWSAlgorithm.RS256, JwtTestSupport.userClaims(ISSUER));
+        assertThatThrownBy(() -> decoder.decode(token))
+                .isInstanceOf(InvalidBearerTokenException.class)
+                .hasMessageContaining("revoked");
+    }
+
+    @Test
+    void shouldFailClosedWhenRevocationCheckErrors() {
+        MultiIssuerJwtDecoder decoder = new MultiIssuerJwtDecoder(registry(300),
+                List.of(jwt -> {
+                    throw new IllegalStateException("revocation store unavailable");
+                }));
+        String token = JwtTestSupport.sign(key1, JWSAlgorithm.RS256, JwtTestSupport.userClaims(ISSUER));
+        assertThatThrownBy(() -> decoder.decode(token))
+                .isInstanceOf(InvalidBearerTokenException.class)
+                .hasMessageContaining("revocation state");
+    }
+
+    @Test
     void shouldRejectUnknownIssuer() {
         MultiIssuerJwtDecoder decoder = new MultiIssuerJwtDecoder(registry(300));
         String token = JwtTestSupport.sign(key1, JWSAlgorithm.RS256,

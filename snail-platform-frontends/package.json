@@ -6,8 +6,12 @@
     "shared",
     "platform-frontend-admin"
   ],
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "scripts": {
     "admin": "npm run dev --workspace platform-frontend-admin",
+    "admin:typecheck": "npm run typecheck --workspace platform-frontend-admin",
     "admin:build": "npm run build --workspace platform-frontend-admin"
   }
 }

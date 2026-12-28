@@ -4,8 +4,49 @@ server:
 spring:
   application:
     name: snail-erp-app
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.security.autoconfigure.SecurityAutoConfiguration
+      - org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
+      - org.springframework.boot.security.autoconfigure.web.servlet.ServletWebSecurityAutoConfiguration
+      - org.springframework.boot.security.autoconfigure.web.servlet.SecurityFilterAutoConfiguration
+  flyway:
+    enabled: false
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:3306/snail_platform_hrm?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false}
+    username: ${SPRING_DATASOURCE_USERNAME:root}
+    password: ${SPRING_DATASOURCE_PASSWORD:Snail@123456}
 
 snail:
+  security:
+    enabled: true
+    allow-insecure-localhost: true
+    system-principal:
+      operator-id: 999999
+      display-name: system
+      all-tenants: true
+    permit-paths:
+      - /api/v1/iam/auth/login-url
+      - /api/v1/iam/auth/callback
+      - /api/v1/iam/auth/logout
+      - /api/v1/iam/auth/login
+      - /api/v1/iam/auth/login-methods
+      - /.well-known/jwks
+    issuers:
+      primary:
+        issuer-uri: http://127.0.0.1:18081
+        jwk-set-uri: http://127.0.0.1:18081/jwks
+        audiences:
+          - snail-platform
+        algorithms:
+          - RS256
+      platform:
+        issuer-uri: http://127.0.0.1:8081
+        jwk-set-uri: http://127.0.0.1:8081/.well-known/jwks
+        audiences:
+          - snail-platform
+        algorithms:
+          - RS256
   deployment:
     name: snail-erp-app
     modules:
@@ -27,10 +68,38 @@ snail:
     mode: outbox-local
   gateway:
     provider: nginx
+  data:
+    tenant:
+      enabled: true
+      platform-tables:
+        - iam_tenant
+        - iam_idp_issuer
+        - iam_client
+        - iam_permission
+        - iam_sso_provider
+        - iam_audit_log
+        - iam_token_key
+        - iam_menu
   i18n:
     default-locale: zh-CN
     supported-locales:
       - zh-CN
       - en-US
     fallback-locale: zh-CN
-    message-basename: classpath:i18n/messages
+    message-basename: classpath:i18n/messages,classpath:i18n/iam/messages
+  iam:
+    auth:
+      authorization-uri: http://127.0.0.1:18081/authorize
+      token-uri: http://127.0.0.1:18081/token
+      issuer-uri: http://127.0.0.1:18081
+      jwk-set-uri: http://127.0.0.1:18081/jwks
+    token:
+      enabled: true
+      issuer-uri: http://127.0.0.1:8081
+      audience: snail-platform
+      access-ttl-seconds: 900
+      restricted-access-ttl-seconds: 300
+      private-key: ${SNAIL_IAM_TOKEN_PRIVATE_KEY:}
+      key-rotation-grace-seconds: 86400
+    password:
+      hmac-key: ${SNAIL_IAM_PASSWORD_HMAC_KEY:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}

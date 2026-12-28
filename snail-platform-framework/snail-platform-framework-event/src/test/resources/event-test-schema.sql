@@ -1,6 +1,7 @@
 DROP TABLE IF EXISTS outbox_delivery;
 DROP TABLE IF EXISTS outbox_event;
 DROP TABLE IF EXISTS event_inbox;
+DROP TABLE IF EXISTS event_recovery_audit;
 
 CREATE TABLE outbox_event (
     event_id VARCHAR(36) PRIMARY KEY COMMENT '事件 ID，规范 UUID，主键；写入后不可修改',
@@ -40,4 +41,17 @@ CREATE TABLE event_inbox (
     event_id VARCHAR(36) NOT NULL COMMENT '已处理事件 ID，复合主键之一',
     processed_at TIMESTAMP(6) NOT NULL COMMENT '事件处理完成时刻，UTC',
     PRIMARY KEY (consumer_name, event_id)
+);
+
+CREATE TABLE event_recovery_audit (
+    audit_id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY COMMENT '审计记录自增主键',
+    actor_id BIGINT NOT NULL COMMENT '经授权确认的操作者 ID',
+    actor_display_name VARCHAR(64) NOT NULL COMMENT '操作者显示名',
+    producer_module VARCHAR(64) NOT NULL COMMENT '持有 Outbox 的生产者模块 ID',
+    consumer_name VARCHAR(128) NOT NULL COMMENT '订阅者名称，区分大小写',
+    event_id VARCHAR(36) NOT NULL COMMENT '目标事件 ID',
+    action VARCHAR(16) NOT NULL COMMENT '治理动作：REQUEUE/SKIP',
+    reason VARCHAR(512) NOT NULL COMMENT '处置原因',
+    occurred_at TIMESTAMP(6) NOT NULL COMMENT '治理操作时刻，UTC',
+    succeeded BOOLEAN NOT NULL COMMENT '状态迁移是否实际生效'
 );

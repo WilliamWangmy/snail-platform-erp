@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.snail.platform.framework.i18n.I18nMessageResolver;
 import com.snail.platform.framework.i18n.I18nProperties;
 import com.snail.platform.framework.security.permission.PermissionChecker;
+import com.snail.platform.framework.security.permission.NoPermissionRequired;
 import com.snail.platform.framework.security.permission.RequiresPermission;
 import com.snail.platform.framework.web.error.SnailErrorWriter;
 import java.lang.annotation.ElementType;
@@ -166,6 +167,12 @@ class SnailPermissionInterceptorTest {
         }
     }
 
+    static class ExplicitNoPermission {
+        @NoPermissionRequired
+        public void run() {
+        }
+    }
+
     @Test
     void shouldRecognizeMethodAnnotationOnInterface() throws Exception {
         assertOrderReadEnforced(new ImplementsAnnotatedMethod());
@@ -224,8 +231,14 @@ class SnailPermissionInterceptorTest {
     }
 
     @Test
-    void shouldContinueForEndpointWithoutDeclaration() throws Exception {
-        assertThat(invoke(new NoPermissionDeclaration())).isTrue();
+    void shouldDenyEndpointWithoutDeclarationByDefault() throws Exception {
+        assertThat(invoke(new NoPermissionDeclaration())).isFalse();
+        assertThat(response.getStatus()).isEqualTo(403);
+    }
+
+    @Test
+    void shouldAllowExplicitNoPermissionEndpoint() throws Exception {
+        assertThat(invoke(new ExplicitNoPermission())).isTrue();
         assertThat(response.getStatus()).isEqualTo(200);
     }
 }

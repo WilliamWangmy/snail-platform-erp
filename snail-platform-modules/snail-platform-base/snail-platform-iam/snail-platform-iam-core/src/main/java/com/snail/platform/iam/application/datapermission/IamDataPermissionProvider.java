@@ -8,9 +8,13 @@ import com.snail.platform.iam.config.IamTenantContext;
 import com.snail.platform.iam.domain.DataScopeResolver;
 import com.snail.platform.iam.infrastructure.persistence.mapper.datarule.DataPermissionRuleMapper;
 import com.snail.platform.iam.infrastructure.persistence.mapper.role.AccountRoleMapper;
+import com.snail.platform.iam.infrastructure.persistence.mapper.role.RoleMapper;
 import com.snail.platform.iam.infrastructure.persistence.po.datarule.DataPermissionRulePo;
 import com.snail.platform.iam.infrastructure.persistence.po.role.AccountRolePo;
+import com.snail.platform.iam.infrastructure.persistence.po.role.RolePo;
+import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import org.springframework.stereotype.Component;
 import com.snail.platform.iam.infrastructure.persistence.IamPersistence;
 
@@ -62,6 +66,15 @@ public class IamDataPermissionProvider implements DataPermissionProvider {
      */
     private AccountRoleMapper accountRoleMapper() {
         return persistence.mapper(AccountRoleMapper.class);
+    }
+
+    /**
+     * 获取角色 Mapper 代理，随调用绑定当前 IAM 模块事务。
+     *
+     * @return RoleMapper 代理
+     */
+    private RoleMapper roleMapper() {
+        return persistence.mapper(RoleMapper.class);
     }
 
     /**
@@ -159,10 +172,23 @@ public class IamDataPermissionProvider implements DataPermissionProvider {
      * @return 角色 ID 列表
      */
     private List<Long> activeRoleIds(long tenantId, long accountId) {
-        return accountRoleMapper().selectList(new LambdaQueryWrapper<AccountRolePo>()
+        Instant now = Instant.now();
+        List<Long> granted = accountRoleMapper().selectList(new LambdaQueryWrapper<AccountRolePo>()
                 .eq(AccountRolePo::getTenantId, tenantId)
                 .eq(AccountRolePo::getAccountId, accountId)
-                .eq(AccountRolePo::getStatus, "ACTIVE"))
+                .eq(AccountRolePo::getStatus, "ACTIVE")
+                .and(w -> w.isNull(AccountRolePo::getValidFrom).or().le(AccountRolePo::getValidFrom, now))
+                .and(w -> w.isNull(AccountRolePo::getValidTo).or().gt(AccountRolePo::getValidTo, now)))
                 .stream().map(AccountRolePo::getRoleId).toList();
+        if (granted.isEmpty()) {
+            return List.of();
+        }
+        Set<Long> enabled = roleMapper().selectList(new LambdaQueryWrapper<RolePo>()
+                        .eq(RolePo::getTenantId, tenantId)
+                        .eq(RolePo::getStatus, "ENABLED")
+                        .in(RolePo::getId, granted)
+                        .eq(RolePo::getDeleted, 0))
+                .stream().map(RolePo::getId).collect(java.util.stream.Collectors.toSet());
+        return granted.stream().filter(enabled::contains).distinct().toList();
     }
 }

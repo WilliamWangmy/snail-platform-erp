@@ -21,15 +21,23 @@ http.interceptors.response.use(
   (res) => res,
   (error) => {
     const status = error?.response?.status;
-    if ((status === 401 || status === 403) && !redirectingToLogin) {
-      redirectingToLogin = true;
+    const body = error?.response?.data as Partial<ApiResponse<unknown>> | undefined;
+    // 非 2xx 响应同样由后端统一信封返回；转换为 ApiError，保留稳定错误码、traceId 与 HTTP 状态。
+    const apiError = body && typeof body.code === 'string'
+      ? new ApiError(body.code || 'unknown', body.message ?? '', body.traceId ?? null, status)
+      : null;
+    if (status === 401) {
       const auth = useAuthStore();
       auth.clear();
-      router.push('/login').finally(() => {
-        redirectingToLogin = false;
-      });
+      if (router.currentRoute.value.path !== '/login' && !redirectingToLogin) {
+        redirectingToLogin = true;
+        router.push('/login').finally(() => {
+          redirectingToLogin = false;
+        });
+      }
     }
-    return Promise.reject(error);
+    // 403 只代表当前操作无权：保留登录态，由调用方展示错误信息，不能把用户踢回登录页。
+    return Promise.reject(apiError ?? error);
   },
 );
 

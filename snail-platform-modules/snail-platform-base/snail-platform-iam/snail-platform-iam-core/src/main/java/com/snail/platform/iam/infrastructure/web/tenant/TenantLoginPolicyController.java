@@ -1,12 +1,15 @@
 package com.snail.platform.iam.infrastructure.web.tenant;
 
 import com.snail.platform.framework.core.response.ApiResponse;
+import com.snail.platform.framework.core.error.BizException;
+import com.snail.platform.framework.core.error.CommonErrorCode;
 import com.snail.platform.framework.security.context.SecurityContextFacade;
 import com.snail.platform.framework.security.permission.RequiresPermission;
 import com.snail.platform.framework.security.principal.PlatformPrincipal;
 import com.snail.platform.iam.api.dto.auth.LoginPolicyView;
 import com.snail.platform.iam.api.dto.auth.TenantLoginPolicyUpdateRequest;
 import com.snail.platform.iam.application.tenant.TenantLoginPolicyService;
+import com.snail.platform.iam.config.IamTenantContext;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -27,17 +30,22 @@ public class TenantLoginPolicyController {
     private final TenantLoginPolicyService policyService;
     /** 只读安全上下文门面，取操作者审计用；安全关闭时无 Bean，容忍缺失。 */
     private final ObjectProvider<SecurityContextFacade> securityContexts;
+    /** 可信租户上下文，策略只能操作当前登录租户。 */
+    private final IamTenantContext tenantContext;
 
     /**
      * 创建租户登录策略控制器。
      *
      * @param policyService 租户登录策略服务
      * @param securityContexts 安全上下文门面提供者
+     * @param tenantContext 可信租户上下文
      */
     public TenantLoginPolicyController(TenantLoginPolicyService policyService,
-                                       ObjectProvider<SecurityContextFacade> securityContexts) {
+                                       ObjectProvider<SecurityContextFacade> securityContexts,
+                                       IamTenantContext tenantContext) {
         this.policyService = policyService;
         this.securityContexts = securityContexts;
+        this.tenantContext = tenantContext;
     }
 
     /**
@@ -51,6 +59,7 @@ public class TenantLoginPolicyController {
     @GetMapping("/{id}/login-policy")
     @RequiresPermission("iam:sso:manage")
     public ApiResponse<LoginPolicyView> view(@PathVariable long id) {
+        requireCurrentTenant(id);
         return ApiResponse.success(policyService.view(id));
     }
 
@@ -67,11 +76,24 @@ public class TenantLoginPolicyController {
     @RequiresPermission("iam:sso:manage")
     public ApiResponse<Integer> update(@PathVariable long id,
                                        @Valid @RequestBody TenantLoginPolicyUpdateRequest request) {
+        requireCurrentTenant(id);
         PlatformPrincipal operator = currentOperator();
         int version = policyService.updatePolicy(id, request.localLoginEnabled(),
                 operator == null ? null : operator.userId(),
                 operator == null ? "unknown" : operator.displayName());
         return ApiResponse.success(version);
+    }
+
+    /**
+     * 校验目标租户与当前认证租户一致，阻止跨租户读取或修改登录策略。
+     *
+     * @param id 路径中的目标租户 ID
+     */
+    private void requireCurrentTenant(long id) {
+        long currentTenantId = tenantContext.requireTenantId();
+        if (currentTenantId != id) {
+            throw new BizException(CommonErrorCode.FORBIDDEN);
+        }
     }
 
     /**

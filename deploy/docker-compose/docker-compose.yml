@@ -4,10 +4,10 @@ services:
     image: mysql:8.4.13
     environment:
       MYSQL_ROOT_PASSWORD: Snail@123456
+      MYSQL_DATABASE: snail_platform_hrm
     ports:
       - "3306:3306"
   redis:
     image: redis:latest
     ports:
       - "6379:6379"
-

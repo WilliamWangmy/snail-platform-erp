@@ -80,15 +80,14 @@ public class PkceSessionStore {
     }
 
     /**
-     * 校验并消费会话：state/clientId/redirectUri 全部匹配才放行，单次使用后立即销毁。
+     * 校验并消费会话：state/clientId 全部匹配才放行，单次使用后立即销毁。
      *
      * @param sessionRef 会话引用
      * @param state 回调携带的 state
      * @param clientId 回调携带的客户端标识
-     * @param redirectUri 回调地址
-     * @return 会话内容（含 verifier 供授权码交换）；校验失败或已消费抛出 IAM_SSO_INVALID_STATE
+     * @return 会话内容（含 verifier 与原始回调地址，供授权码交换）；校验失败或已消费抛出 IAM_SSO_INVALID_STATE
      */
-    public ConsumedSession consume(String sessionRef, String state, String clientId, String redirectUri) {
+    public ConsumedSession consume(String sessionRef, String state, String clientId) {
         String value = take(sessionRef);
         if (value == null) {
             // 过期、不存在或已消费统一按同一错误拒绝，不暴露具体原因
@@ -98,8 +97,8 @@ public class PkceSessionStore {
         if (parts.length != 5) {
             throw new BizException(IamErrorCode.SSO_INVALID_STATE);
         }
-        // stored state / nonce / verifier / clientId / redirectUri 逐段精确比对
-        if (!parts[0].equals(state) || !parts[3].equals(clientId) || !parts[4].equals(redirectUri)) {
+        // stored state / nonce / verifier / clientId / redirectUri 逐段精确比对（redirectUri 以发起登录时为准）
+        if (!parts[0].equals(state) || !parts[3].equals(clientId)) {
             throw new BizException(IamErrorCode.SSO_INVALID_STATE);
         }
         return new ConsumedSession(parts[0], parts[1], parts[2], parts[3], parts[4]);

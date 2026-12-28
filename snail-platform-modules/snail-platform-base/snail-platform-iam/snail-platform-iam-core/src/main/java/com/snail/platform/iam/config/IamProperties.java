@@ -256,6 +256,10 @@ public class IamProperties {
         private String authorizationUri;
         /** Keycloak Token 端点 URL。 */
         private String tokenUri;
+        /** OIDC ID Token 预期发行方（必须与令牌 iss 精确一致）。 */
+        private String issuerUri = "http://127.0.0.1:18081";
+        /** OIDC JWK Set 地址（仅信任配置，不接受令牌指定）。 */
+        private String jwkSetUri = "http://127.0.0.1:18081/jwks";
         /** 平台前端默认回调地址（供 login-url 组装 redirect_uri 兜底）。 */
         private String defaultRedirectUri;
         /** access token 有效期（秒），仅用于回调响应展示，真值以 Keycloak 签发为准。 */
@@ -283,6 +287,22 @@ public class IamProperties {
 
         public void setTokenUri(String tokenUri) {
             this.tokenUri = tokenUri;
+        }
+
+        public String getIssuerUri() {
+            return issuerUri;
+        }
+
+        public void setIssuerUri(String issuerUri) {
+            this.issuerUri = issuerUri;
+        }
+
+        public String getJwkSetUri() {
+            return jwkSetUri;
+        }
+
+        public void setJwkSetUri(String jwkSetUri) {
+            this.jwkSetUri = jwkSetUri;
         }
 
         public String getDefaultRedirectUri() {

@@ -102,6 +102,20 @@ public class RoleController {
     }
 
     /**
+     * 查询角色当前已授权权限码，供前端编辑回显。
+     *
+     * <p>GET /api/v1/iam/roles/{id}/permissions，权限 iam:grant:view。</p>
+     *
+     * @param id 角色 ID
+     * @return 当前权限码集合
+     */
+    @GetMapping("/roles/{id}/permissions")
+    @RequiresPermission("iam:grant:view")
+    public ApiResponse<List<String>> getPermissions(@PathVariable long id) {
+        return ApiResponse.success(roles.getPermissions(id));
+    }
+
+    /**
      * 全量覆盖账号角色。
      *
      * <p>PUT /api/v1/iam/accounts/{id}/roles，权限 iam:grant:manage。</p>

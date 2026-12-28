@@ -10,6 +10,8 @@ import org.junit.jupiter.api.Test;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -504,6 +506,70 @@ class ExcelImportTest {
         } finally {
             TimeZone.setDefault(original);
         }
+    }
+
+    /**
+     * 验证 UTF-8 与 UTF-16LE/BE（含/不含 BOM）的合法工作簿都能被预检、1904 日期识别与引擎正常读取。
+     *
+     * @throws IOException 生成工作簿失败
+     */
+    @Test
+    void importsLegitimateUtf8AndUtf16WorkbooksWithAndWithoutBom() throws IOException {
+        List<ExcelColumn<Object>> columns = List.of(
+                ExcelColumn.<Object>builder("day").header("日期").valueType(LocalDate.class).build(),
+                ExcelColumn.<Object>builder("time").header("时间").valueType(LocalDateTime.class).build());
+        for (Charset charset : List.of(StandardCharsets.UTF_8, StandardCharsets.UTF_16LE,
+                StandardCharsets.UTF_16BE)) {
+            for (boolean bom : new boolean[]{false, true}) {
+                byte[] workbook = new XlsxTestSupport.Workbook().date1904()
+                        .xmlEncoding(charset, bom)
+                        .sheet("数据", List.of(
+                                row(XlsxTestSupport.text("日期"), XlsxTestSupport.text("时间")),
+                                row(XlsxTestSupport.dateSerial("0"), XlsxTestSupport.dateSerial("43830.5"))))
+                        .bytes();
+                List<ImportedRow> rows = new ArrayList<>();
+                ImportResult result = importer.importExcel(new ByteArrayInputStream(workbook),
+                        ImportOptions.builder(columns).zoneId(UTC).build(), rows::add);
+                assertThat(result.successRows()).as("charset=%s bom=%s", charset, bom).isEqualTo(1L);
+                assertThat(result.errors()).as("charset=%s bom=%s", charset, bom).isEmpty();
+                assertThat(rows).hasSize(1);
+                assertThat(rows.get(0).get("day", LocalDate.class)).isEqualTo(LocalDate.of(1904, 1, 1));
+                assertThat(rows.get(0).get("time", LocalDateTime.class))
+                        .isEqualTo(LocalDateTime.of(2024, 1, 1, 12, 0));
+            }
+        }
+    }
+
+    /**
+     * 验证超大正负指数与 int 边界指数按整型错误上报，不会触发超大整数分配或溢出绕过。
+     *
+     * @throws IOException 生成工作簿失败
+     */
+    @Test
+    void reportsInvalidIntegerForHugeExponentWithoutAllocatingHugeIntegers() throws IOException {
+        List<ExcelColumn<Object>> columns = List.of(
+                ExcelColumn.<Object>builder("id").header("编号").valueType(Long.class).build(),
+                ExcelColumn.<Object>builder("qty").header("数量").valueType(Integer.class).build());
+        byte[] workbook = xlsx("数据", List.of(
+                row(XlsxTestSupport.text("编号"), XlsxTestSupport.text("数量")),
+                row(XlsxTestSupport.text("1e1000000000"), XlsxTestSupport.text("1e1000000000")),
+                row(XlsxTestSupport.text("1e-1000000000"), XlsxTestSupport.text("1e-1000000000")),
+                row(XlsxTestSupport.text("1e2147483647"), XlsxTestSupport.text("1e2147483647"))));
+        List<ImportedRow> rows = new ArrayList<>();
+        ImportResult result = importer.importExcel(new ByteArrayInputStream(workbook),
+                ImportOptions.builder(columns).build(), rows::add);
+        assertThat(rows).isEmpty();
+        assertThat(result.successRows()).isZero();
+        assertThat(result.failedRows()).isEqualTo(3L);
+        assertThat(result.errorCount()).isEqualTo(6);
+        assertThat(result.errors()).extracting(RowError::rowNumber, RowError::columnId, RowError::errorCode)
+                .containsExactly(
+                        tuple(2, "id", "EXCEL_ROW_INVALID_INTEGER"),
+                        tuple(2, "qty", "EXCEL_ROW_INVALID_INTEGER"),
+                        tuple(3, "id", "EXCEL_ROW_INVALID_INTEGER"),
+                        tuple(3, "qty", "EXCEL_ROW_INVALID_INTEGER"),
+                        tuple(4, "id", "EXCEL_ROW_INVALID_INTEGER"),
+                        tuple(4, "qty", "EXCEL_ROW_INVALID_INTEGER"));
     }
 
     /**

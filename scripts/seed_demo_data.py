@@ -63,7 +63,7 @@ PERMISSIONS = [
     "iam:account:view", "iam:account:create", "iam:account:update", "iam:credential:reset",
     "iam:audit:view", "iam:data-rule:view", "iam:data-rule:manage",
     "iam:permission:view", "iam:permission:register", "iam:role:view", "iam:role:create",
-    "iam:role:update", "iam:grant:manage", "iam:sso:view", "iam:sso:manage", "iam:session:revoke",
+    "iam:role:update", "iam:grant:view", "iam:grant:manage", "iam:sso:view", "iam:sso:manage", "iam:session:revoke",
     "iam:menu:view", "iam:menu:create", "iam:menu:update", "iam:menu:delete",
     "hrm:employee:view", "hrm:employee:update-basic", "hrm:employee-profile:view",
     "hrm:employee-profile:update", "hrm:org:view", "hrm:org:create", "hrm:org:update",
@@ -92,8 +92,8 @@ ROLE_ASSIGN = {
 
 NOW_SQL = "UTC_TIMESTAMP(3)"
 
-# 服务端权限码注册校验：[a-z][a-z0-9]*(:[a-z][a-z0-9]*){2}（段内不允许连字符）
-PERM_PATTERN = re.compile(r"^[a-z][a-z0-9]*(:[a-z][a-z0-9]*){2}$")
+# 服务端权限码注册校验：段以小写字母开头，允许小写字母、数字及段内连字符，共三段
+PERM_PATTERN = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?::[a-z][a-z0-9]*(?:-[a-z0-9]+)*){2}$")
 
 # ---------------- 工具 ----------------
 BASE = "http://127.0.0.1:8080"
@@ -364,6 +364,53 @@ def finalize_tenant(legal_org_id):
     log("[8/8] 租户默认法人已绑定 org=%s" % legal_org_id)
 
 
+def ensure_dev_sso(tenant_id):
+    """写入本地 dev-jwks OIDC 演示配置，并关联 admin 的外部 sub；重复执行保持幂等。"""
+    db = "snail_platform_iam"
+    redirects = '["http://localhost:5173/login","http://127.0.0.1:5173/login"]'
+    if not sql_one("SELECT id FROM iam_idp_issuer WHERE code='dev-oidc'", db):
+        mysql(
+            "INSERT INTO iam_idp_issuer (code, issuer_role, issuer_uri, jwk_set_uri, audiences, algorithms, "
+            "clock_skew_ms, status, creator_id, creator_name, create_time, updater_id, update_time) VALUES "
+            "('dev-oidc', 'EXTERNAL_BROKER', 'http://127.0.0.1:18081', 'http://127.0.0.1:18081/jwks', "
+            '\'["snail-platform-admin"]\', \'["RS256"]\', 30000, \'ENABLED\', 999999, \'system\', '
+            "UTC_TIMESTAMP(3), 999999, UTC_TIMESTAMP(3))", db)
+    if not sql_one("SELECT id FROM iam_client WHERE issuer_code='dev-oidc' AND client_id='snail-platform-admin'", db):
+        mysql(
+            "INSERT INTO iam_client (issuer_code, client_id, name, principal_type, redirect_uris, "
+            "post_logout_redirect_uris, pkce_required, allowed_grant_types, status, creator_id, creator_name, "
+            "create_time, updater_id, update_time) VALUES "
+            "('dev-oidc', 'snail-platform-admin', '平台管理端', 'USER', '%s', '%s', 1, "
+            '\'["authorization_code"]\', \'ENABLED\', 999999, \'system\', UTC_TIMESTAMP(3), '
+            "999999, UTC_TIMESTAMP(3))" % (redirects, redirects), db)
+    if not sql_one("SELECT id FROM iam_sso_provider WHERE code='dev-oidc'", db):
+        mysql(
+            "INSERT INTO iam_sso_provider (code, provider_type, display_name, issuer_code, authorization_url, "
+            "token_url, client_id, scopes, attribute_mapping, status, creator_id, creator_name, create_time, "
+            "updater_id, update_time) VALUES "
+            "('dev-oidc', 'OIDC', '本地开发 OIDC', 'dev-oidc', 'http://127.0.0.1:18081/authorize', "
+            "'http://127.0.0.1:18081/token', 'snail-platform-admin', 'openid profile', "
+            '\'{"sub":"sub","email":"email","name":"name"}\', \'ENABLED\', 999999, \'system\', '
+            "UTC_TIMESTAMP(3), 999999, UTC_TIMESTAMP(3))", db)
+    if not sql_one("SELECT id FROM iam_tenant_sso_binding WHERE tenant_id=%s AND provider_code='dev-oidc'"
+                   % tenant_id, db):
+        mysql(
+            "INSERT INTO iam_tenant_sso_binding (tenant_id, provider_code, enabled, auto_link_by_verified_email, "
+            "allow_registration, status, creator_id, creator_name, create_time, updater_id, update_time) VALUES "
+            "(%s, 'dev-oidc', 1, 0, 0, 'ENABLED', 999999, 'system', UTC_TIMESTAMP(3), 999999, UTC_TIMESTAMP(3))"
+            % tenant_id, db)
+    aid = sql_one("SELECT id FROM iam_account WHERE tenant_id=%s AND username='%s' AND deleted=0"
+                  % (tenant_id, ADMIN["username"]), db)
+    if aid:
+        mysql(
+            "UPDATE iam_account SET keycloak_sub='dev-sso-admin', updater_id=999999, "
+            "update_time=UTC_TIMESTAMP(3), version=version+1 WHERE id=%s AND deleted=0 "
+            "AND (keycloak_sub IS NULL OR keycloak_sub<>'dev-sso-admin')" % aid, db)
+    else:
+        raise RuntimeError("未找到 admin 账号，无法关联本地 OIDC 外部 sub")
+    log("[SSO] 本地 OIDC 演示配置就绪（dev-oidc -> keycloak_sub=dev-sso-admin）")
+
+
 def verify(accounts):
     counts = {
         "iam_tenant": sql_one("SELECT COUNT(*) FROM iam_tenant", "snail_platform_iam"),
@@ -492,6 +539,7 @@ def main():
     ensure_role_assign(accounts, role_ids)
     menu_ids = ensure_menus()
     ensure_role_menus(role_ids, menu_ids)
+    ensure_dev_sso(tenant_id)
     finalize_tenant(org_ids["DEMO-LE"])
     verify(accounts)
 

@@ -64,7 +64,7 @@ public final class ModuleDataSourceRegistry implements DisposableBean, AutoClose
                 // URL、用户名和密码均非空白才创建独立池，否则使用共享主数据源。
                 DataSource underlying;
                 if (independentPool) {
-                    HikariDataSource pool = createPool(moduleId, primarySchema, ds);
+                    HikariDataSource pool = createPool(moduleId, ds);
                     // 只有本注册表创建的独立池进入关闭列表；共享主数据源由外部管理。
                     ownedPools.add(pool);
                     underlying = pool;
@@ -101,13 +101,11 @@ public final class ModuleDataSourceRegistry implements DisposableBean, AutoClose
      * 为单个模块创建独立的 Hikari 连接池，并复制显式配置的池参数。
      *
      * @param moduleId 模块 id，用于组成池名
-     * @param schema 模块主 Schema，写入池的 catalog 配置
      * @param ds 已包含独立连接 URL 与凭据的数据源配置
      * @return 已启动的独立 Hikari 连接池
      * @throws RuntimeException Hikari 配置非法或连接池初始化失败时
      */
-    private HikariDataSource createPool(
-            String moduleId, String schema, SnailDataProperties.Datasource ds) {
+    private HikariDataSource createPool(String moduleId, SnailDataProperties.Datasource ds) {
         HikariConfig config = new HikariConfig();
         config.setPoolName("snail-data-" + moduleId);
         config.setJdbcUrl(ds.getUrl());
@@ -117,8 +115,8 @@ public final class ModuleDataSourceRegistry implements DisposableBean, AutoClose
         if (ds.getDriverClassName() != null && !ds.getDriverClassName().isBlank()) {
             config.setDriverClassName(ds.getDriverClassName());
         }
-        // 新池连接默认使用模块主 Schema；逻辑数据源仍会逐次绑定并校验。
-        config.setCatalog(schema);
+        // 不在建池时绑定模块 Schema：空库首次启动时目标 Schema 尚未由 Flyway 创建。
+        // 运行时由逻辑数据源每次借出连接后绑定并校验，迁移则走原始数据源。
         SnailDataProperties.Pool pool = ds.getPool();
         // 只复制显式提供的池参数，未配置项保留 Hikari 默认值。
         if (pool != null) {
@@ -192,6 +190,22 @@ public final class ModuleDataSourceRegistry implements DisposableBean, AutoClose
      */
     public Map<String, ModuleDataAccess> modules() {
         return Collections.unmodifiableMap(modules);
+    }
+
+    /**
+     * 获取模块底层原始数据源，仅供 Flyway 在目标 Schema 尚未创建时执行建库迁移。
+     * 业务读写不得直接使用该数据源，必须经由 {@link #require(String)} 获取的模块逻辑入口。
+     *
+     * @param moduleId 已注册模块 id
+     * @return 该模块共享主数据源或独立连接池
+     * @throws IllegalArgumentException 模块不存在时
+     */
+    public DataSource migrationDataSource(String moduleId) {
+        DataSource result = underlyingSources.get(moduleId);
+        if (result == null) {
+            throw new IllegalArgumentException("No module data source for module: " + moduleId);
+        }
+        return result;
     }
 
     /**

@@ -126,7 +126,7 @@ snail-platform-erp/
 │   ├── snail-platform-app/                      # 默认平台底座装配
 │   ├── snail-erp-app/                           # 默认 ERP 核心装配
 │   └── snail-platform-assembly-presets/         # 预置组合：hrm/trade/full
-├── snail-platform-frontends/                # 前端共享 SDK 与 11 个 PC 前端、移动端骨架
+├── snail-platform-frontends/                # 前端工作区（共享 SDK + 已实现的平台管理端；其余为占位目录）
 ├── deploy/                                  # nginx / apisix / docker-compose / helm / nacos
 ├── scripts/                                 # 装配构建、架构校验、网关配置生成与版本迭代脚本
 └── docs/                                    # 项目建设文档与模块详细设计
@@ -197,7 +197,7 @@ snail-erp-purchase/
 
 ### 前端项目（snail-platform-frontends）
 
-PC 端按业务域聚合为 11 个项目，统一经 `snail-erp-bff-admin` 聚合；移动端独立建设（经 `snail-erp-bff-mobile`），各前端共享 `shared/` 下的 SDK 与语言资源：
+规划中的 PC 端按业务域划分为 11 个项目，统一经 `snail-erp-bff-admin` 聚合；移动端独立规划（经 `snail-erp-bff-mobile`），各前端共享 `shared/` 下的 SDK 与语言资源。当前工作区成员为 `shared` 与 `platform-frontend-admin`，仅 `platform-frontend-admin` 已实现并接入真实后端接口；其余目录只有占位 README：
 
 | 分类 | 前端项目 |
 | --- | --- |
@@ -205,7 +205,7 @@ PC 端按业务域聚合为 11 个项目，统一经 `snail-erp-bff-admin` 聚�
 | ERP 端 | `erp-frontend-portal`、`erp-frontend-sales`、`erp-frontend-purchase`、`erp-frontend-inventory`、`erp-frontend-manufacturing`、`erp-frontend-finance`、`erp-frontend-supplier` |
 | 移动端 | `erp-frontend-mobile` |
 
-> 当前仓库 `snail-platform-modules` 与 `snail-platform-frontends` 为 M0 工程骨架：服务模块仅包含 Maven 模块、包结构与 `snail-module.yml` 元数据，业务功能实现以专项详细设计文档先行。
+> 当前仓库已完成框架内核以及 IAM、HRM 与 `platform-frontend-admin` 的纵向实现；其余业务服务模块主要为契约/元数据骨架，前端其余项目为占位目录，后续按专项详细设计推进。
 
 ## 快速开始
 
@@ -215,6 +215,7 @@ PC 端按业务域聚合为 11 个项目，统一经 `snail-erp-bff-admin` 聚�
 - Maven 3.9+（推荐 3.9.11）
 - Bash（Windows 建议使用 Git Bash 执行 `scripts/` 下脚本）
 - Node.js 22.12+（仅前端开发需要）
+- Python 3（仅演示数据与 QA 脚本需要）
 - Docker（可选，用于本地依赖编排与 Testcontainers 集成测试）
 
 ### 克隆与构建
@@ -241,9 +242,14 @@ bash scripts/build-assembly.sh \
   snail-platform-assembly/snail-platform-assembly-presets/snail-trade-app \
   -DskipTests
 
+# 另开终端启动本地 JWKS/OIDC 模拟签发服务（端口 18081，仅本地开发/演示使用；生产替换为真实身份提供方）
+bash scripts/dev-jwks/start-dev-jwks.sh
+
 # 启动应用
 java -jar snail-platform-assembly/snail-platform-assembly-presets/snail-trade-app/target/snail-trade-app-1.0.0-SNAPSHOT.jar
 ```
+
+应用启动时由 framework-data 接管各启用模块的 Flyway 迁移；需要演示数据时，在应用启动后执行 `python scripts/seed_demo_data.py` 初始化 DEMO 租户、管理员与示例账号（详见脚本文件头注释）。
 
 各装配模块的默认端口与启用模块清单见其 `src/main/resources/application.yml`：
 
@@ -261,7 +267,7 @@ java -jar snail-platform-assembly/snail-platform-assembly-presets/snail-trade-ap
 docker compose -f deploy/docker-compose/docker-compose.yml up -d
 ```
 
-Compose 编排包含 MySQL、Redis、RabbitMQ 与 MinIO，可按部署档位裁剪。
+当前 Compose 编排仅包含 MySQL 8.4.13（自动创建 `snail_platform_hrm` 库）与 Redis，用于本地开发；RabbitMQ、MinIO、Nacos 等按部署档位另行准备。
 
 ### 在业务模块中使用框架能力
 
@@ -327,17 +333,18 @@ bash scripts/bump-version.sh service snail-erp-purchase 1.2.0-SNAPSHOT
 | [`技术选型清单.docx`](docs/项目建设/技术选型清单.docx) | 后端、中间件、数据层、前端、报表与部署运维锁定版本 |
 | [`snail-platform-framework-详细设计.docx`](docs/项目建设/模块详细设计/snail-platform-framework-详细设计.docx) | 框架各子模块的职责边界、配置、接口契约与验收基线 |
 | [框架模块 README](snail-platform-framework/) | 各框架模块的快速开始、包结构、配置属性与功能说明 |
-| [前端说明](snail-platform-frontends/README.md) | 前端项目划分与共享 SDK 约定 |
+| [前端说明](snail-platform-frontends/README.md) | 前端工作区环境要求、命令与共享 SDK 约定 |
+| [平台管理端 README](snail-platform-frontends/platform-frontend-admin/README.md) | 平台管理端已接入页面、接口与开发构建说明 |
 | [部署资产说明](deploy/) | 各部署目录用途说明 |
 
 ## 当前状态与路线图
 
-本项目当前处于 **M0 工程骨架与框架内核建设阶段**：
+本项目当前处于 **框架内核 + IAM/HRM 纵向切片实现阶段**：
 
-- 已完成 Monorepo 工程骨架、BOM 版本治理、模块模板、模块元数据与装配组合骨架；
+- 已完成 Monorepo 工程骨架、BOM 版本治理、模块模板、模块元数据与装配组合配置；
 - 已实现 `framework-core`、`framework-bootstrap`、`framework-i18n`、`framework-web`、`framework-data`、`framework-security` 与 `framework-event`，并提供自动化测试；`framework-data` 与 `framework-event` 的真实 MySQL 8.4 Testcontainers 验收、`framework-security` 的真实 Keycloak/JWKS 端到端验收待执行；
 - `framework-archunit` 的规则库、作用域、夹具自测与 `framework-test` 的测试基座已实现；真实 Docker/MySQL 8.4 测试分组尚未执行，RabbitMQ 测试工厂与各业务服务的架构门禁接入尚未实施；消息中间件与配置中心由业务应用按需引入官方客户端，框架不再保留独立适配占位模块；
-- 平台底座与 ERP 业务服务模块当前仅保留契约包结构、自动装配入口与元数据，业务功能待专项详细设计后实现。
+- IAM（登录、SSO、租户策略、角色/菜单/数据权限、账号与审计）与 HRM（组织、岗位、员工）已实现并通过自动化测试，`platform-frontend-admin` 已接入对应真实接口；其余平台底座与 ERP 业务服务模块当前主要为契约/元数据骨架，业务功能待专项详细设计后实现。
 
 后续建设按依赖驱动分批次推进（详见《系统划分与服务建设方案》）：
 

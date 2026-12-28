@@ -11,6 +11,7 @@ import com.snail.platform.iam.api.dto.menu.MenuView;
 import com.snail.platform.iam.api.dto.menu.RoleMenusRequest;
 import com.snail.platform.iam.api.error.IamErrorCode;
 import com.snail.platform.iam.application.audit.IamAuditWriter;
+import com.snail.platform.iam.application.audit.IamAuditJson;
 import com.snail.platform.iam.application.permission.IamPermissionAssembler;
 import com.snail.platform.iam.config.IamTenantContext;
 import com.snail.platform.iam.config.IamTransactions;
@@ -128,8 +129,14 @@ public class MenuApplicationService {
             MenuView view = byId.get(id);
             Long parentId = view == null ? null : view.parentId();
             if (parentId != null && !kept.containsKey(parentId) && byId.containsKey(parentId)) {
-                kept.put(parentId, byId.get(parentId));
-                stack.push(parentId);
+                MenuView parent = byId.get(parentId);
+                boolean directory = TYPE_DIRECTORY.equals(parent.menuType());
+                boolean permitted = parent.permissionCode() != null && permissions.contains(parent.permissionCode());
+                // 仅允许无权限码的目录作为主干；未授权的 MENU/BUTTON 祖先不进入结果，避免泄露其信息。
+                if (directory || permitted) {
+                    kept.put(parentId, parent);
+                    stack.push(parentId);
+                }
             }
         }
         return buildTree(new ArrayList<>(kept.values()));
@@ -148,7 +155,8 @@ public class MenuApplicationService {
         }
         MenuPo po = transactions.execute(() -> {
             Long dup = menuMapper().selectCount(new LambdaQueryWrapper<MenuPo>()
-                    .eq(MenuPo::getCode, request.code()));
+                    .eq(MenuPo::getCode, request.code())
+                    .eq(MenuPo::getDeleted, 0));
             if (dup != null && dup > 0) {
                 throw new BizException(IamErrorCode.MENU_CODE_DUPLICATE);
             }
@@ -168,8 +176,9 @@ public class MenuApplicationService {
             created.setVersion(0);
             menuMapper().insert(created);
             audit.writePlatformEvent("MENU_CHANGE", operatorId(), operatorSubject(), "SUCCESS",
-                    "{\"op\":\"create\",\"menuId\":" + created.getId() + ",\"code\":\"" + request.code()
-                    + "\",\"menuType\":\"" + request.menuType() + "\"}");
+                    "{\"op\":\"create\",\"menuId\":" + created.getId() + ",\"code\":\""
+                            + IamAuditJson.escape(request.code()) + "\",\"menuType\":\""
+                            + IamAuditJson.escape(request.menuType()) + "\"}");
             return created;
         });
         return toView(po);
@@ -224,7 +233,8 @@ public class MenuApplicationService {
                 throw new BizException(IamErrorCode.VERSION_CONFLICT);
             }
             audit.writePlatformEvent("MENU_CHANGE", operatorId(), operatorSubject(), "SUCCESS",
-                    "{\"op\":\"update\",\"menuId\":" + id + ",\"code\":\"" + po.getCode() + "\"}");
+                    "{\"op\":\"update\",\"menuId\":" + id + ",\"code\":\""
+                            + IamAuditJson.escape(po.getCode()) + "\"}");
             return toView(po);
         });
     }
@@ -251,9 +261,18 @@ public class MenuApplicationService {
             if (version == null || !version.equals(po.getVersion())) {
                 throw new BizException(IamErrorCode.VERSION_CONFLICT);
             }
+            // 逻辑删除保留 deleted=1 的历史行，删除前先把 code 改写为含主键的墓碑值，
+            // 释放 uk_menu_code，允许后续重建同编码菜单。
+            String originalCode = po.getCode();
+            po.setCode(tombstoneCode(originalCode, id));
+            po.setVersion(version);
+            if (menuMapper().updateById(po) == 0) {
+                throw new BizException(IamErrorCode.VERSION_CONFLICT);
+            }
             menuMapper().deleteById(id);
             audit.writePlatformEvent("MENU_CHANGE", operatorId(), operatorSubject(), "SUCCESS",
-                    "{\"op\":\"delete\",\"menuId\":" + id + ",\"code\":\"" + po.getCode() + "\"}");
+                    "{\"op\":\"delete\",\"menuId\":" + id + ",\"code\":\""
+                            + IamAuditJson.escape(originalCode) + "\"}");
             return null;
         });
     }
@@ -354,6 +373,20 @@ public class MenuApplicationService {
             cursor = po == null ? null : po.getParentId();
         }
         return false;
+    }
+
+    /**
+     * 为逻辑删除的菜单生成不超过列宽的全局唯一墓碑编码。
+     *
+     * @param code 原菜单编码
+     * @param id 菜单主键
+     * @return 墓碑编码
+     */
+    private String tombstoneCode(String code, long id) {
+        String suffix = "#del#" + id;
+        int maxBase = 64 - suffix.length();
+        String base = code.length() > maxBase ? code.substring(0, maxBase) : code;
+        return base + suffix;
     }
 
     /**

@@ -3,6 +3,7 @@ package com.snail.platform.framework.security.jwt;
 import com.nimbusds.jwt.SignedJWT;
 import com.snail.platform.framework.core.context.TraceContext;
 import java.text.ParseException;
+import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.oauth2.jwt.BadJwtException;
@@ -25,6 +26,8 @@ public final class MultiIssuerJwtDecoder implements JwtDecoder {
 
     /** 本地可信发行方注册表。 */
     private final TrustedIssuerRegistry registry;
+    /** 已验签令牌的吊销判定器。 */
+    private final List<TokenRevocationChecker> revocationCheckers;
 
     /**
      * 创建多发行方解码器。
@@ -32,7 +35,18 @@ public final class MultiIssuerJwtDecoder implements JwtDecoder {
      * @param registry 可信发行方注册表
      */
     public MultiIssuerJwtDecoder(TrustedIssuerRegistry registry) {
+        this(registry, List.of());
+    }
+
+    /**
+     * 创建带吊销判定的多发行方解码器。
+     *
+     * @param registry 可信发行方注册表
+     * @param revocationCheckers 吊销判定器列表，可为空
+     */
+    public MultiIssuerJwtDecoder(TrustedIssuerRegistry registry, List<TokenRevocationChecker> revocationCheckers) {
         this.registry = registry;
+        this.revocationCheckers = revocationCheckers == null ? List.of() : List.copyOf(revocationCheckers);
     }
 
     @Override
@@ -45,7 +59,24 @@ public final class MultiIssuerJwtDecoder implements JwtDecoder {
             throw new InvalidBearerTokenException("Token issuer is not a trusted issuer");
         }
         try {
-            return registration.decoder().decode(token);
+            Jwt jwt = registration.decoder().decode(token);
+            for (TokenRevocationChecker checker : revocationCheckers) {
+                boolean revoked;
+                try {
+                    revoked = checker.isRevoked(jwt);
+                } catch (RuntimeException ex) {
+                    // 吊销状态不可判定时失败关闭，避免吊销能力失效后旧令牌继续通行
+                    log.warn("JWT rejected: revocation check failed; issuer={}; traceId={}",
+                            registration.logicalName(), TraceContext.get());
+                    throw new InvalidBearerTokenException("Token revocation state is unavailable");
+                }
+                if (revoked) {
+                    log.warn("JWT rejected: token revoked; issuer={}; traceId={}",
+                            registration.logicalName(), TraceContext.get());
+                    throw new InvalidBearerTokenException("Token has been revoked");
+                }
+            }
+            return jwt;
         } catch (JwtException ex) {
             // 安全日志只记录错误类型、发行方逻辑名与 traceId，不记录令牌内容
             log.warn("JWT rejected: {}; issuer={}; traceId={}",

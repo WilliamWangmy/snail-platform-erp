@@ -75,6 +75,12 @@ public enum IamErrorCode implements ErrorCode {
     SESSION_NOT_FOUND("iam.session.not-found", 404),
     /** 客户端未注册或回调地址不在精确白名单内。 */
     CLIENT_NOT_REGISTERED("iam.client.not-registered", 400),
+    /** SSO 授权码交换失败或上游令牌端点不可用。 */
+    SSO_TOKEN_EXCHANGE_FAILED("iam.sso.token-exchange-failed", 502),
+    /** OIDC ID Token 签名、声明或 nonce 校验失败。 */
+    SSO_ID_TOKEN_INVALID("iam.sso.id-token-invalid", 401),
+    /** 同一外部身份匹配到多个租户账号，拒绝自动登录。 */
+    SSO_ACCOUNT_AMBIGUOUS("iam.sso.account-ambiguous", 409),
     /** 乐观锁版本冲突。 */
     VERSION_CONFLICT("iam.version.conflict", 409),
     /** 相同幂等键被用于不同业务目标。 */

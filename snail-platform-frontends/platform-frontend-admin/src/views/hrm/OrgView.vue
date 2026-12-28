@@ -171,10 +171,16 @@ const toggleStatus = async (node: OrganizationNode) => {
 };
 
 /* ---------------- 数据加载 ---------------- */
+let treeSeq = 0;
+
 const loadTree = async () => {
+  const seq = ++treeSeq;
   loading.value = true;
   try {
-    treeData.value = await hrmApi.orgTree();
+    const tree = await hrmApi.orgTree();
+    // 组织变更后快速刷新时只采纳最新一次树数据。
+    if (seq !== treeSeq) return;
+    treeData.value = tree;
     if (!expandedKeys.value.length) {
       const first: string[] = [];
       const walk = (nodes: OrganizationNode[], depth: number) => {
@@ -187,9 +193,9 @@ const loadTree = async () => {
       expandedKeys.value = first;
     }
   } catch (e) {
-    ElMessage.error((e as Error).message || t('error.server'));
+    if (seq === treeSeq) ElMessage.error((e as Error).message || t('error.server'));
   } finally {
-    loading.value = false;
+    if (seq === treeSeq) loading.value = false;
   }
 };
 

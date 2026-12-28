@@ -14,6 +14,7 @@ import com.snail.platform.framework.security.data.SecurityTenantAccessAuthorizer
 import com.snail.platform.framework.security.data.SecurityTenantProvider;
 import com.snail.platform.framework.security.jwt.MultiIssuerJwtDecoder;
 import com.snail.platform.framework.security.jwt.TrustedIssuerRegistry;
+import com.snail.platform.framework.security.jwt.TokenRevocationChecker;
 import com.snail.platform.framework.security.permission.PermissionChecker;
 import com.snail.platform.framework.security.permission.PrincipalPermissionChecker;
 import com.snail.platform.framework.security.permission.ResourceInstancePermissionChecker;
@@ -136,12 +137,14 @@ public class SecurityAutoConfiguration {
      * 注册多发行方 JWT 解码器；JwtDecoder Bean 存在同时令 Boot 默认用户装配让位。
      *
      * @param registry 发行方注册表
+     * @param revocationCheckers 应用注册的令牌吊销判定器
      * @return 多发行方解码器
      */
     @Bean
     @ConditionalOnMissingBean(JwtDecoder.class)
-    public MultiIssuerJwtDecoder snailMultiIssuerJwtDecoder(TrustedIssuerRegistry registry) {
-        return new MultiIssuerJwtDecoder(registry);
+    public MultiIssuerJwtDecoder snailMultiIssuerJwtDecoder(TrustedIssuerRegistry registry,
+                                                             ObjectProvider<TokenRevocationChecker> revocationCheckers) {
+        return new MultiIssuerJwtDecoder(registry, revocationCheckers.stream().toList());
     }
 
     /**
