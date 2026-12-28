@@ -20,7 +20,7 @@ Snail Platform ERP 的共享测试基础模块，统一测试 Profile 读取、S
 - `org.springframework.boot:spring-boot-starter-test`：提供 JUnit Jupiter、AssertJ、Mockito、Spring Test 与 Spring Boot Test。
 - `com.snail:snail-platform-framework-bootstrap`（`optional`）：仅供两个测试构造器使用，用于直接编译并创建真实的 `ModuleMetadata`、`DeploymentReport`。
 - `org.springframework.boot:spring-boot-starter-web`（`optional`）：支持 Servlet Web 上下文运行器与 Mock Servlet 环境。
-- `org.testcontainers:junit-jupiter`、`org.testcontainers:mysql`（`optional`）：仅显式使用真实 MySQL 容器时需要。
+- `org.testcontainers:testcontainers-junit-jupiter`、`org.testcontainers:testcontainers-mysql`（`optional`，Testcontainers 2.x 坐标）：仅显式使用真实 MySQL 容器时需要。
 - `com.mysql:mysql-connector-j`（仅自身测试）：用于容器验收测试，不会被消费方传递。
 
 `framework-bootstrap` 与 Testcontainers 均为可选依赖，只使用 Profile/上下文辅助的消费方无需引入额外自动装配或 Docker。消费方按需在自己的 `test` 作用域声明；不得在生产代码中以 `compile` 或 `runtime` 作用域依赖本模块。
@@ -186,7 +186,7 @@ assertFalse(report.valid());
 class OrderRepositoryDockerTest {
 
     @Container
-    static final MySQLContainer<?> MYSQL = TestcontainersSupport.mysql();
+    static final MySQLContainer MYSQL = TestcontainersSupport.mysql();
 
     @DynamicPropertySource
     static void dataSource(DynamicPropertyRegistry registry) {
@@ -197,7 +197,7 @@ class OrderRepositoryDockerTest {
 }
 ```
 
-- `TestcontainersSupport.mysql()` 返回未启动、使用 `mysql:8.4` 的 `MySQLContainer<?>`；显式 `mysql(String dockerImageName)` 可传同主版本镜像以适配内部仓库。镜像名解析集中在校验逻辑，只校验标签的 MySQL 主版本 8 前缀（标签为 `8`，或 `8` 后接 `.`、`_`、`+`、`-` 分隔符；例如 `mysql:8.4`、`mysql:8.4.6` 或显式同主版本的企业仓库镜像）；不校验镜像仓库来源、标签是否完整或镜像与当前 Testcontainers/Spring 的实际兼容性，调用方负责选择可拉取且兼容的镜像。标签缺失、非 8 主版本或空值立即抛出 `IllegalArgumentException`。
+- `TestcontainersSupport.mysql()` 返回未启动、使用 `mysql:8.4` 的 `org.testcontainers.mysql.MySQLContainer`（Testcontainers 2.x 起该类型不再带泛型）；显式 `mysql(String dockerImageName)` 可传同主版本镜像以适配内部仓库。镜像名解析集中在校验逻辑，只校验标签的 MySQL 主版本 8 前缀（标签为 `8`，或 `8` 后接 `.`、`_`、`+`、`-` 分隔符；例如 `mysql:8.4`、`mysql:8.4.6` 或显式同主版本的企业仓库镜像）；不校验镜像仓库来源、标签是否完整或镜像与当前 Testcontainers/Spring 的实际兼容性，调用方负责选择可拉取且兼容的镜像。标签缺失、非 8 主版本或空值立即抛出 `IllegalArgumentException`。
 - 默认/显式工厂都固定随机映射端口、数据库 `snail_test`、用户名 `snail_test`、非敏感测试口令 `snail_test`，并禁用 reuse；不读取生产或个人凭据。
 - 调用 `mysql()` 只配置句柄不启动容器；`@Container`/JUnit 5 Testcontainers 扩展在测试类用例开始前启动、本测试类结束后停止（静态容器每类启动一次）。不在不同测试类之间共享已启动实例，不依赖测试执行顺序。需要隔离事务或数据清理时由消费方在测试内完成，本模块不提供业务数据清理。
 - helper 只返回容器句柄及其 JDBC URL、用户名、密码等坐标。通过 `@DynamicPropertySource` 显式注入或直接构造 `DataSource`/`ModuleDataAccess` 由消费方决定；不得假设存在 `spring.datasource` 自动配置。`framework-data` 的多模块数据源、Schema 与 Flyway 测试仍需自行创建模块级配置与迁移，helper 不写 `application.yml` 或环境变量。
@@ -206,7 +206,7 @@ class OrderRepositoryDockerTest {
 
 ### RabbitMQ（后续项）
 
-当前 BOM 未管理 `org.testcontainers:rabbitmq`，因此本模块不提供 `rabbitMq()` 工厂、不硬编码其版本，也不把本机已有 RabbitMQ 当作容器验收。待 BOM 引入并锁定 `org.testcontainers:rabbitmq` 到 `testcontainers.version` 后，才按同一约定补齐 RabbitMQ 容器工厂、镜像版本、随机端口、测试凭据与生命周期验证。
+当前 BOM 未管理 Testcontainers 2.x 的 `org.testcontainers:testcontainers-rabbitmq`，因此本模块不提供 `rabbitMq()` 工厂、不硬编码其版本，也不把本机已有 RabbitMQ 当作容器验收。待 BOM 引入并锁定 `org.testcontainers:testcontainers-rabbitmq` 到 `testcontainers.version` 后，才按同一约定补齐 RabbitMQ 容器工厂、镜像版本、随机端口、测试凭据与生命周期验证。
 
 ## 日常测试与 Docker 分组
 

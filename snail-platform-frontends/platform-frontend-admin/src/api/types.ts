@@ -120,6 +120,7 @@ export interface AccountView {
   locale: string | null;
   timeZone: string | null;
   version: number;
+  credentialVersion: number | null;
   createTime: string;
   updateTime: string;
 }

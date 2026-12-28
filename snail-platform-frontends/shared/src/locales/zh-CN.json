@@ -190,6 +190,7 @@
       "newPassword": "新密码",
       "resetPwdOk": "密码已重置，账号下次登录需修改密码",
       "resetPwdHint": "重置后原密码立即失效，并生成一次性临时密码；用户下次登录需修改密码",
+      "resetPwdNoCredential": "该账号尚未初始化密码凭据，无法重置密码",
       "resetPwdResultTitle": "一次性临时密码",
       "resetTarget": "账号：{name}",
       "tempPasswordNotice": "请立即复制并通过安全渠道告知用户；关闭后将无法再次查看该临时密码。",

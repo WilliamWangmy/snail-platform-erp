@@ -12,6 +12,7 @@ import com.snail.platform.iam.api.dto.account.AccountQuery;
 import com.snail.platform.iam.api.dto.account.AccountUpdateRequest;
 import com.snail.platform.iam.api.dto.account.AccountView;
 import com.snail.platform.iam.api.enums.AccountStatus;
+import com.snail.platform.iam.api.enums.CredentialType;
 import com.snail.platform.iam.api.error.IamErrorCode;
 import com.snail.platform.iam.api.event.AccountSnapshot;
 import com.snail.platform.iam.api.event.IamEventTypes;
@@ -24,11 +25,15 @@ import com.snail.platform.iam.infrastructure.auth.AccountTokenRevocationStore;
 import com.snail.platform.iam.infrastructure.keycloak.KeycloakAdminClient;
 import com.snail.platform.iam.infrastructure.convert.AccountConverter;
 import com.snail.platform.iam.infrastructure.persistence.mapper.account.AccountMapper;
+import com.snail.platform.iam.infrastructure.persistence.mapper.account.AccountCredentialMapper;
 import com.snail.platform.iam.infrastructure.persistence.mapper.account.AccountTenantMapper;
 import com.snail.platform.iam.infrastructure.persistence.po.account.AccountPo;
+import com.snail.platform.iam.infrastructure.persistence.po.account.AccountCredentialPo;
 import com.snail.platform.iam.infrastructure.persistence.po.account.AccountTenantPo;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 import com.snail.platform.iam.infrastructure.persistence.IamPersistence;
@@ -114,6 +119,80 @@ public class AccountApplicationService {
     }
 
     /**
+     * 获取账号凭据 Mapper 代理，用于向账号视图补充凭据乐观锁版本。
+     *
+     * @return AccountCredentialMapper 代理
+     */
+    private AccountCredentialMapper credentialMapper() {
+        return persistence.mapper(AccountCredentialMapper.class);
+    }
+
+    /**
+     * 查询账号当前 PASSWORD 凭据的版本；无凭据时返回 null。
+     *
+     * @param tenantId 租户 ID
+     * @param accountId 账号 ID
+     * @return 凭据版本，可空
+     */
+    private Integer credentialVersion(long tenantId, long accountId) {
+        AccountCredentialPo credential = credentialMapper().selectOne(new LambdaQueryWrapper<AccountCredentialPo>()
+                .select(AccountCredentialPo::getVersion)
+                .eq(AccountCredentialPo::getTenantId, tenantId)
+                .eq(AccountCredentialPo::getAccountId, accountId)
+                .eq(AccountCredentialPo::getCredentialType, CredentialType.PASSWORD.name()));
+        return credential == null || credential.getVersion() == null ? null : credential.getVersion();
+    }
+
+    /**
+     * 账号视图补充凭据版本，供前端管理员重置密码提交正确的乐观锁版本。
+     *
+     * @param po 账号 PO
+     * @return 账号视图
+     */
+    private AccountView toView(AccountPo po) {
+        long tenantId = tenantContext.requireTenantId();
+        return withCredentialVersion(accountConverter.toView(po), credentialVersion(tenantId, po.getId()));
+    }
+
+    /**
+     * 复制账号视图并附加当前凭据版本，账号主档 version 保持不变。
+     *
+     * @param view 映射后的账号视图
+     * @param credentialVersion PASSWORD 凭据版本，可空
+     * @return 带凭据版本的账号视图
+     */
+    private AccountView withCredentialVersion(AccountView view, Integer credentialVersion) {
+        return new AccountView(view.id(), view.tenantId(), view.username(), view.displayName(), view.accountType(),
+                view.status(), view.keycloakSub(), view.employeeId(), view.employeeNo(), view.email(), view.locale(),
+                view.timeZone(), view.version(), credentialVersion, view.createTime(), view.updateTime());
+    }
+
+    /**
+     * 批量补充列表账号视图的凭据版本，避免逐行查询。
+     *
+     * @param accounts 账号 PO 列表
+     * @return 账号视图列表
+     */
+    private List<AccountView> toViews(long tenantId, List<AccountPo> accounts) {
+        if (accounts.isEmpty()) {
+            return List.of();
+        }
+        List<Long> accountIds = accounts.stream().map(AccountPo::getId).toList();
+        Map<Long, Integer> versions = credentialMapper().selectList(new LambdaQueryWrapper<AccountCredentialPo>()
+                        .select(AccountCredentialPo::getAccountId, AccountCredentialPo::getVersion)
+                        .eq(AccountCredentialPo::getTenantId, tenantId)
+                        .in(AccountCredentialPo::getAccountId, accountIds)
+                        .eq(AccountCredentialPo::getCredentialType, CredentialType.PASSWORD.name()))
+                .stream()
+                .filter(c -> c.getVersion() != null)
+                .collect(Collectors.toMap(AccountCredentialPo::getAccountId,
+                        AccountCredentialPo::getVersion, (left, right) -> left));
+        return accounts.stream()
+                .map(po -> withCredentialVersion(accountConverter.toView(po), versions.get(po.getId())))
+                .toList();
+    }
+
+    /**
      * 手工开户：创建 PENDING_ACTIVATION 账号与可选法人归属，发布 account.created 事件。
      *
      * @param request 创建请求
@@ -167,7 +246,7 @@ public class AccountApplicationService {
      */
     public AccountView get(long id) {
         long tenantId = tenantContext.requireTenantId();
-        return accountConverter.toView(requireAccount(tenantId, id));
+        return toView(requireAccount(tenantId, id));
     }
 
     /**
@@ -195,7 +274,7 @@ public class AccountApplicationService {
                     .or().like(AccountPo::getKeycloakSub, kw));
         }
         IPage<AccountPo> result = accountMapper().selectPage(Page.of(page, size), wrapper);
-        List<AccountView> items = result.getRecords().stream().map(accountConverter::toView).toList();
+        List<AccountView> items = toViews(tenantId, result.getRecords());
         return PageResult.of(items, result.getTotal(), page, size);
     }
 
@@ -219,7 +298,7 @@ public class AccountApplicationService {
             AccountPo refreshed = requireAccount(tenantId, id);
             audit.writeTenantEvent("ACCOUNT_UPDATED", id, operatorSubject(), null, "SUCCESS",
                     "{\"displayName\":\"" + IamAuditJson.escape(request.displayName().trim()) + "\"}");
-            return accountConverter.toView(refreshed);
+            return toView(refreshed);
         });
     }
 
@@ -306,7 +385,7 @@ public class AccountApplicationService {
                     new AccountSnapshot(id, tenantId, target.name(), po.getAccountType(), po.getEmployeeId()));
             audit.writeTenantEvent("ACCOUNT_STATUS_CHANGED", id, operatorSubject(), null, "SUCCESS",
                     "{\"status\":\"" + target.name() + "\"}");
-            return accountConverter.toView(requireAccount(tenantId, id));
+            return toView(requireAccount(tenantId, id));
         });
     }
 

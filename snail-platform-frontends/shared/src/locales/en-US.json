@@ -190,6 +190,7 @@
       "newPassword": "New password",
       "resetPwdOk": "Password reset. The account must change it at next login.",
       "resetPwdHint": "The old password is invalidated immediately and a one-time temporary password is generated; the user must change it at next login",
+      "resetPwdNoCredential": "This account has no password credential yet and cannot be reset",
       "resetPwdResultTitle": "One-time temporary password",
       "resetTarget": "Account: {name}",
       "tempPasswordNotice": "Copy it now and share it with the user through a secure channel. It cannot be viewed again after closing.",

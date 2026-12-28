@@ -55,6 +55,7 @@
 - 每个发行方独立构建 `NimbusJwtDecoder`（`NimbusJwtDecoder.withJwkSource(...).jwsAlgorithms(白名单)`）。`JWKSourceBuilder` 使用 `cache(cacheTtl, refreshTimeout)`，关闭后台预刷新 `refreshAheadCache(false)`，并用 `rateLimited(minRefreshInterval)` 限频未知 `kid` 刷新；`refreshTimeout` 取连接超时+读取超时；`DefaultResourceRetriever` 使用配置的连接/读取超时。JWKS 拉取失败/解码失败即认证失败（fail-closed）。
 - 解码器先对令牌做未验签结构解析，只取 `iss` 在本地注册表精确查找（`Map` 索引），查不到直接 `InvalidBearerTokenException("Token issuer is not a trusted issuer")`；`iss` 从不用于拼接 JWK 地址。解析阶段同时要求 `kid` 非空，缺失/空白拒绝。之后交给该发行方自己的解码器完成验签和全部校验。
 - 每个发行方的校验链：`JwtTimestampValidator(clockSkew)`（`allowEmptyExpiryClaim=false` 且 `allowEmptyNotBeforeClaim=false`，exp/nbf 必填并做时钟偏差窗口）、`SnailIssuedAtValidator(clockSkew)`（iat 必填、非未来超偏差）、`JwtIssuerValidator(issuerUri)`（精确匹配）、`SnailJwtClaimContractValidator(audiences)`。
+- 验签与声明契约通过后、构建认证主体前，依次调用容器中的 `TokenRevocationChecker`；判定为已吊销时拒绝认证，判定器抛运行时异常时按失败关闭处理。未注册判定器时不做吊销判定；IAM 的令牌吊销桥接与会话撤销状态见 IAM 模块文档。
 - 日志只记录 JWT 错误类型、发行方逻辑名、traceId，不记录令牌或 `iss` 原文。
 
 ## 主体、令牌声明契约与权限
@@ -69,7 +70,7 @@
   - `client`：不得携带 `uid`（防冒充用户）；其它可选声明按契约校验；`client` 无 `display_name` 也可认证；
   - `permissions` 可缺省；出现时必须为字符串数组、元素非空白；`authorized_tenant_ids` 可缺省；出现时必须为数组、每项经严格正整数校验；去重检查在转换器集合构建时执行。
 - `PlatformAuthentication` 持有 `PlatformPrincipal`；`DefaultSecurityContextFacade` 的解析顺序为：显式身份作用域绑定（`SnailIdentityHolder` 线程绑定）→ 请求线程内已认证的 `PlatformAuthentication`。`hasPermission` 空白码返回 false；`hasAllPermissions(null/空)` 返回 false，否则要求全部权限码精确命中。
-- 功能权限：`PrincipalPermissionChecker` 委托 `SecurityContextFacade`；`@RequiresPermission` 的 `value()` 为空时视为无权限（403），未声明注解的接口返回 true（仍受安全链认证与业务访问控制约束）。`SnailPermissionInterceptor` 对 `HandlerMethod` 按「方法级声明优先于类级声明」解析：先按方法层级（当前类→父类→接口）查找同签名方法上的直接/元注解，找不到再按类型层级查找类/父类/接口上的 `@RequiresPermission`（含组合元注解）；组合注解经 `AnnotatedElementUtils.getMergedAnnotation` 解析；不匹配用户返回 403（`CommonErrorCode.FORBIDDEN`），无权限码也 403。
+- 功能权限：`PrincipalPermissionChecker` 委托 `SecurityContextFacade`；`@RequiresPermission` 的 `value()` 为空时视为无权限（403）。`SnailPermissionInterceptor` 对 `HandlerMethod` 按「方法级声明优先于类级声明」解析：先按方法层级（当前类→父类→接口）查找同签名方法上的直接/元注解，找不到再按类型层级查找类/父类/接口上的 `@RequiresPermission`（含组合元注解）；组合注解经 `AnnotatedElementUtils.getMergedAnnotation` 解析；不匹配用户或未持有全部权限返回 403（`CommonErrorCode.FORBIDDEN`），无权限码也 403。未声明 `@RequiresPermission` 的 `HandlerMethod` **默认拒绝**（403，失败关闭）；公开接口、登录/回调等自助接口必须显式标注 `@NoPermissionRequired`（类级或方法级，方法级优先）；仅非 `HandlerMethod` 处理器不经过该权限检查，仍受安全链认证约束。
 - 资源实例权限与数据权限：`ResourceInstancePermissionService.check` 和 `DataPermissionService.evaluate` 都是默认拒绝组合器——请求为空、无匹配提供者/检查器、多个同时受理（视为规则冲突）、返回 null/拒绝、`supports` 或判定抛 `RuntimeException`，一律返回 deny。默认注册时没有提供者/检查器，因此全部拒绝。
 
 ## 显式身份作用域与租户约束
@@ -87,7 +88,7 @@
 
 ## 测试资产与已知验收限制
 
-- 模块测试覆盖：多发行方 JWT 解码选择/未知发行方/`kid` 缺失或未知刷新限频/算法与 `aud` 隔离/`exp`/`nbf`/`iat` 时钟偏差/声明契约整数严格化与类型边界、主体不可变与权限精确匹配、`IdentityScope` 与 `SystemIdentityManager` 越权/恢复、安全链 401/403 与错误出口、数据权限与资源实例默认拒绝、配置校验（含 JWK 上下界、系统主体、URI/HTTPS 本地例外）、审计/租户适配、`SnailPermissionInterceptor` 的接口/父类/组合元注解与方法级优先语义。
+- 模块测试覆盖：多发行方 JWT 解码选择/未知发行方/`kid` 缺失或未知刷新限频/算法与 `aud` 隔离/`exp`/`nbf`/`iat` 时钟偏差/声明契约整数严格化与类型边界、令牌吊销判定与判定器异常失败关闭、主体不可变与权限精确匹配、`IdentityScope` 与 `SystemIdentityManager` 越权/恢复、安全链 401/403 与错误出口、数据权限与资源实例默认拒绝、配置校验（含 JWK 上下界、系统主体、URI/HTTPS 本地例外）、审计/租户适配、`SnailPermissionInterceptor` 的接口/父类/组合元注解、方法级优先语义与未声明接口默认拒绝、`@NoPermissionRequired` 显式放行。
 - **已知验收限制**：
   - 真实 Keycloak / IdP 签发的令牌、真实 JWKS 端点与密钥轮换未做端到端联调；现有测试使用本地生成的签名密钥与测试用 JWKS/JWT 夹具验证解码、校验与刷新生命周期，不能代表生产 IdP 配置已验收。
   - 受控跨租户的执行入口与审计出口的实际数据库/审计落库联调未完成：本模块只验证窄接口适配（`TenantProvider`、`TenantAccessAuthorizer`、`AuditActorProvider`）的契约行为及与数据层受控绑定的配合，未验证端到端业务写入、跨租户审计记录完整性与失败补偿。

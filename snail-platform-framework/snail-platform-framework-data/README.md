@@ -3,13 +3,13 @@
 ![Java](https://img.shields.io/badge/Java-21-blue)
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.1.3-6DB33F)
 ![MySQL](https://img.shields.io/badge/MySQL-8.4-4479A1)
-![Flyway](https://img.shields.io/badge/Flyway-11.14.1-CC0202)
+![Flyway](https://img.shields.io/badge/Flyway-12.4.0-CC0202)
 ![MyBatis-Plus](https://img.shields.io/badge/MyBatis--Plus-3.5.19-2C2D72)
 ![License](https://img.shields.io/badge/License-MIT-green)
 
 > 文档性质：详细设计与实现状态（V1.3，2026-12-23；对齐《snail-platform-framework 详细设计》V2.1 §7）。
 >
-> 当前实现状态：本文统一建设范围内的配置属性、Schema 注册、共享/独立模块数据源、本地事务、Flyway 迁移注册、MyBatis-Plus 持久化上下文与插件链、分页与安全排序、多租户行级隔离、表公共字段与审计填充、逻辑删除、乐观锁及运行观测均已有实现并登记自动装配。当前以 H2 完成 3 个测试类 11 项自动化测试并通过（`FrameworkDataIntegrationTest` 6 项、`DataObservabilityIntegrationTest` 3 项、`SortWhitelistTest` 2 项）；真实 MySQL 8.4 Testcontainers 验收用例（包括并发迁移锁、执行计划与数据库权限隔离）因本地无 Docker 尚未执行，本文其余验收条目仍是待验基线，不代表已通过真实 MySQL 验收。Flyway 当前实现的两项残余限制见“Flyway 迁移治理 / 已知限制”。
+> 当前实现状态：本文统一建设范围内的配置属性、Schema 注册、共享/独立模块数据源、本地事务、Flyway 迁移注册、MyBatis-Plus 持久化上下文与插件链、分页与安全排序、多租户行级隔离、表公共字段与审计填充、逻辑删除、乐观锁及运行观测均已有实现并登记自动装配。当前以 H2 完成 5 个测试类 17 项自动化测试并通过（`FrameworkDataIntegrationTest` 9 项、`DataObservabilityIntegrationTest` 3 项、`SortWhitelistTest` 2 项、`FlywayEmptySchemaIntegrationTest` 1 项、`SchemaBindingDataSourceGuardTest` 2 项）；真实 MySQL 8.4 Testcontainers 验收用例（包括并发迁移锁、执行计划与数据库权限隔离）因本地无 Docker 尚未执行，本文其余验收条目仍是待验基线，不代表已通过真实 MySQL 验收。Flyway 当前实现的两项残余限制见“Flyway 迁移治理 / 已知限制”。
 
 Snail Platform ERP 的一服务一 Schema 数据访问基础设施。
 
@@ -77,7 +77,7 @@ Snail Platform ERP 的一服务一 Schema 数据访问基础设施。
 | 自动装配 | 已登记并实现 `DataAutoConfiguration`（排在部署装配之后）、`SnailMybatisAutoConfiguration` 与按类路径/配置条件启用的 `SnailDataObservabilityAutoConfiguration` |
 | 配置属性 | 已实现 `SnailDataProperties` 分层绑定与启动校验，覆盖 `snail.data.*`、模块覆盖/独立数据源、多租户和观测配置 |
 | 业务能力 | 已有 Schema 注册、模块数据源与本地事务、Flyway 迁移注册、MyBatis-Plus 持久化上下文/插件链、分页与排序白名单、多租户行级隔离与受控跨租户入口、公共字段审计填充与受控回填、逻辑删除、乐观锁、类型处理及运行观测；具体业务 Mapper 与表仍归业务模块 |
-| 自动化验证 | `FrameworkDataIntegrationTest` 6 项、`DataObservabilityIntegrationTest` 3 项、`SortWhitelistTest` 2 项，共 3 个测试类 11 项 H2 测试通过；真实 MySQL 8.4 Testcontainers 用例尚未执行 |
+| 自动化验证 | `FrameworkDataIntegrationTest` 9 项、`DataObservabilityIntegrationTest` 3 项、`SortWhitelistTest` 2 项、`FlywayEmptySchemaIntegrationTest` 1 项、`SchemaBindingDataSourceGuardTest` 2 项，共 5 个测试类 17 项 H2 测试通过；真实 MySQL 8.4 Testcontainers 用例尚未执行 |
 
 ### 统一建设范围
 
@@ -269,7 +269,7 @@ Schema 覆盖不修改 `ModuleMetadata` 与 `DeploymentReport`，只影响 `fram
 | 模式 | 触发条件 | 连接来源 | 隔离方式 | 生命周期归属 |
 | --- | --- | --- | --- | --- |
 | 共享主数据源模式 | 模块未配置独立数据源 | 应用主 `DataSource`，生产基线为 HikariCP | 每次借出连接后把连接设置为该模块的有效 Schema；模块连接包装器负责恢复后归还 | 不拥有主连接池，不关闭主数据源 |
-| 独立数据源模式 | 配置完整 `datasource.url/username/password` | 由本模块为该模块创建的 HikariCP 连接池 | 独立连接池、独立凭据、独立事务管理器；连接仍以该模块 schema 作为初始库 | 由 `ModuleDataSourceRegistry` 持有，应用关闭时优雅关闭 |
+| 独立数据源模式 | 配置完整 `datasource.url/username/password` | 由本模块为该模块创建的 HikariCP 连接池 | 独立连接池、独立凭据、独立事务管理器；建池时不设置 catalog，运行期连接由 `SchemaBindingDataSource` 在借出时切换到该模块 schema（空库首次启动迁移使用未绑定 Schema 的原始迁移连接） | 由 `ModuleDataSourceRegistry` 持有，应用关闭时优雅关闭 |
 
 独立数据源模式的典型价值是强账号隔离、单独扩缩容或拆分到不同实例。没有这些需求时不要求每模块一个物理连接池。
 
@@ -290,6 +290,7 @@ Schema 覆盖不修改 `ModuleMetadata` 与 `DeploymentReport`，只影响 `fram
 2. 从底层共享池借出时记录原始 catalog/schema；包装连接的 `close()` 必须先恢复原始值，再归还底层连接，不能只依赖连接池碰巧重置。复用的连接下一次仍要重新设置，不能假设上次留下的 Schema。
 3. 发生异常、连接已不可恢复或恢复 catalog 失败时，不得把一个 Schema 状态不明的连接健康归还池中；应驱逐/销毁该连接并保留原始异常信息。
 4. `JdbcTemplate`、MyBatis `SqlSession` 与业务事务必须使用同一个模块级 `DataSource` 包装对象。事务开始后 Spring 绑定的连接由该事务管理器持有，事务内所有 Mapper 复用同一连接与 Schema。
+5. 模块级连接已绑定目标 Schema，禁止通过连接执行顶层 `USE` / `SET SCHEMA|CATALOG|SEARCH_PATH|CURRENT_SCHEMA` 等切库 SQL（含多语句和注释绕过形式），并拒绝通过 `unwrap` 取出底层未受包装的 `Connection` / `Statement`；业务应只使用模块 `ModuleDataAccess` 暴露的数据源与模板。
 
 ### 事务约束
 
@@ -314,7 +315,7 @@ Schema 覆盖不修改 `ModuleMetadata` 与 `DeploymentReport`，只影响 `fram
 
 1. 应用在装配模块中关闭 Spring Boot 全局 Flyway 自动配置（`spring.flyway.enabled=false`），由本模块统一接管，避免主数据源被再次迁移。
 2. 按 `DeploymentReport.enabledModuleIds()` 顺序遍历启用模块，仅选择同时满足“Schema 非空”和“migrations 非空”的模块。
-3. 为每个选中模块创建独立 Flyway 实例：使用该模块的 `ModuleDataAccess.dataSource()`，迁移位置取 `ModuleMetadata.migrations()`，Schema 列表取有效 Schema，默认 Schema 取主 Schema。
+3. 为每个选中模块创建独立 Flyway 实例：使用 `ModuleDataSourceRegistry.migrationDataSource(moduleId)` 返回的、未绑定目标 Schema 的迁移原始数据源，配合 `createSchemas(true)` 在空库首次启动时先创建 Schema 再执行迁移（运行期读写仍使用绑定 Schema 的模块逻辑数据源）；迁移位置取 `ModuleMetadata.migrations()`，Schema 列表取有效 Schema，默认 Schema 取主 Schema。
 4. 校验迁移位置存在并执行迁移；历史表固定名为 `flyway_schema_history`，只位于该模块的主 Schema，不能使用公共默认 Schema 中的共享历史表。
 5. 迁移成功后记录模块、Schema、脚本数量和耗时摘要；再处理下一模块。任何模块校验失败、脚本错误或权限不足立即中止整个启动。
 
@@ -458,10 +459,10 @@ Schema 覆盖不修改 `ModuleMetadata` 与 `DeploymentReport`，只影响 `fram
 
 ### 当前验证结果
 
-- 已执行 `mvn -q -pl snail-platform-framework/snail-platform-framework-data -am test`，3 个测试类共 11 项通过，0 失败/错误/跳过：`FrameworkDataIntegrationTest` 6 项、`DataObservabilityIntegrationTest` 3 项、`SortWhitelistTest` 2 项。
+- 已执行 `mvn -q -pl snail-platform-framework/snail-platform-framework-data -am test`，5 个测试类共 17 项通过，0 失败/错误/跳过：`FrameworkDataIntegrationTest` 9 项、`DataObservabilityIntegrationTest` 3 项、`SortWhitelistTest` 2 项、`FlywayEmptySchemaIntegrationTest` 1 项（空 Schema 库自动建 Schema 并迁移）、`SchemaBindingDataSourceGuardTest` 2 项（绑定连接拒绝切 Schema SQL 与 unwrap）。
 - 租户与审计新增覆盖：平台表白名单仅放行当前有效 Schema 的未限定平台表，`other_schema.sys_dict`、带引号或库名限定的同名表仍按租户过滤，普通业务表不被误放行；实体缺少审计属性或创建审计属性只读时在写库前失败，数据库默认值不生效，公共父类继承的审计属性仍可正常新增、刷新更新人/更新时间且创建信息不可变。
 - 排序与观测：`SortWhitelistTest` 覆盖唯一键限定名/非限定名及大小写判重、缺唯一键时仍追加终态排序键；连接池 gauge 在模块或连接池状态不可读时返回 `NaN`，不再误报为 `0`，真实可读值仍返回实际值。Hikari 可读值及观测自动装配由 `DataObservabilityIntegrationTest` 覆盖，未知值 `NaN` 尚无独立专门单测。
-- 已覆盖正常 CRUD/乐观锁/逻辑删除、租户行过滤、受控跨租户切换与审计、受控审计维护、连接池观测/健康状态及运行时配置校验等 H2 自动化路径；这些结果不等同于下方全部验收标准通过。
+- 已覆盖正常 CRUD/乐观锁/逻辑删除、租户行过滤、受控跨租户切换与审计、受控审计维护、连接池观测/健康状态、空库建 Schema 迁移、绑定连接切库/解包守卫及运行时配置校验等 H2 自动化路径；这些结果不等同于下方全部验收标准通过。
 - 未执行项：真实 MySQL 8.4 Testcontainers 建库/迁移/多实例锁、真实执行计划与权限隔离、连接泄漏阈值实测等。本地无 Docker CLI，须在具备容器环境后按下方真实数据库验收用例继续验证。
 
 ### 测试分层
@@ -512,10 +513,10 @@ Schema 覆盖不修改 `ModuleMetadata` 与 `DeploymentReport`，只影响 `fram
 
 ### 项目内依据
 
-- 《snail-platform-framework 详细设计》V2.1 §7（framework-data 模块定位与统一建设范围、Schema 解析、模块数据源与本地事务、Flyway 迁移治理、MyBatis-Plus 开发底座、公共字段与审计填充、分页与排序、多租户数据隔离、运行治理与统一验收基线）：[snail-platform-framework-详细设计.docx](../../docs/项目建设/模块详细设计/snail-platform-framework-详细设计.docx)
+- 《snail-platform-framework 详细设计》V2.1 §7（framework-data 模块定位与统一建设范围、Schema 解析、模块数据源与本地事务、Flyway 迁移治理、MyBatis-Plus 开发底座、公共字段与审计填充、分页与排序、多租户数据隔离、运行治理与统一验收基线）：[snail-platform-framework-详细设计.md](../../docs/项目建设/模块详细设计/snail-platform-framework-详细设计.md)
 - 模块元数据校验、`DeploymentReport`、Schema 独占校验：`snail-platform-framework-bootstrap` 源码及其 [README](../snail-platform-framework-bootstrap/README.md)
 - 分页契约与边界：`framework-core` 的 `PageQuery`、`PageResult`、`PageLimits`
-- 版本管理：[snail-platform-bom/pom.xml](../../snail-platform-bom/pom.xml) 中 Java 21、Spring Boot 4.1.3、MyBatis-Plus 3.5.19、Flyway 11.14.1、Testcontainers 1.21.3
+- 版本管理：[snail-platform-bom/pom.xml](../../snail-platform-bom/pom.xml) 中 Java 21、Spring Boot 4.1.3、MyBatis-Plus 3.5.19、Flyway 12.4.0、Testcontainers 2.0.5
 
 ### 外部依据（查阅日期 2026-12-23）
 

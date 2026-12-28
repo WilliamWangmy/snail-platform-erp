@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
 import org.junit.jupiter.api.Test;
-import org.testcontainers.containers.MySQLContainer;
+import org.testcontainers.mysql.MySQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
 /**
@@ -14,7 +14,7 @@ class TestcontainersSupportTest {
 
     @Test
     void createsUnstartedMysql84ContainerWithTestCredentialsAndNoReuse() {
-        MySQLContainer<?> container = TestcontainersSupport.mysql();
+        MySQLContainer container = TestcontainersSupport.mysql();
 
         assertThat(TestcontainersSupport.DEFAULT_MYSQL_IMAGE).isEqualTo("mysql:8.4");
         assertThat(container.getDatabaseName()).isEqualTo("snail_test");
@@ -27,8 +27,8 @@ class TestcontainersSupportTest {
 
     @Test
     void returnsNewContainerInstanceForEveryFactoryCall() {
-        MySQLContainer<?> first = TestcontainersSupport.mysql();
-        MySQLContainer<?> second = TestcontainersSupport.mysql();
+        MySQLContainer first = TestcontainersSupport.mysql();
+        MySQLContainer second = TestcontainersSupport.mysql();
 
         assertThat(second).isNotSameAs(first);
         assertThat(second.isShouldBeReused()).isFalse();
@@ -43,7 +43,7 @@ class TestcontainersSupportTest {
                 "docker.io/library/mysql:8.4.0",
                 "registry.example.com:5000/team/mysql:8.4.2"
         }) {
-            MySQLContainer<?> container = TestcontainersSupport.mysql(image);
+            MySQLContainer container = TestcontainersSupport.mysql(image);
             DockerImageName configured = TestcontainersSupport.mysqlImage(image);
 
             assertThat(configured.getVersionPart()).as("configured image [%s]", image)

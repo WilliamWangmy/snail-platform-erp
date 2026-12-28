@@ -48,8 +48,8 @@ export const iamApi = {
     return api.post<AccountView>(`/api/v1/iam/accounts/${id}/${action}`, { version });
   },
   /** POST /admin/accounts/{id}/password/reset —— 管理员重置（PasswordController）。 */
-  resetPassword(id: string, version: number) {
-    return api.post<string>(`/api/v1/iam/admin/accounts/${id}/password/reset`, { version });
+  resetPassword(id: string, credentialVersion: number) {
+    return api.post<string>(`/api/v1/iam/admin/accounts/${id}/password/reset`, { version: credentialVersion });
   },
   /** PUT /accounts/{id}/roles —— 全量覆盖账号角色。 */
   replaceAccountRoles(id: string, version: number, roleIds: string[]) {

@@ -8,8 +8,8 @@
     python scripts/seed_demo_data.py                # 默认目标 http://127.0.0.1:8080
     python scripts/seed_demo_data.py --base http://127.0.0.1:18080
 
-前提：服务本地部署且 snail.security.enabled=false（无 Token 直连）；
-      docker 容器 docker-compose-mysql-1 为 MySQL 实例（存在性检查用）。
+前提：服务本地部署，默认安全启用；脚本从本地开发 JWKS（默认 http://127.0.0.1:18081，提供 RS256 令牌）获取管理员/演示账号 Token 并携带 Bearer 调用 API；
+      docker 容器 docker-compose-mysql-1 为 MySQL 实例（存在性检查用）；可通过参数覆盖 API 地址与本地 JWKS 地址。
 """
 import argparse
 import json

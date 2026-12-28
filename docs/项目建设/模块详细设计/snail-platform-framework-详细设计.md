@@ -185,7 +185,7 @@
 
 ### 1.3 适用范围与边界
 
-本设计覆盖 snail-platform-framework 父模块及其下 12 个子模块：core、bootstrap、web、data、security、i18n、event、cache、observability、excel、archunit、test。其中 core、bootstrap、i18n、web、data、security、event、archunit、test 共 9 个为当前已落地或已有代码的子模块；cache、observability、excel 为 V2.8 新增的规划模块，尚未创建 Maven 模块、未实现、未验收。
+本设计覆盖 snail-platform-framework 父模块及其下 12 个子模块：core、bootstrap、web、data、security、i18n、event、cache、observability、excel、archunit、test。12 个子模块均已创建 Maven 子模块、接入父 POM 与 BOM，具备源码、自动装配、使用说明与自动化测试；cache 的真实 Redis 集成、observability 的真实外部观测后端端到端、以及各模块真实基础设施验收仍未执行。
 
 本设计不包含以下内容：平台底座与 ERP 各业务服务的领域模型、业务接口与表设计；BFF 接口聚合逻辑；前端页面与 SDK 实现；Kubernetes/Helm 等部署运维脚本细节。上述内容由对应模块或专项详细设计文档定义。
 
@@ -193,20 +193,20 @@
 
 ### 1.4 当前代码基线与实施状态
 
-V2.8 在现有 9 个已落地子模块基础上新增 framework-cache、framework-observability、framework-excel 的建设设计；三个新模块均为规划，尚未创建 Maven 模块、未实现、未验收，不改变当前代码基线，也不纳入现有构建与自动装配，框架子模块规划总数由 9 个调整为 12 个。V2.7 同步框架实现状态：framework-security、framework-event、framework-archunit 与 framework-test 的本期能力已落地并配有自动化测试；真实 MySQL 8.4、真实 Keycloak/JWKS 以及需要 Docker 的容器验收仍未执行，RabbitMQ 容器工厂与各业务服务的架构门禁批量接入仍为后续项。V2.5 移除 framework-remote 模块及配套的服务调用配置、校验、测试与设计章节，框架子模块由 10 个收敛为 9 个。当前框架不再提供服务间同步调用能力；后续如确有跨服务同步调用场景，应独立评审并优先复用官方客户端能力，不保留无明确使用需求的框架模块。framework-data 的状态同 V2.1：统一建设与 H2 自动化测试已落地，真实 MySQL 8.4 Testcontainers 等验收仍待执行。V2.4 移除仅保留 Maven 与 README 的 config-nacos、event-rabbitmq、event-rocketmq 三个空壳模块及对应独立设计章节，相关基础设施客户端由业务应用按需引入官方能力，不设独立框架适配模块。
+V2.9 同步实现状态：framework-cache、framework-observability、framework-excel 已创建 Maven 子模块、加入父 POM 与 BOM，具备源码、自动装配、README 与自动化测试（本次实测 cache 56 项、observability 74 例、excel 30 项通过），框架子模块由 9 个调整为 12 个；真实 Redis 集成、真实观测后端端到端、真实业务 Excel 场景与大文件基准仍待执行。V2.8 在现有 9 个已落地子模块基础上新增 framework-cache、framework-observability、framework-excel 的建设设计。V2.7 同步框架实现状态：framework-security、framework-event、framework-archunit 与 framework-test 的本期能力已落地并配有自动化测试；真实 MySQL 8.4、真实 Keycloak/JWKS 以及需要 Docker 的容器验收仍未执行，RabbitMQ 容器工厂与各业务服务的架构门禁批量接入仍为后续项。V2.5 移除 framework-remote 模块及配套的服务调用配置、校验、测试与设计章节。当前框架不再提供服务间同步调用能力；后续如确有跨服务同步调用场景，应独立评审并优先复用官方客户端能力，不保留无明确使用需求的框架模块。framework-data 已实现统一建设与 H2 自动化测试，真实 MySQL 8.4 Testcontainers 等验收仍待执行。
 
 | 子模块 | 当前代码状态 | 目标与验收基线 |
 | --- | --- | --- |
-| snail-platform-framework-core | 已实现统一响应/分页查询、异常/错误码、常量/traceId/上下文传播、通用工具/树/校验/时钟与加密工具；已有 ContextPropagator 回归测试，其余公共基础类单测待补 | 作为全框架与业务共享的公共基础内核；持续补齐公共基础类单元测试，保持公共契约与空值安全 |
-| snail-platform-framework-bootstrap | 已实现配置属性绑定与校验、模块元数据加载与业务校验、依赖闭包/循环检测、Schema 独占、能力与降级汇总、部署报告及全局 ContextPropagator 自动装配 | 启动装配主链路已落地；按 4.11 补齐元数据、依赖、Schema、报告、配置校验等其他自动化测试 |
+| snail-platform-framework-core | 已实现统一响应/分页查询、异常/错误码、常量/traceId/上下文传播、通用工具/树/校验/时钟与加密工具；已有 ContextPropagator、DateUtils、HttpUtils 共 3 个测试类 9 项回归测试，其余公共基础类单测待补 | 作为全框架与业务共享的公共基础内核；持续补齐公共基础类单元测试，保持公共契约与空值安全 |
+| snail-platform-framework-bootstrap | 已实现配置属性绑定与校验、模块元数据加载与业务校验、依赖闭包/循环检测、Schema 独占、能力与降级汇总、部署报告及全局 ContextPropagator 自动装配；已有 3 个测试类 9 项测试 | 启动装配主链路已落地；按 4.11 补齐元数据、依赖、Schema、报告、配置校验等其他自动化测试 |
 | snail-platform-framework-i18n | 已实现配置校验、统一 MessageSource 与 I18nMessageResolver、SupportedLocaleMatcher、基于 LocaleContextHolder 的 SnailLocaleContext、LocaleContextSnapshotProvider 及资源完整性测试 | 本期国际化基础能力已落地；事件、安全等跨进程/跨线程接入按各自模块设计推进 |
 | snail-platform-framework-web | 已实现 Accept-Language q 权重解析、Locale 与 MVC 桥接、统一异常/校验错误响应、TraceFilter/LocaleFilter、自动装配及单元/MockMvc 集成测试 | P0 HTTP 适配已落地；按需推进 6.8 的响应适配、文件导出辅助、OpenAPI 与观测能力 |
 | snail-platform-framework-data | 统一建设代码与 H2 自动化测试已落地，真实 MySQL 8.4 验收待执行 | 按第7章本次统一建设模块数据源与事务、Schema 解析、Flyway 迁移注册、MyBatis-Plus 持久化底座、分页与排序、多租户行级隔离、表公共字段与审计填充及数据访问观测 |
 | snail-platform-framework-security | 已实现多发行方 JWT 资源服务器、不可变主体与安全上下文、权限与数据/租户适配、系统任务身份绑定及自动化测试 | 本期安全基础能力已落地；真实 Keycloak/JWKS 端到端与跨租户验收待执行 |
 | snail-platform-framework-event | 已实现事件信封与事务性发布、Outbox/Inbox、租约中继、本地订阅投递、重试死信、恢复清理与观测，H2 自动化测试通过 | 本期本地事务性事件能力已落地；真实 MySQL 8.4 多实例、租约与清理验收待执行；MQ 适配不在本期 |
-| snail-platform-framework-cache | 规划中，尚未创建 Maven 模块、未实现、未验收 | 按第10章完成缓存抽象、本地与 Redis 条件适配、失效与治理规则，并通过自动化及真实 Redis 验收 |
-| snail-platform-framework-observability | 规划中，尚未创建 Maven 模块、未实现、未验收 | 按第11章先完成最小验证并评估独立制品必要性，再推进观测约定与条件装配；不改变旧模块已落地结论 |
-| snail-platform-framework-excel | 规划中，尚未创建 Maven 模块、未实现、未验收 | 按第12章先完成上游引擎验证，再交付流式导出、导入、错误收集与安全限额 |
+| snail-platform-framework-cache | 已实现缓存抽象、本地 Caffeine 与可选 Redisson 条件适配、租户/版本隔离、事务提交后失效及可选观测，56 项自动化测试通过 | 按第10章验收；真实 Redis 连接、TTL、超时与故障恢复集成验收待执行 |
+| snail-platform-framework-observability | 已实现稳定 MDC 字段、日志脱敏入口、traceId 读取与回退、上下文快照、低基数指标辅助与条件化健康项，74 例自动化测试通过 | 按第11章验收；真实 OpenTelemetry/Micrometer Tracing 后端与导出未验证，模块不引入后端 |
+| snail-platform-framework-excel | 已基于 FastExcel 1.3.0 实现流式 xlsx 导入导出、类型转换、公式注入防护、资源限制与错误报告，30 项自动化测试通过 | 按第12章验收；真实业务场景与大文件基准待执行 |
 | snail-platform-framework-archunit | 已实现 ArchitectureScope、A-01 至 A-09 规则、兼容常量与正反夹具自测；尚未接入各业务服务构建门禁 | 持续补齐规则与夹具；业务代码落地后在独立架构测试模块接入并纳入默认构建 |
 | snail-platform-framework-test | 已实现 Profile 规范化、@SnailIntegrationTest、上下文测试辅助、两类测试构造器与可选 MySQL 容器工厂；无 Docker 自动化测试通过，真实容器分组未执行 | 在具备 Docker 的 CI 执行并保留真实容器验收证据；按需推进各模块测试接入，RabbitMQ 工厂待 BOM 引入后另行评估 |
 
@@ -228,14 +228,14 @@ V2.8 在现有 9 个已落地子模块基础上新增 framework-cache、framewor
 | framework-observability | 可观测性约定与薄适配：traceId/官方 Span 桥接、MDC 与脱敏辅助、低基数指标/健康归口；不重建日志、指标、追踪 SDK | framework-core、Spring Boot Autoconfigure、SLF4J；以独立制品必要性评估通过为前提 | Actuator、Micrometer、Micrometer Tracing、OpenTelemetry API 及对应官方桥接仅 optional；不引入 Agent/Collector/SDK 强制依赖 |
 | framework-excel | 通用流式 xlsx 导出、导入、列映射、类型转换、逐行错误与安全限额；首期仅 .xlsx，不含业务规则与落库 | framework-core、最终选定的 Excel 流式引擎（仅实现层依赖，选型待门禁并由 BOM 管理） | framework-i18n 可选用于表头与错误本地化；不依赖 web/data/security/bootstrap，不提供 Starter |
 | framework-archunit | 可复用 ArchUnit 架构约束规则集 | ArchUnit（版本由 BOM 管理）；JUnit Jupiter 仅用于规则库自测 | 无 |
-| framework-test | 统一测试 Profile、集成测试入口、上下文测试辅助、元数据/装配报告测试构造器、可选 MySQL 容器工厂 | spring-boot-starter-test（内含 Spring Boot Test、JUnit 5、AssertJ、Mockito） | framework-bootstrap、framework-web、Testcontainers junit-jupiter/mysql 为 optional；MySQL Connector/J 仅用于自身容器测试 |
+| framework-test | 统一测试 Profile、集成测试入口、上下文测试辅助、元数据/装配报告测试构造器、可选 MySQL 容器工厂 | spring-boot-starter-test（内含 Spring Boot Test、JUnit 5、AssertJ、Mockito） | framework-bootstrap、framework-web、Testcontainers 2.x `testcontainers-junit-jupiter`/`testcontainers-mysql` 为 optional；MySQL Connector/J 仅用于自身容器测试 |
 
 ### 2.2 依赖边界与约束
 
 1. 框架模块只依赖标准库、Spring 基础模块和框架自身子模块，禁止依赖任何具体业务服务模块（包括其 api/core）。
 2. framework-core 可使用与具体基础设施无关的通用库（Hutool、Jackson、Jakarta Validation API、SLF4J 等，版本由 BOM 管理），但不得依赖任何其他框架模块或 Spring Boot 自动装配、Web/Servlet、数据、安全、事件模块，不得依赖 Nacos、RocketMQ、RabbitMQ、APISIX、MyBatis、Redis 等基础设施实现。
 3. framework-bootstrap 可依赖 framework-core，不得依赖 Web、数据、安全、事件、国际化等运行时实现；它通过 Spring 注入收集 ContextSnapshotProvider，装配模块必须显式依赖 framework-bootstrap 以启用启动装配与依赖闭包校验。
-4. framework-i18n 不依赖 Web，依赖 framework-core 实现 ContextSnapshotProvider；framework-core 不反向依赖 i18n。framework-bootstrap 统一装配全局 ContextPropagator，但不编译依赖 i18n 或其他 provider 实现模块。framework-web 依赖 i18n 与 core；framework-data 依赖 core 与 bootstrap，并使用 Spring JDBC、Flyway、MyBatis-Plus 及 JSqlParser 适配。framework-security 依赖 core 与 Spring Security 资源服务器相关模块，framework-web、framework-data 为 optional，按需接入安全错误响应与数据/租户适配。framework-event 依赖 core、Spring JDBC 与 Boot Autoconfigure，framework-data、framework-security、framework-i18n 与 Actuator 为 optional，按类与配置条件装配。framework-archunit 仅依赖 ArchUnit，JUnit Jupiter 仅用于自身测试；framework-test 只在测试类路径使用，framework-bootstrap、framework-web 与 Testcontainers junit-jupiter/mysql 为 optional，MySQL Connector/J 仅用于自身容器测试。
+4. framework-i18n 不依赖 Web，依赖 framework-core 实现 ContextSnapshotProvider；framework-core 不反向依赖 i18n。framework-bootstrap 统一装配全局 ContextPropagator，但不编译依赖 i18n 或其他 provider 实现模块。framework-web 依赖 i18n 与 core；framework-data 依赖 core 与 bootstrap，并使用 Spring JDBC、Flyway、MyBatis-Plus 及 JSqlParser 适配。framework-security 依赖 core 与 Spring Security 资源服务器相关模块，framework-web、framework-data 为 optional，按需接入安全错误响应与数据/租户适配。framework-event 依赖 core、Spring JDBC 与 Boot Autoconfigure，framework-data、framework-security、framework-i18n 与 Actuator 为 optional，按类与配置条件装配。framework-archunit 仅依赖 ArchUnit，JUnit Jupiter 仅用于自身测试；framework-test 只在测试类路径使用，framework-bootstrap、framework-web 与 Testcontainers 2.x `testcontainers-junit-jupiter`/`testcontainers-mysql` 为 optional，MySQL Connector/J 仅用于自身容器测试。
 5. 业务服务 core 只能依赖框架公开模块与其他服务 api，禁止依赖其他服务 core；api 模块保持轻量，不得依赖持久化框架或 Web 实现。
 6. 可选基础设施依赖不得出现在框架核心模块或业务 core 的必选依赖中。Nacos Discovery、Spring Cloud LoadBalancer、RabbitMQ/RocketMQ 客户端等由需要对应能力的应用显式引入，未引入时不参与装配。
 
@@ -438,7 +438,7 @@ com.snail.platform.framework.core.util：JsonUtils、DateUtils、StringUtils、A
 com.snail.platform.framework.core.tree：TreeNode、TreeUtils  
 com.snail.platform.framework.core.validation：ValidationGroups、EnumValue、EnumValueValidator  
 com.snail.platform.framework.core.crypto：CryptoUtils（可选） |
-| 当前状态 | 上述响应、异常、常量、上下文、工具、树、校验、时钟及加密类均已实现并通过编译；core 已有 ContextPropagator 单元测试，其余公共基础类自动化测试待补 |
+| 当前状态 | 上述响应、异常、常量、上下文、工具、树、校验、时钟及加密类均已实现并通过编译；core 已有 ContextPropagator、DateUtils、HttpUtils 共 3 个测试类 9 项测试，其余公共基础类自动化测试待补 |
 
 ### 3.8 与其他模块的职责边界
 
@@ -612,7 +612,7 @@ framework-i18n 贡献 LocaleContextSnapshotProvider；后续 framework-security�
 
 ### 4.11 测试与验收标准
 
-当前自动化测试仅覆盖 ContextPropagationAutoConfiguration 的全局传播器装配（包括无/单/多 provider、自定义 Bean 覆盖与缺少 i18n 时仍可启动）；下列其余条目为后续补齐的测试验收目标。
+当前自动化测试已有 3 个测试类 9 项，覆盖 ContextPropagationAutoConfiguration 的全局传播器装配（无/单/多 provider、自定义 Bean 覆盖与缺少 i18n 时仍可启动）、模块能力注册顺序/不可变返回以及 migrations 迁移路径校验；下列其余条目为后续补齐的测试验收目标。
 
 - 元数据加载：覆盖 snail.module 嵌套/扁平写法、空文件、缺失段、非列表值、IO 异常。
 - 元数据校验：覆盖非法 id、非法 Schema、重复/自依赖/重叠依赖、migrations 与 Schema 不匹配。
@@ -787,7 +787,7 @@ WebAutoConfiguration 由 META-INF/spring/org.springframework.boot.autoconfigure.
 
 ### 6.7 当前实现状态
 
-当前源码已实现 Accept-Language q 权重解析、LocaleFilter、SnailLocaleContextResolver、TraceFilter、GlobalWebExceptionHandler、SnailErrorWriter、统一错误 DTO/错误码与消息 basename 贡献器，并提供 7 个测试类（含 MockMvc 集成测试与 TraceLocaleIntegrationTest）。Web 复用 framework-core、framework-i18n、framework-bootstrap 的响应与错误契约、消息解析、Locale 单源与全局传播器，未复制匹配规则或恢复第二套 Locale 状态。
+当前源码已实现 Accept-Language q 权重解析、LocaleFilter、SnailLocaleContextResolver、TraceFilter、GlobalWebExceptionHandler、SnailErrorWriter、统一错误 DTO/错误码与消息 basename 贡献器，并提供 9 个测试类（含 MockMvc 集成测试与 TraceLocaleIntegrationTest）。Web 复用 framework-core、framework-i18n、framework-bootstrap 的响应与错误契约、消息解析、Locale 单源与全局传播器，未复制匹配规则或恢复第二套 Locale 状态。
 
 以上能力属于已落地实现，不是待建设计项；后续按 6.8 逐项验收和回归。6.9 所列统一成功响应适配、下载导出辅助、OpenAPI 与可观测等仍属于后续按需增强，不在本期已完成范围。
 
@@ -833,7 +833,7 @@ framework-data 只承载数据访问基础设施，不含具体业务表操作�
 | 自动装配 | DataAutoConfiguration 登记于 framework-bootstrap 自动装配清单，排在 DeploymentAutoConfiguration 之后；独立数据源不暴露为可注入的主 DataSource，JDBC、Flyway、MyBatis 集成按 classpath 条件启用 |
 | 禁止依赖 | 业务模块、具体业务 Repository；不得以框架名义跨模块访问数据源，业务 Mapper 与 SQL 不得反向进入 framework-data |
 
-当前 POM 已声明 framework-core、framework-bootstrap、Spring Boot Autoconfigure、Spring JDBC、Spring Boot Flyway、Flyway Core、Flyway MySQL，以及由 BOM 管理的 MyBatis-Plus 3.5.19 和分页、多租户所需的官方 JSqlParser 适配模块。DataAutoConfiguration 已排在部署装配之后，统一建设的配置与 Schema 注册、数据源、迁移、持久化、分页排序、多租户、表公共字段与审计填充及运行观测均已落地；H2 自动化测试 7 项通过，真实 MySQL 8.4 验收项尚未执行，仍为待验基线。
+当前 POM 已声明 framework-core、framework-bootstrap、Spring Boot Autoconfigure、Spring JDBC、Spring Boot Flyway、Flyway Core、Flyway MySQL，以及由 BOM 管理的 MyBatis-Plus 3.5.19 和分页、多租户所需的官方 JSqlParser 适配模块。DataAutoConfiguration 已排在部署装配之后，统一建设的配置与 Schema 注册、数据源、迁移、持久化、分页排序、多租户、表公共字段与审计填充及运行观测均已落地；H2 自动化测试 5 个测试类 17 项通过，真实 MySQL 8.4 验收项尚未执行，仍为待验基线。
 
 ### 7.3 配置属性
 
@@ -1130,7 +1130,7 @@ JWT 校验按以下顺序执行：
 
 ### 8.10 当前实现状态与实施顺序
 
-framework-security 已实现安全配置属性与启动校验、多发行方 JWT 校验与 JWK 生命周期、默认无状态安全链与统一 401/403、不可变主体与只读安全上下文、功能权限检查、资源实例权限扩展 SPI、数据/审计/租户窄接口适配、显式身份作用域与系统主体、数据权限模型及默认拒绝服务，并具备安全模块与 framework-data 的自动化测试。真实 Keycloak 与真实 JWKS 端到端验收、真实跨租户审计出口与数据权限查询层联调以及接入说明仍待完成；上述未完成项完成前不得宣称 8.11 节全部验收通过。
+framework-security 已实现安全配置属性与启动校验、多发行方 JWT 校验与 JWK 生命周期、默认无状态安全链与统一 401/403、不可变主体与只读安全上下文、功能权限检查（默认拒绝：带 `@RequiresPermission` 的接口按权限码校验，未标注且未声明 `@NoPermissionRequired` 的受保护接口拒绝访问）、资源实例权限扩展 SPI、数据/审计/租户窄接口适配、显式身份作用域与系统主体、数据权限模型及默认拒绝服务，并具备安全模块与 framework-data 的自动化测试。令牌吊销通过可选 `TokenRevocationChecker` 扩展接入，已接入时按吊销状态 fail-closed；业务模块未接入时仅按签发校验。真实 Keycloak 与真实 JWKS 端到端验收、真实跨租户审计出口与数据权限查询层联调以及接入说明仍待完成；上述未完成项完成前不得宣称 8.11 节全部验收通过。
 
 1. 契约先行：与 IAM 冻结 8.4 节全部声明、用户与客户端令牌样例、权限码命名、JWK 发布与轮换流程；以真实样例令牌作为后续转换器和集成测试的共同输入，不接受字段含义未确认的临时约定。
 2. 配置与装配：实现 SnailSecurityProperties、发行方与 JWK 配置绑定、启动校验、条件自动装配和 BOM 依赖；同时覆盖启用/关闭、缺失 Web/Data、重复 issuer-uri、非法算法和敏感信息不入日志等场景。
@@ -1772,7 +1772,7 @@ framework-test 不执行架构规则（由 framework-archunit 提供），不重
 
 | 项目 | 内容 |
 | --- | --- |
-| 依赖 | spring-boot-starter-test（版本由 BOM 管理，提供 JUnit Jupiter、AssertJ、Mockito 与 Spring Test/Spring Boot Test）；framework-bootstrap 与 Spring Boot Web 为 optional，分别供测试构造器与可选 Web 上下文辅助使用；Testcontainers junit-jupiter 与 mysql 为 optional，仅在使用真实容器时由消费方以 test 作用域显式引入；MySQL Connector/J 仅用于自身容器测试。RabbitMQ 容器支持还要求 BOM 增加 org.testcontainers:rabbitmq 并沿用 testcontainers.version，当前 BOM 未管理该模块，不硬编码版本。 |
+| 依赖 | spring-boot-starter-test（版本由 BOM 管理，提供 JUnit Jupiter、AssertJ、Mockito 与 Spring Test/Spring Boot Test）；framework-bootstrap 与 Spring Boot Web 为 optional，分别供测试构造器与可选 Web 上下文辅助使用；Testcontainers 2.x `testcontainers-junit-jupiter` 与 `testcontainers-mysql` 为 optional，仅在使用真实容器时由消费方以 test 作用域显式引入；MySQL Connector/J 仅用于自身容器测试。RabbitMQ 容器支持还要求 BOM 增加 org.testcontainers:testcontainers-rabbitmq 并沿用 testcontainers.version，当前 BOM 未管理该模块，不硬编码版本。 |
 | 包结构 | com.snail.platform.framework.test：SnailTestSupport、SnailIntegrationTest、SnailContextTestSupport、ModuleMetadataTestBuilder、DeploymentReportTestBuilder、TestcontainersSupport。均不放入 starter，不放自动装配注册文件，不新增 Maven 子模块。 |
 | 现有代码 | 已实现 SnailTestSupport、SnailIntegrationTest、SnailContextTestSupport、ModuleMetadataTestBuilder、DeploymentReportTestBuilder 与 TestcontainersSupport；activeProfile() 缺省返回 test 并规范化多值。日常自动化测试通过；真实 MySQL 8.4 容器用例以独立 docker 标签保留，本环境无 Docker 未执行，RabbitMQ 容器工厂未提供。 |
 | 制品与作用域 | 业务与框架模块在 pom 中以 test 作用域引入本模块，生产代码不得以 compile 或 runtime 依赖本模块；framework-bootstrap、framework-web 与 Testcontainers 设为 optional，避免只使用 Profile、上下文辅助或测试构造器的模块被迫加载额外自动装配或 Docker 依赖。 |
@@ -1834,21 +1834,21 @@ SnailContextTestSupport 面向框架模块与条件自动装配测试，封装 S
 
 TestcontainersSupport 为需要真实中间件的集成测试提供统一的容器创建与生命周期配置，不是容器编排器，也不为每个测试自动启动容器。MySQL 8.4 是当前数据层验收的基础依赖，优先实现；RabbitMQ 为可选后续，仅在 BOM 纳入对应 Testcontainers 模块后交付。
 
-- 启用与依赖：调用方以 test 作用域显式引入 org.testcontainers:junit-jupiter 以及所需模块（mysql 或 rabbitmq），通过 Testcontainers 的 JUnit 5 支持显式声明容器生命周期。未使用容器能力的测试不得触发 Docker 检查；框架不在静态初始化块中启动容器，不自动改写系统属性或连接串。
-- MySQL 工厂：TestcontainersSupport.mysql() 返回配置好的 MySQLContainer<?>。默认镜像使用项目基线 mysql:8.4，随机映射端口，使用仅限容器内的非敏感测试凭据，不读取生产或个人凭据；允许调用方显式传入带 MySQL 8 主版本标签的兼容镜像以适配内部镜像仓库。工厂校验镜像名可解析、版本标签属于 8 主版本线并声明与 mysql 兼容，不限定镜像仓库或镜像内容，不隐式切换数据库主版本，不启用容器 reuse。
+- 启用与依赖：调用方以 test 作用域显式引入 Testcontainers 2.x 的 `org.testcontainers:testcontainers-junit-jupiter` 以及所需模块（`org.testcontainers:testcontainers-mysql`，RabbitMQ 规划使用 `testcontainers-rabbitmq`），通过 Testcontainers 的 JUnit 5 支持显式声明容器生命周期。未使用容器能力的测试不得触发 Docker 检查；框架不在静态初始化块中启动容器，不自动改写系统属性或连接串。
+- MySQL 工厂：TestcontainersSupport.mysql() 返回配置好的 `org.testcontainers.mysql.MySQLContainer`（2.x 起不再带泛型）。默认镜像使用项目基线 mysql:8.4，随机映射端口，使用仅限容器内的非敏感测试凭据，不读取生产或个人凭据；允许调用方显式传入带 MySQL 8 主版本标签的兼容镜像以适配内部镜像仓库。工厂校验镜像名可解析、版本标签属于 8 主版本线并声明与 mysql 兼容，不限定镜像仓库或镜像内容，不隐式切换数据库主版本，不启用容器 reuse。
 - 生命周期：按 Testcontainers JUnit 5 扩展约定在测试类开始前启动容器、本测试类全部相关用例结束后停止（静态 @Container 每测试类启动一次）；不在不同测试类之间共享已启动实例，不依赖测试执行顺序。消费方可在自己的测试内用事务回滚或数据清理保持隔离；helper 不提供业务数据清理。
 - 连接坐标：helper 只返回容器句柄及其 JDBC URL、用户名等测试坐标。测试通过 @DynamicPropertySource 或显式构造被测 DataSource、ModuleDataAccess 注入这些坐标；不得假设存在 spring.datasource 自动配置。framework-data 的多模块数据源、Schema 与 Flyway 测试仍需自行创建模块级配置与迁移，helper 不写 application.yml 或环境变量。
 - 失败与清理：Docker 不可用、镜像拉取失败、容器启动或等待就绪失败必须使该测试类失败并保留清晰的异常原因；不捕获后以 assumeTrue 跳过，不自动降级 H2 或外部数据库。测试失败或中断时由 JUnit 与 Testcontainers 生命周期尽力停止容器，Java 进程异常退出依靠 Testcontainers Ryuk 等资源清理机制，不使用固定端口规避冲突。
 - 职责边界：不执行建表、Flyway 迁移、SQL 脚本、RabbitMQ 交换机或队列声明，也不包含业务断言或部署装配测试。容器只提供真实 MySQL、RabbitMQ 运行环境；迁移、并发迁移锁、执行计划与数据权限隔离等验收仍由 framework-data 等对应模块的测试拥有。
-- RabbitMQ 可选计划：BOM 引入 org.testcontainers:rabbitmq 并锁定到同一 testcontainers.version 后，TestcontainersSupport.rabbitMq() 返回同样约定的 RabbitMQContainer 工厂值，使用与项目兼容的固定主版本镜像、随机端口与测试专用凭据，仍不预声明交换机或队列。当前 BOM 未管理该依赖，不提供伪实现或硬编码版本，不把本机已有 RabbitMQ 当作容器验收；其验证要求见 14.9 节。
+- RabbitMQ 可选计划：BOM 引入 Testcontainers 2.x 的 `org.testcontainers:testcontainers-rabbitmq` 并锁定到同一 testcontainers.version 后，TestcontainersSupport.rabbitMq() 返回同样约定的 RabbitMQContainer 工厂值，使用与项目兼容的固定主版本镜像、随机端口与测试专用凭据，仍不预声明交换机或队列。当前 BOM 未管理该依赖，不提供伪实现或硬编码版本，不把本机已有 RabbitMQ 当作容器验收；其验证要求见 14.9 节。
 
 ### 14.8 当前实现状态与实施顺序
 
-截至本设计更新时，framework-test 已实现 SnailTestSupport（缺省 test 的规范化读取）、@SnailIntegrationTest、SnailContextTestSupport、ModuleMetadataTestBuilder、DeploymentReportTestBuilder 与 TestcontainersSupport 的 MySQL 容器工厂，并配有自动化测试和使用说明。spring-boot-starter-test 为编译依赖，framework-bootstrap、framework-web 与 Testcontainers junit-jupiter/mysql 为 optional，MySQL Connector/J 仅用于自身容器测试；当前不提供 RabbitMQ 容器工厂。无 Docker 的自动化测试已通过；使用独立 docker 标签的真实 MySQL 8.4 容器用例已编写但本环境无 Docker 未执行，需在具备 Docker 的 CI 中补齐真实验收证据。
+截至本设计更新时，framework-test 已实现 SnailTestSupport（缺省 test 的规范化读取）、@SnailIntegrationTest、SnailContextTestSupport、ModuleMetadataTestBuilder、DeploymentReportTestBuilder 与 TestcontainersSupport 的 MySQL 容器工厂，并配有自动化测试和使用说明。spring-boot-starter-test 为编译依赖，framework-bootstrap、framework-web 与 Testcontainers 2.x `testcontainers-junit-jupiter`/`testcontainers-mysql` 为 optional，MySQL Connector/J 仅用于自身容器测试；当前不提供 RabbitMQ 容器工厂。无 Docker 的自动化测试已通过；使用独立 docker 标签的真实 MySQL 8.4 容器用例已编写但本环境无 Docker 未执行，需在具备 Docker 的 CI 中补齐真实验收证据。
 
 实现按以下顺序推进，已落地范围与尚未满足的容器验收条件按实际状态分别记录：
 
-1. 冻结约定与依赖边界：已将 Profile 读取规则、@SnailIntegrationTest 语义、无自动装配与无生产作用域约定写入使用说明；已将 framework-bootstrap、framework-web 与 Testcontainers junit-jupiter/mysql 声明为 optional，并补充 Spring Boot 管理的 MySQL Connector/J 仅用于自身容器测试；RabbitMQ 仍需先纳入 BOM 管理的依赖后才可交付。
+1. 冻结约定与依赖边界：已将 Profile 读取规则、@SnailIntegrationTest 语义、无自动装配与无生产作用域约定写入使用说明；已将 framework-bootstrap、framework-web 与 Testcontainers 2.x `testcontainers-junit-jupiter`/`testcontainers-mysql` 声明为 optional，并补充 Spring Boot 管理的 MySQL Connector/J 仅用于自身容器测试；RabbitMQ 仍需先纳入 BOM 管理的依赖后才可交付。
 2. Profile 与集成注解：已实现 SnailTestSupport 的规范化读取行为（test 缺省、规范化、不修改环境）及 @SnailIntegrationTest 组合注解；以不启动 Spring 的单测验证缺省、空白、多值与无副作用，并以最小 Spring Boot 测试验证 Profile、标签、属性透传及上下文关闭。
 3. 上下文辅助：已实现 SnailContextTestSupport 的非 Web 与 Web 显式自动装配入口；以最小示例验证条件加载、属性与 Bean 覆盖、切片隔离、正常及失败上下文的关闭和异常原样报告，不依赖真实数据库或容器。
 4. 测试构造器：已以 optional framework-bootstrap 实现 ModuleMetadataTestBuilder、DeploymentReportTestBuilder；测试覆盖每个字段、合法默认值、缺失强依赖与循环依赖等无效报告以及 requireValid() 异常，以真实 record 规范构造签名编译约束字段同步、访问器逐字段接线自测兜底，不复制 bootstrap 校验。
@@ -1864,7 +1864,7 @@ TestcontainersSupport 为需要真实中间件的集成测试提供统一的容�
 - 集成注解与上下文：@SnailIntegrationTest 支持类继承并可透传 classes、webEnvironment、properties，默认 MOCK，不自动引入业务配置或容器；SnailContextTestSupport 仅加载显式传入的自动装配列表，非 Web 与 Servlet Web 入口隔离，支持显式属性与 Bean 覆盖，正常及断言失败均关闭上下文，缺失依赖或强校验失败由 Spring Boot 条件判定且异常原样可见，不启动真实端口或连接池。
 - 测试构造器：ModuleMetadataTestBuilder 可通过流式覆盖设置 record 全部字段，默认取最小空集合，不校验、不补全依赖闭包，可构造元数据负例；DeploymentReportTestBuilder 可覆盖 report 全部字段，默认 valid() 为 true，设置缺失强依赖或循环依赖后 valid() 为 false 且 requireValid() 抛出 IllegalStateException，全部集合与能力、降级状态按设置保留并不可变；不调用 DeploymentAssembler、不宣称默认报告等同真实可部署。
 - Testcontainers MySQL：在 Docker 可用环境按约定启动真实 MySQL 8.4，镜像主版本固定、端口随机、凭据仅测试用且不敏感、默认不 reuse；测试类结束或失败后容器停止，连接坐标可用且不被 helper 自动注入任何 Spring 属性；容器不执行迁移、建表、种子或业务断言；Docker 不可用、拉取或启动失败必须明确失败，绝不静默跳过或回退 H2 或外部数据库。
-- RabbitMQ（后续项）：仅在 BOM 引入并锁定 org.testcontainers:rabbitmq 后交付；须验证真实 broker 可启动、可连接、测试结束后停止，失败关闭和资源释放与 MySQL 一致，不预声明交换机或队列、不硬编码版本。未交付前 API、README 与设计不得宣称已支持。
+- RabbitMQ（后续项）：仅在 BOM 引入并锁定 Testcontainers 2.x 的 `org.testcontainers:testcontainers-rabbitmq` 后交付；须验证真实 broker 可启动、可连接、测试结束后停止，失败关闭和资源释放与 MySQL 一致，不预声明交换机或队列、不硬编码版本。未交付前 API、README 与设计不得宣称已支持。
 - 自测与交付：framework-test 具备 Profile 规范化单测、注解与上下文辅助验证、两类构造器字段及成功失败路径测试，以及需 Docker 的 MySQL 真实验证；容器用例以独立 JUnit 标签在具备 Docker 的 CI 显式运行并保留证据，日常无 Docker 测试不误触发 Docker；使用说明覆盖依赖作用域、各类用法、限制与其他模块接入方式；既有框架模块测试不因本模块引入而回归，H2 测试与真实 MySQL、RabbitMQ 的验收结论分别记录。
 
 ## 15 跨模块装配顺序与配置汇总

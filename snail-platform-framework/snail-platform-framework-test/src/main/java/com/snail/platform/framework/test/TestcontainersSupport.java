@@ -2,7 +2,7 @@ package com.snail.platform.framework.test;
 
 import java.util.regex.Pattern;
 
-import org.testcontainers.containers.MySQLContainer;
+import org.testcontainers.mysql.MySQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
 /**
@@ -36,7 +36,7 @@ public final class TestcontainersSupport {
      *
      * @return 配置好测试凭据但尚未启动的 MySQLContainer
      */
-    public static MySQLContainer<?> mysql() {
+    public static MySQLContainer mysql() {
         return mysql(DEFAULT_MYSQL_IMAGE);
     }
 
@@ -50,8 +50,8 @@ public final class TestcontainersSupport {
      * @return 配置好测试凭据、随机端口且禁用 reuse 的 MySQLContainer
      * @throws IllegalArgumentException 镜像名为空、无法解析或主版本不是 8 时抛出
      */
-    public static MySQLContainer<?> mysql(String dockerImageName) {
-        MySQLContainer<?> container = new MySQLContainer<>(mysqlImage(dockerImageName));
+    public static MySQLContainer mysql(String dockerImageName) {
+        MySQLContainer container = new MySQLContainer(mysqlImage(dockerImageName));
         container.withDatabaseName(TEST_DATABASE)
                 .withUsername(TEST_USERNAME)
                 .withPassword(TEST_PASSWORD)

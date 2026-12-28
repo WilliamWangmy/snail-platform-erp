@@ -3,6 +3,7 @@ package com.snail.platform.iam.infrastructure.convert;
 import com.snail.platform.iam.api.dto.account.AccountView;
 import com.snail.platform.iam.infrastructure.persistence.po.account.AccountPo;
 import org.mapstruct.Mapper;
+import org.mapstruct.Mapping;
 import org.mapstruct.MappingConstants;
 
 /**
@@ -17,5 +18,6 @@ public interface AccountConverter {
      * @param po 账号 PO
      * @return 账号视图
      */
+    @Mapping(target = "credentialVersion", ignore = true)
     AccountView toView(AccountPo po);
 }

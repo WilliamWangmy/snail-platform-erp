@@ -12,7 +12,7 @@ Snail Platform ERP 的框架级流式 xlsx 导入导出模块。
 - 基础包名：`com.snail.platform.framework.excel`
 - 版本策略：继承 BOM 中的 `revision`
 - License：[MIT](../../LICENSE)
-- 首期规模：主代码 37 个 Java 文件、5 个测试源文件（27 个自动化用例）
+- 首期规模：主代码 37 个 Java 文件、5 个测试源文件（30 个自动化用例）
 
 ## 目录
 
@@ -360,10 +360,10 @@ mvn -B -pl snail-platform-framework/snail-platform-framework-excel -am test
 
 本轮最终实测结果：**BUILD SUCCESS**。
 
-- `snail-platform-framework-excel`：**27 tests，0 failures，0 errors，0 skipped**
+- `snail-platform-framework-excel`：**30 tests，0 failures，0 errors，0 skipped**
   - `ExcelRoundTripTest` 5：真实导出→回读多 Sheet、BigDecimal 精度、日期时区、枚举/i18n、分页与空数据源、自定义转换器、数据源失败错误码。
-  - `ExcelImportTest` 5：表头结构错误零回调/别名/忽略策略、行错误收集与截断、默认不 trim 与忽略空行、公式缓存值/拒绝策略、1900/1904 日期序列与时区无关性。
-  - `ExcelSafetyTest` 9：公式注入转义/拒绝、非法 XML 字符与超长文本、流不关闭与临时文件清理、异常消息不泄露与失败清理、输入/行/Sheet/列/文本限制、坏文件/OLE2/非 ZIP、ZIP 不安全结构与压缩炸弹、取消、超时。
+  - `ExcelImportTest` 7：表头结构错误零回调/别名/忽略策略、行错误收集与截断、默认不 trim 与忽略空行、公式缓存值/拒绝策略、1900/1904 日期序列与时区无关性、带/不带 BOM 的合法 UTF-8/UTF-16 工作簿导入、超大指数整数错误不分配巨量整数。
+  - `ExcelSafetyTest` 10：公式注入转义/拒绝、非法 XML 字符与超长文本、流不关闭与临时文件清理、异常消息不泄露与失败清理、输入/行/Sheet/列/文本限制、坏文件/OLE2/非 ZIP、ZIP 不安全结构与压缩炸弹、Unicode 编码 XML DTD 拒绝与 UTF-16 压缩炸弹按实际字节计量、取消、超时。
   - `ExcelFollowUpTest` 8：调用方 Path 文件不改不删（含坏文件与输入超限）、显式列索引优先/空表头/文本回退及不匹配与非法配置、错误报告 xlsx 导出回读（汇总/明细/安全参数/截断/共享注入防护/行上限）、空错误报告、单条目与累计文本超限、共享字符串/样式/合并单元格超限、新限制默认值与绝对上限。
 - 同命令 reactor 上游：core 9 tests、bootstrap 9 tests、i18n 80 tests 全部通过。
 - 测试为 JUnit 5 + AssertJ 的本地自动化测试，覆盖真实 xlsx 导出回读与手写最小 OOXML 工作簿（含 OOXML 结构负向样例）；最终日志位于模块 `target/test-followup-final.log`，surefire 报告位于 `target/surefire-reports/`。未执行基准、真实业务验收或生产环境测试。

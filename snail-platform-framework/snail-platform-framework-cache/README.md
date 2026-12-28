@@ -173,7 +173,7 @@ mvn -B -pl snail-platform-framework/snail-platform-framework-cache -am test
 
 本次实现实际运行结果为：`framework-core` 9 项、`framework-cache` 56 项，失败 0、错误 0、跳过 0，`BUILD SUCCESS`。若本机默认 Maven 本地仓库只读，可在命令中追加 `-Dmaven.repo.local=<可写本地仓>`；这只影响依赖仓库位置，不改变测试内容。
 
-覆盖范围包括：`CacheSpec`/`CacheKey` 校验、key 分段无歧义与编码字节上限、模块/命名空间/租户/版本隔离、缺失租户拒绝、TTL 与固定读不续期、容量隔离、空值哨兵、防御性复制、进程内 single-flight 的成功/失败/超时/动态租户固定、`BEST_EFFORT`/`STRICT` 与事务提交/回滚、本地与 Redis 条件自动装配、指标标签与健康状态、内置白名单编解码及畸形载荷、Redis 信封边界，以及使用真实 Redisson 3.45.0 API 动态代理的网关读取/写入/删除/超时/失败分类测试。
+覆盖范围包括：`CacheSpec`/`CacheKey` 校验、key 分段无歧义与编码字节上限、模块/命名空间/租户/版本隔离、缺失租户拒绝、TTL 与固定读不续期、容量隔离、空值哨兵、防御性复制、进程内 single-flight 的成功/失败/超时/动态租户固定、`BEST_EFFORT`/`STRICT` 与事务提交/回滚、本地与 Redis 条件自动装配、指标标签与健康状态、内置白名单编解码及畸形载荷、Redis 信封边界，以及使用真实 Redisson 4.9.0 API 动态代理的网关读取/写入/删除/超时/失败分类测试。
 
 **已知限制与未验证事项：**
 

@@ -5,7 +5,7 @@ import com.snail.platform.iam.api.enums.AccountType;
 import java.time.Instant;
 
 /**
- * 账号详情视图；不含凭据与密码相关字段。
+ * 账号详情视图；不包含凭据密文与密码相关字段，仅暴露管理员重置所需的凭据乐观锁版本。
  *
  * @param id 账号 ID
  * @param tenantId 租户 ID
@@ -20,6 +20,7 @@ import java.time.Instant;
  * @param locale 展示语言偏好（BCP 47），可空
  * @param timeZone 展示时区偏好，可空
  * @param version 乐观锁版本
+ * @param credentialVersion 当前 PASSWORD 凭据的乐观锁版本；尚无凭据时为空
  * @param createTime 创建时间，UTC
  * @param updateTime 最后更新时间，UTC
  */
@@ -37,6 +38,7 @@ public record AccountView(
         String locale,
         String timeZone,
         Integer version,
+        Integer credentialVersion,
         Instant createTime,
         Instant updateTime) {
 }

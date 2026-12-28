@@ -46,27 +46,30 @@ Snail Platform ERP 是面向制造业的一体化 ERP 平台，目标是打通�
 | 基础运行时 | JDK（Temurin/OpenJDK） | 21 | Java 运行时与编译目标 |
 | 基础运行时 | Spring Boot | 4.1.3 | 应用基座与自动装配 |
 | 基础运行时 | Spring Cloud | 2025.1.3（Oakwood） | OpenFeign、LoadBalancer、Config |
-| 基础运行时 | Spring Cloud Alibaba | 2025.1.0.0 | Nacos 注册配置与 Sentinel 集成 |
+| 基础运行时 | Spring Cloud Alibaba | 2025.1.0.0（仅 BOM 导入） | 规划用于 Nacos 注册配置与 Sentinel 集成；尚未验证 Spring Boot 4.1.3 兼容且未引入 starter |
 | 基础运行时 | Spring Security | 7.1.3 | 认证鉴权、方法级权限、资源服务器（由 Spring Boot BOM 托管） |
 | 数据访问 | MySQL | 8.4.13 | 数据库服务端镜像基线（8.x LTS）；JDBC 驱动版本由 Spring Boot BOM 托管 |
 | 数据访问 | MyBatis-Plus | 3.5.19 | ORM、分页、逻辑删除、自动填充 |
-| 数据访问 | Flyway | 11.14.1 | 数据库版本迁移 |
+| 数据访问 | Flyway | 12.4.0 | 数据库版本迁移（与 Spring Boot BOM 对齐） |
 | 数据访问 | HikariCP | 7.0.2 | 数据库连接池（由 Spring Boot BOM 托管） |
 | 数据访问 | Redis / Caffeine | 7.4.11 / 3.2.0 | 分布式缓存、分布式锁与本地二级缓存 |
+| 数据访问 | Redisson | 4.9.0 | 分布式缓存客户端（由 framework-cache 使用） |
 | 中间件 | RabbitMQ | 4.3.8 | 默认消息中间件：领域事件、通知路由、异步解耦 |
-| 中间件 | RocketMQ | 5.5.1 | 事务型/顺序消息（可选） |
-| 中间件 | Nacos | 3.3.0 | 可选服务发现与配置中心 |
-| 中间件 | MinIO | RELEASE.2026-11-20 | 对象存储：附件、影像、导入导出与打印件 |
-| 前端 | Node.js / Vite | 22.12.0 / 8.0.3 | 构建运行时与构建工具 |
+| 中间件 | RocketMQ | 5.3.1（规划） | 事务型/顺序消息（与 SCA BOM 对齐，未引入） |
+| 中间件 | Nacos | 3.3.0（规划） | 可选服务发现与配置中心（未引入） |
+| 中间件 | S3 兼容对象存储 | 按部署选型 | 云托管 S3/OSS 或受维护的自建 S3 兼容存储；MinIO 社区版已归档，不再作为新基线 |
+| 前端 | Node.js / Vite | 26.15.1（LTS）/ 8.0.3 | 构建运行时与构建工具（engines 兼容下限 >=22.12.0） |
 | 前端 | Vue / TypeScript | 3.5.47 / 5.9.3 | 前端框架与类型系统 |
 | 前端 | Element Plus / Pinia | 2.14.9 / 4.1.0 | UI 组件库与状态管理 |
 | 前端 | vue-i18n | 11.1.12 | 国际化（zh-CN / en-US） |
 | 前端 | uni-app | 3.0.0 | 移动端跨端框架（H5 / 小程序 / App） |
+| 安全与加密 | Bouncy Castle | 1.87 | 国密 SM2/SM3/SM4 与密码相关算法 |
 | 质量与工程 | Maven / ArchUnit | 3.9.x / 1.5.1 | 构建与架构约束门禁 |
+| 质量与工程 | Testcontainers | 2.0.5 | 集成测试容器化（testcontainers-* 2.x 坐标） |
 | 部署运维 | Nginx / APISIX | 1.28.2 / 3.15.0 | 默认轻量网关与可选云原生网关 |
 | 部署运维 | Kubernetes / Helm / Docker Compose | - | 容器编排、打包发布与本地依赖编排 |
 
-> 完整版本清单与用途见 [`docs/项目建设/技术选型清单.docx`](docs/项目建设/技术选型清单.docx)。项目自有依赖、编译配置及模块版本统一由 [`snail-platform-bom/pom.xml`](snail-platform-bom/pom.xml) 管理；Spring Boot 导入其官方 BOM 托管其余第三方版本，表中带“由 Spring Boot BOM 托管”的版本随导入版本生效。
+> 完整版本清单与用途见 [`docs/项目建设/技术选型清单.md`](docs/项目建设/技术选型清单.md)。项目自有依赖、编译配置及模块版本统一由 [`snail-platform-bom/pom.xml`](snail-platform-bom/pom.xml) 管理；Spring Boot 导入其官方 BOM 托管其余第三方版本，表中带“由 Spring Boot BOM 托管”的版本随导入版本生效。
 
 ## 总体架构
 
@@ -86,7 +89,8 @@ Snail Platform ERP 是面向制造业的一体化 ERP 平台，目标是打通�
 │ 契约与事件层  xxx-api：Facade、DTO、领域事件、枚举、错误码                      │
 ├──────────────────────────────────────────────────────────────────────────────┤
 │ 共享技术内核  snail-platform-framework-*（core / bootstrap / web / data /      │
-│              security / i18n / event / archunit / test，共 9 个模块）           │
+│              security / i18n / event / cache / observability / excel /          │
+│              archunit / test，共 12 个模块）                                    │
 ├──────────────────────────────────────────────────────────────────────────────┤
 │ 数据与基础设施 一服务一 Schema（MySQL + Flyway）；Redis、MinIO、RabbitMQ/       │
 │              RocketMQ、Nacos、APISIX 按模块与部署档位启用                       │
@@ -114,6 +118,9 @@ snail-platform-erp/
 │   ├── snail-platform-framework-security/        # 无状态安全基础：多发行方 JWT、安全上下文、权限与数据/租户适配
 │   ├── snail-platform-framework-i18n/            # 国际化配置、消息解析与 Locale 上下文
 │   ├── snail-platform-framework-event/           # 事务性 Outbox/Inbox、本地投递、重试与恢复
+│   ├── snail-platform-framework-cache/           # 应用级缓存抽象与本地/Redis 可选适配
+│   ├── snail-platform-framework-observability/   # 可观测性约定与薄适配
+│   ├── snail-platform-framework-excel/           # 流式 xlsx 导入导出与错误报告
 │   ├── snail-platform-framework-archunit/        # 可复用 ArchUnit 架构规则
 │   └── snail-platform-framework-test/            # 测试基座
 ├── snail-platform-modules/                  # 业务与平台服务模块
@@ -154,6 +161,9 @@ snail-erp-purchase/
 | `framework-data` | 模块 Schema 解析、共享/独立数据源与本地事务、Flyway 迁移注册、MyBatis-Plus 持久化底座、分页与安全排序、多租户行级隔离、审计填充、运行观测 | 已实现（H2 自动化测试通过，真实 MySQL 集成验收待执行） |
 | `framework-security` | 多发行方 JWT 资源服务器、不可变主体与只读安全上下文、功能权限与资源实例权限扩展、数据/审计/租户适配、数据权限扩展 SPI、异步与系统任务身份绑定 | 已实现（自动化测试通过，真实 Keycloak/JWKS 端到端验收待执行） |
 | `framework-event` | 领域事件信封、事务性 Outbox/Inbox、本地订阅投递、重试与死信、恢复清理与运行观测 | 已实现（H2 自动化测试通过，真实 MySQL 多实例验收待执行；MQ 适配不在本期） |
+| `framework-cache` | 应用级缓存抽象、本地 Caffeine 与可选 Redisson 适配、租户/版本隔离、受控编码与回源合并、事务提交后失效、可选指标与健康检查 | 已实现（无外部依赖的自动化测试通过，真实 Redis 集成待执行） |
+| `framework-observability` | 稳定 MDC 字段、日志脱敏入口、traceId 读取与回退、上下文快照提供者、低基数 Micrometer 指标辅助与条件化健康检查 | 已实现（自动化测试通过，不引入日志/指标/追踪后端） |
+| `framework-excel` | 显式列契约驱动的流式 xlsx 导入导出、类型转换、公式注入防护、资源限制、错误报告导出 | 已实现（自动化测试通过，仅支持 xlsx，真实业务验收待执行） |
 | `framework-archunit` | 架构作用域、A-01～A-09 规则与统一测试基线入口 | 规则库与夹具自测已实现；尚未批量接入各服务构建门禁 |
 | `framework-test` | 测试 Profile、集成测试注解、上下文测试辅助、元数据/装配报告测试构造器、可选 Testcontainers 生命周期封装 | 已实现（无 Docker 的自动化测试通过；真实容器分组因本机无 Docker 未执行，RabbitMQ 工厂未提供） |
 
@@ -214,7 +224,7 @@ snail-erp-purchase/
 - JDK 21（编译目标为 Java 21）
 - Maven 3.9+（推荐 3.9.11）
 - Bash（Windows 建议使用 Git Bash 执行 `scripts/` 下脚本）
-- Node.js 22.12+（仅前端开发需要）
+- Node.js 26.15.1 LTS（仅前端开发需要；`engines.node` 兼容下限为 >=22.12.0）
 - Python 3（仅演示数据与 QA 脚本需要）
 - Docker（可选，用于本地依赖编排与 Testcontainers 集成测试）
 
@@ -328,10 +338,10 @@ bash scripts/bump-version.sh service snail-erp-purchase 1.2.0-SNAPSHOT
 
 | 文档 | 内容 |
 | --- | --- |
-| [`项目结构与模块设计方案.docx`](docs/项目建设/项目结构与模块设计方案.docx) | 工程结构、模块分层、命名规范、装配模型与预置组合 |
-| [`系统划分与服务建设方案.docx`](docs/项目建设/系统划分与服务建设方案.docx) | 服务划分、一服务一 Schema、建设批次与国际化职责 |
-| [`技术选型清单.docx`](docs/项目建设/技术选型清单.docx) | 后端、中间件、数据层、前端、报表与部署运维锁定版本 |
-| [`snail-platform-framework-详细设计.docx`](docs/项目建设/模块详细设计/snail-platform-framework-详细设计.docx) | 框架各子模块的职责边界、配置、接口契约与验收基线 |
+| [`项目结构与模块设计方案.md`](docs/项目建设/项目结构与模块设计方案.md) | 工程结构、模块分层、命名规范、装配模型与预置组合 |
+| [`系统划分与服务建设方案.md`](docs/项目建设/系统划分与服务建设方案.md) | 服务划分、一服务一 Schema、建设批次与国际化职责 |
+| [`技术选型清单.md`](docs/项目建设/技术选型清单.md) | 后端、中间件、数据层、前端、报表与部署运维锁定版本 |
+| [`snail-platform-framework-详细设计.md`](docs/项目建设/模块详细设计/snail-platform-framework-详细设计.md) | 框架各子模块的职责边界、配置、接口契约与验收基线 |
 | [框架模块 README](snail-platform-framework/) | 各框架模块的快速开始、包结构、配置属性与功能说明 |
 | [前端说明](snail-platform-frontends/README.md) | 前端工作区环境要求、命令与共享 SDK 约定 |
 | [平台管理端 README](snail-platform-frontends/platform-frontend-admin/README.md) | 平台管理端已接入页面、接口与开发构建说明 |
@@ -342,7 +352,7 @@ bash scripts/bump-version.sh service snail-erp-purchase 1.2.0-SNAPSHOT
 本项目当前处于 **框架内核 + IAM/HRM 纵向切片实现阶段**：
 
 - 已完成 Monorepo 工程骨架、BOM 版本治理、模块模板、模块元数据与装配组合配置；
-- 已实现 `framework-core`、`framework-bootstrap`、`framework-i18n`、`framework-web`、`framework-data`、`framework-security` 与 `framework-event`，并提供自动化测试；`framework-data` 与 `framework-event` 的真实 MySQL 8.4 Testcontainers 验收、`framework-security` 的真实 Keycloak/JWKS 端到端验收待执行；
+- 已实现 `framework-core`、`framework-bootstrap`、`framework-i18n`、`framework-web`、`framework-data`、`framework-security`、`framework-event`、`framework-cache`、`framework-observability` 与 `framework-excel`，并提供自动化测试；`framework-data` 与 `framework-event` 的真实 MySQL 8.4 Testcontainers 验收、`framework-security` 的真实 Keycloak/JWKS 端到端验收、`framework-cache` 的真实 Redis 集成验收待执行；
 - `framework-archunit` 的规则库、作用域、夹具自测与 `framework-test` 的测试基座已实现；真实 Docker/MySQL 8.4 测试分组尚未执行，RabbitMQ 测试工厂与各业务服务的架构门禁接入尚未实施；消息中间件与配置中心由业务应用按需引入官方客户端，框架不再保留独立适配占位模块；
 - IAM（登录、SSO、租户策略、角色/菜单/数据权限、账号与审计）与 HRM（组织、岗位、员工）已实现并通过自动化测试，`platform-frontend-admin` 已接入对应真实接口；其余平台底座与 ERP 业务服务模块当前主要为契约/元数据骨架，业务功能待专项详细设计后实现。
 

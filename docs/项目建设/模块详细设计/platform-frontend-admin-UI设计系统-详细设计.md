@@ -4,11 +4,13 @@
 | --- | --- | --- | --- |
 | V1.0 | 2026-12-27 | 首版：以 `ui-demo/index-v7.html`（已评审通过）为唯一基线，固化 Design Tokens、主题系统、组件规格、页面骨架与转正式工程映射 | 平台组 |
 
+> **实现现状说明（2026-12-28）**：本文档是 UI 设计基线与目标规格。正式工程 `platform-frontend-admin` 已实现登录/强改密、工作台、组织、员工、角色权限、账号等页面；规格中尚未实现或与实现存在差异的主要部分已在对应章节以「实现现状」标注，功能现状以 `snail-platform-frontends/platform-frontend-admin` 源码与实际页面为准。
+
 ## 1 建设目标与设计基线
 
 **目标**：将 v7 原型中评审通过的组件设计体系（表单 / 表格 / 树 / 弹框等）固化为可执行的工程设计文档，作为 `platform-frontend-admin` 正式工程 UI 实现的唯一依据。正式工程的所有页面、组件、样式必须引用本文档定义的 Tokens 与组件规格，禁止散落写死颜色 / 尺寸。
 
-**设计基线**：`snail-platform-frontends/platform-frontend-admin/ui-demo/index-v7.html`（147KB 单文件原型，浏览器直开、hash 路由、CDN 依赖）。该版本继承 v6 的多主题配置中心与登录页（对齐 IAM `/auth` 契约），重做了全套基础组件。
+**设计基线**：`snail-platform-frontends/platform-frontend-admin/ui-demo/index-v7.html`（147KB 单文件原型，浏览器直开、hash 路由、CDN 依赖）。该版本继承 v6 的多主题配置中心与登录页（对齐 IAM `/auth` 契约），重做了全套基础组件。**现状（2026-12-28）**：仓库中已无 `platform-frontend-admin/ui-demo/` 目录，该原型未随仓库提供；本文档保留为设计与规格基线，正式工程以源码为准。
 
 **参考来源**（视觉范式，非代码依赖）：
 
@@ -23,7 +25,7 @@
 
 **规则来源**（ui-ux-pro-max 引擎）：UX-029 层级、UX-040 soft/hover/active 变体、UX-015 明确交互态、UX-031 8px 栅格、UX-036 数字 tabular-nums、UX-041 破坏性操作确认、UX-046 必填标注。
 
-**不建设**（本版不含）：审批流程页面（bpmn-js 延后引入，见项目决策）；其余 10 个前端项目的页面实现（本文档的 Tokens 与组件规格对它们同样生效，属共享设计系统）。
+**不建设**（本版不含）：审批流程页面（bpmn-js 延后引入，见项目决策）；其余 11 个前端项目的页面实现（本文档的 Tokens 与组件规格对它们同样生效，属共享设计系统）。
 
 ## 2 技术栈与工程约束
 
@@ -40,13 +42,13 @@
 | vue-i18n | 11.1.12 | 国际化（zh-CN / en-US） |
 | ECharts | 6.1.0 | 图表（仅工作台/报表页） |
 
-接口统一经 `snail-erp-bff-admin` 聚合；登录复用 Keycloak OIDC SSO；菜单树下发消费 IAM `GET /api/v1/iam/menus/my`（见《菜单管理与操作日志-详细设计》§6.5）。
+接口规划经 `snail-erp-bff-admin` 聚合；登录支持账号密码与 Keycloak OIDC SSO；菜单树规划消费 IAM `GET /api/v1/iam/menus/my`（见《菜单管理与操作日志-详细设计》§6.5）。**实现现状（2026-12-28）**：`snail-erp-bff-admin` 尚未建设，前端经 Vite 代理（开发期）或 nginx（生产）直连 `snail-platform-app` 的 `/api/v1/iam`、`/api/v1/hrm`；`GET /menus/my` 仅封装未接入，菜单由静态路由 + `meta.permission` 过滤生成（无动态路由、无 `visible=0` 处理）；SSO 已接入（`/auth/login-url` 生成授权 URL 与 PKCE 会话，回调 `/login?code=&state=` 调用 `/auth/callback`）。
 
 ## 3 Design Tokens 规范
 
 ### 3.1 色彩：品牌色与色阶
 
-默认品牌色 `#4475a7`（Calm Triadic 调色板，引擎推导 + 人工校正，规避默认 Element 蓝）。全站只允许引用变量，禁止十六进制字面量（status-pill 语义色与侧边栏深色调色板两处白名单除外）。
+默认品牌色 `#4475a7`（Calm Triadic 调色板，引擎推导 + 人工校正，规避默认 Element 蓝）。全站只允许引用变量，禁止十六进制字面量（status-pill 语义色与侧边栏深色调色板两处白名单除外）。**实现现状（2026-12-28）**：正式工程尚未完全达标，`HomeView.vue` 的统计卡/图表仍存在硬编码十六进制色值，部分页面有 scoped 样式与内联尺寸，属待整改项。
 
 ```css
 :root {
@@ -269,7 +271,7 @@ Element Plus 覆写（唯一换肤通道，不改组件库内部）：
 ```
 
 - 自定义节点 `.tree-node`（flex / gap 8 / min-width 0）：图标 15px 次要色（选中转品牌色）+ label（溢出省略）+ 计数徽标 `.tree-node__badge`（11px，surface-2 底，margin-left auto）；
-- 组织树用 Folder/FolderOpened，权限树不加图标（EP 展开箭头已存在，避免双重图标）；
+- 组织树用 Folder/FolderOpened，权限树不加图标（EP 展开箭头已存在，避免双重图标）；**实现现状**：组织树已用 Folder/FolderOpened；权限配置弹框分组节点当前渲染了 `Key` 图标，尚未按本条去除（待整改）；
 - 展开箭头 12px 次要色，hover 品牌色；checkbox 圆角 4px、右距 8px。
 
 ### 5.5 弹框 Dialog / 抽屉 Drawer / MessageBox
@@ -362,19 +364,23 @@ tag（radius-sm / 500 / light 变体透明边框）、alert（radius 8）、desc
 
 页面级特例：
 
-- **组织管理**：左树右表（6 / 18 栅格）；树卡带过滤输入与「展开全部」；表格列精简（上级组织、成本中心并入名称列 tooltip），避免横向滚动触发固定列；
-- **角色权限**：权限配置弹框 = 左权限树（搜索过滤 + 展开/收起）+ 右 Descriptions 权限点说明双栏，footer「已选 N 个权限点」+ 取消 / 保存；
+- **组织管理**：左树右表（6 / 18 栅格）；树卡带过滤输入与「展开全部」；表格列精简（上级组织、成本中心并入名称列 tooltip），避免横向滚动触发固定列。**实现现状**：左侧组织树含过滤输入与展开/收起全部；右侧为选中组织 `el-descriptions`（含上级组织）+ 子组织表格（编码/名称/组织类型/排序/状态/操作），表格未显示上级组织与成本中心，也无名称列 tooltip；成本中心当前页面未展示；
+- **角色权限**：权限配置弹框 = 左权限树（搜索过滤 + 展开/收起）+ 右 Descriptions 权限点说明双栏，footer「已选 N 个权限点」+ 取消 / 保存。**实现现状（规划/未实现）**：当前为单栏搜索 + `el-tree`，无右侧 Descriptions 双栏、无展开/收起按钮；「已选 N 个权限点」显示在树下方 `.form-hint`（含权限提示），footer 仅取消/保存；分组节点带 `Key` 图标（与 §5.4 不一致）；
 - 表格空状态：el-empty + 「调整筛选条件」提示。
 
 ### 6.2 工作台（Bento Grid）
 
 KPI 卡 1×4（图标块 46px + 数值 Display + 环比箭头 + 88×30 Sparkline）→ 趋势 Area（3fr）+ Donut（2fr，中心总量标签）→ 常用入口（虚线框 hover 品牌色）+ 设计规范卡 + 待我处理卡。
 
+**实现现状（2026-12-28）**：已实现 KPI 卡 1×4（仅图标块 + 数值 + 标签，无环比箭头与 Sparkline）、图表区（`org-headcount` 按组织展示人数，非时间趋势；Donut 按组织分布）与底部「常用入口 + 待办」；待办为 1 条静态数据；「设计规范卡」与 KPI 环比/Sparkline 属规划未实现。
+
 `.todo-row` 规格：flex / gap 10 / padding 10 0 / 底边发丝线，status-pill `flex-shrink: 0`，文字**必须**显式包 `<span class="todo-row__text">`（flex:1 / min-width:0 / line-height 1.5）——**flex 容器内裸文本节点不参与 flex 布局**，且 `> span:last-child` 类选择器会误命中药丸。
 
 ### 6.3 登录页（对齐 IAM /auth 契约，继承 v6 不再重做）
 
-920px 双栏卡（品牌区 46% 品牌色渐变 + 点阵纹理 + 圆环装饰 / 表单区 54%）；双 Tab（PASSWORD / OIDC 动态发现）、租户消歧（409 TENANT_SELECTION_REQUIRED → 补 tenantCode 重试）、账号状态错误文案对齐 IamErrorCode、强改密弹窗（mustChangePassword，密码复杂度 10 位四类字符 + 历史 5 次防复用）、记住用户名持久化、演示账号 chips。
+920px 双栏卡（品牌区 46% 品牌色渐变 + 点阵纹理 + 圆环装饰 / 表单区 54%）；双 Tab（PASSWORD / OIDC 动态发现）、租户消歧（409 TENANT_SELECTION_REQUIRED → 补 tenantCode 重试）、账号状态错误文案对齐 IamErrorCode、记住用户名持久化。
+
+**实现现状（2026-12-28）**：强改密为独立页面 `/change-password`（不是弹窗），`GET /auth/me` 返回的 `forcePasswordChange` 触发全局路由守卫统一重定向（登录/SSO 响应中的 `mustChangePassword`、`forcePasswordChange` 字段当前未直接被组件读取，以 `/auth/me` 为准）；密码复杂度 10 位四类字符 + 历史 5 次防复用由后端校验；「演示账号 chips」为规划未实现（登录页当前无该元素）。
 
 ## 7 布局框架
 
@@ -391,6 +397,8 @@ KPI 卡 1×4（图标块 46px + 数值 Display + 环比箭头 + 88×30 Sparkline
 ```
 
 头部功能清单（全部保留）：菜单折叠、刷新当前页（viewKey 重挂载）、主题设置抽屉、深浅切换、语言切换（zh-CN/en-US）、通知（铃铛角标 + 下拉 + 全部已读）、全屏、用户下拉（退出登录）；菜单搜索弹窗（名称 / 路由过滤跳转）。
+
+**实现现状（2026-12-28）**：菜单折叠、刷新、主题抽屉、深浅切换、语言切换、全屏、用户下拉退出、菜单搜索弹窗均已实现；退出登录为 `POST /auth/logout`（best-effort，失败不阻塞）后清本地会话回 `/login`。**通知为未实现项**：铃铛下拉仅显示空态占位 `common.notifyEmpty`，无角标、通知列表与「全部已读」。
 
 ## 8 i18n 与无障碍门禁
 
@@ -418,14 +426,16 @@ KPI 卡 1×4（图标块 46px + 数值 Display + 环比箭头 + 88×30 Sparkline
 | 组件精修层 CSS（§5 全部） | `src/styles/components.scss` | 原样搬运，全局引入 |
 | 布局框架 CSS（§7） | `src/styles/layout.scss` | 原样搬运 |
 | `UI_CONFIG` | `src/config/ui-config.ts` | TS 化；layout 值改用 §3.4 v7 数值 |
-| `BUILTIN_THEMES` + `applyPrimary` + `applyAsideVars` + 自建主题 | `src/config/themes.ts` + `src/composables/useTheme.ts` | TS 化，类型定义 `ThemePreset { id; primary; dark; compact; aside }` |
-| 各页面 template + setup | `src/views/{home,hrm,iam,system}/**/*.vue` | template-string → SFC，样式引用全局层 |
-| `/ui/kit` 组件总览页 | `src/views/ui-kit/` | 组件清单页，新增组件先在此登记 |
+| `BUILTIN_THEMES` + `applyPrimary` + `applyAsideVars` + 自建主题 | `src/config/themes.ts` + `src/stores/app.ts`（主题应用与持久化，`syncDom`） | TS 化，类型定义 `ThemePreset { id; primary; dark; compact; aside }`；实际工程未建 `src/composables/`，主题应用与持久化在 `stores/app.ts` + `config/themes.ts` |
+| 各页面 template + setup | `src/views/{login,error,home,hrm,iam}/**/*.vue` | template-string → SFC，样式引用全局层 |
+| `/ui/kit` 组件总览页 | `src/views/ui-kit/`（**未实现**：无该路由与目录） | 组件清单页，新增组件先在此登记（`components.scss` 注释保留该约定，但页面待建） |
 | i18n messages 对象 | `shared/src/locales/{zh-CN,en-US}.json` | 抽平命名空间 |
 | CDN 依赖 | `package.json` 锁定 §2 版本 | 删除 CDN script 引用 |
 | Pinia app store | `src/stores/app.ts` | 持久化主题 / 语言 / 折叠态 |
 
 **工程硬约束**：页面禁止散落写死颜色 / 尺寸，一律引用 Tokens 或 UI_CONFIG；Mapper 式的「每页一堆 scoped 覆写」视为违例。
+
+**实现现状（2026-12-28）**：该硬约束尚未完全达标（待整改）：`HomeView.vue` 存在硬编码十六进制色值；`AdminLayout.vue`、`ThemeDrawer.vue`、`ForbiddenView.vue`、`NotFoundView.vue`、`ChangePasswordView.vue`、`AccountView.vue` 含 scoped 样式；页面模板另有内联尺寸。详见 `platform-frontend-admin/README.md`「与设计文档的实现差异」。
 
 ## 10 已知坑位清单（实现必读）
 
@@ -444,18 +454,18 @@ KPI 卡 1×4（图标块 46px + 数值 Display + 环比箭头 + 88×30 Sparkline
 
 正式工程 UI 实现按以下口径验收：
 
-1. **Token 唯一性**：`src/styles/*.scss` 之外无十六进制色值 / 尺寸字面量（status-pill 语义色与侧边栏深色调色板两处白名单除外）；
+1. **Token 唯一性**：`src/styles/*.scss` 之外无十六进制色值 / 尺寸字面量（status-pill 语义色与侧边栏深色调色板两处白名单除外）。**实现现状（2026-12-28）**：未达标——`HomeView.vue` 统计卡/图表存在硬编码十六进制色值，`src/views`、`src/layouts` 部分页面有 scoped 样式与内联尺寸；
 2. **主题回归**：9 套预设 + 自建主题 × 深浅 × 紧凑 × 侧边栏风格全组合切换无刷新、无样式残留；深色模式下表格 hover、树选中、按钮 soft 底均为品牌色深色变体（不得发灰发白）；
 3. **组件规格符合 §5**：表格无竖线无斑马纹 + hover 强调条；固定列 sticky 正常（窄容器下滚动不穿透）；弹框三段分区；状态一律 status-pill；
-4. **页面骨架符合 §6**：列表页双段式；工作台 Bento；`/ui/kit` 页作为组件登记清单与视觉回归基准；
+4. **页面骨架符合 §6**：列表页双段式；工作台 Bento；`/ui/kit` 页作为组件登记清单与视觉回归基准（**实现现状**：`/ui/kit` 未实现，无该路由与 `src/views/ui-kit/`；工作台未含设计规范卡/环比/Sparkline，见 §6.2）；
 5. **P0 门禁全过**（§8 表）；
-6. **原型校验工具随行**：`ui-demo/tools/check-static.py`（模板配平 / JS 语法 / setup 变量）与 `ui-demo/tools/shoot.js`（系统 Edge 无头截图 + 收集 console error，通过标志 `ERRORS: none`）继续用于原型迭代；正式工程另以 `vue-tsc` + 构建通过为准。
+6. **原型校验工具随行**：`ui-demo/tools/check-static.py`（模板配平 / JS 语法 / setup 变量）与 `ui-demo/tools/shoot.js`（系统 Edge 无头截图 + 收集 console error，通过标志 `ERRORS: none`）继续用于原型迭代；正式工程另以 `vue-tsc` + 构建通过为准。**实现现状（2026-12-28）**：`ui-demo/tools/check-static.py` 与 `ui-demo/tools/shoot.js` 未随仓库提供（无 `ui-demo/` 目录），该条为原型阶段历史约定；正式工程当前以 `npm run admin:typecheck`（vue-tsc）与 `npm run admin:build` 通过为准。
 
 ## 12 与既有设计的衔接
 
 | 既有文档 | 衔接点 |
 | --- | --- |
-| 《菜单管理与操作日志-详细设计》§6.5 | 前端动态路由与菜单渲染消费 `GET /menus/my` 树；菜单可见性 `visible=0` 走隐藏路由；按钮级权限点映射 `iam:xx:xx` 码 |
+| 《菜单管理与操作日志-详细设计》§6.5 | **规划**：前端动态路由与菜单渲染消费 `GET /menus/my` 树；菜单可见性 `visible=0` 走隐藏路由；按钮级权限点映射 `iam:xx:xx` 码。**实现现状（2026-12-28）**：未接入 `/menus/my`，无 `router.addRoute` 动态路由与 `visible=0` 处理；菜单由静态路由按 `meta.permission` 过滤生成 |
 | 《账号密码登录-详细设计》 | 登录页状态机与错误码文案（§6.3） |
 | 《技术选型清单》 | §2 版本锁定 |
-| 《系统划分与服务建设方案》 | 本设计系统对全部 11 个前端项目生效；shared 语言资源为跨项目唯一文案来源 |
+| 《系统划分与服务建设方案》 | 本设计系统对全部 12 个前端项目生效；shared 语言资源为跨项目唯一文案来源 |

@@ -128,7 +128,7 @@ const copyTempPassword = async () => {
   }
 };
 
-/** 管理员重置（POST /admin/accounts/{id}/password/reset；version 为凭据行版本，后端以账号视图 version 对账）。 */
+/** 管理员重置（POST /admin/accounts/{id}/password/reset；提交凭据行版本 credentialVersion，不能用账号主档 version）。 */
 const resetPassword = async (row: AccountView) => {
   if (resetLoading.value) return;
   try {
@@ -142,7 +142,11 @@ const resetPassword = async (row: AccountView) => {
   }
   resetLoading.value = true;
   try {
-    const password = await iamApi.resetPassword(row.id, row.version);
+    if (row.credentialVersion == null) {
+      ElMessage.warning(t('iam.account.resetPwdNoCredential'));
+      return;
+    }
+    const password = await iamApi.resetPassword(row.id, row.credentialVersion);
     resetTargetName.value = row.username;
     tempPassword.value = password;
     resetVisible.value = true;
