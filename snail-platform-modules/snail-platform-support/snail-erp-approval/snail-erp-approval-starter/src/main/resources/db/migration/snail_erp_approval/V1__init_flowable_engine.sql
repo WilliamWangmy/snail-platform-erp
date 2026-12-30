@@ -659,14 +659,14 @@ create table ACT_RU_EXECUTION (
     LOCK_TIME_ timestamp(3) NULL COMMENT '加锁时间',
     LOCK_OWNER_ varchar(255) COMMENT '锁持有者',
     IS_COUNT_ENABLED_ TINYINT COMMENT '是否启用计数',
-    EVT_SUBSCR_COUNT_ integer,  COMMENT '事件订阅数量'
-    TASK_COUNT_ integer,  COMMENT '任务数量'
-    JOB_COUNT_ integer,  COMMENT '作业数量'
+    EVT_SUBSCR_COUNT_ integer COMMENT '事件订阅数量',
+    TASK_COUNT_ integer COMMENT '任务数量',
+    JOB_COUNT_ integer COMMENT '作业数量',
     TIMER_JOB_COUNT_ integer COMMENT '定时作业数量',
     SUSP_JOB_COUNT_ integer COMMENT '挂起作业数量',
     DEADLETTER_JOB_COUNT_ integer COMMENT '死信作业数量',
     EXTERNAL_WORKER_JOB_COUNT_ integer COMMENT '外部工作线程作业数量',
-    VAR_COUNT_ integer,  COMMENT '变量数量'
+    VAR_COUNT_ integer COMMENT '变量数量',
     ID_LINK_COUNT_ integer COMMENT '身份关联数量',
     CALLBACK_ID_ varchar(255) COMMENT '回调标识',
     CALLBACK_TYPE_ varchar(255) COMMENT '回调类型',
