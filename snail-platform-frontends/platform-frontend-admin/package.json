@@ -16,9 +16,12 @@
     "@element-plus/icons-vue": "2.3.2",
     "@snail/platform-shared": "1.0.0",
     "axios": "1.13.2",
+    "bpmn-js": "18.31.1",
+    "diagram-js": "15.28.1",
     "echarts": "6.1.0",
     "element-plus": "2.14.9",
     "pinia": "4.1.0",
+    "tiny-svg": "4.1.4",
     "vue": "3.5.47",
     "vue-i18n": "11.1.12",
     "vue-router": "4.6.4"

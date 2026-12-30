@@ -32,6 +32,8 @@
         <snail.erp.wms.version>1.0.0-SNAPSHOT</snail.erp.wms.version>
         <snail.erp.mom.version>1.0.0-SNAPSHOT</snail.erp.mom.version>
         <snail.erp.approval.version>1.0.0-SNAPSHOT</snail.erp.approval.version>
+        <flowable.version>8.0.0</flowable.version>
+        <commons-io.version>2.21.0</commons-io.version>
         <snail.erp.common.version>1.0.0-SNAPSHOT</snail.erp.common.version>
         <snail.erp.integration.adapter.version>1.0.0-SNAPSHOT</snail.erp.integration.adapter.version>
         <snail.erp.bff.admin.version>1.0.0-SNAPSHOT</snail.erp.bff.admin.version>
@@ -639,6 +641,17 @@
             </dependency>
 
             <!-- 审批工作流 api：Facade/DTO 契约 -->
+            <!-- Flowable 8 由审批模块手动装配，不引入 Boot Starter 自动配置 -->
+            <dependency>
+                <groupId>org.flowable</groupId>
+                <artifactId>flowable-spring</artifactId>
+                <version>${flowable.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>commons-io</groupId>
+                <artifactId>commons-io</artifactId>
+                <version>${commons-io.version}</version>
+            </dependency>
             <dependency>
                 <groupId>com.snail</groupId>
                 <artifactId>snail-erp-approval-api</artifactId>
