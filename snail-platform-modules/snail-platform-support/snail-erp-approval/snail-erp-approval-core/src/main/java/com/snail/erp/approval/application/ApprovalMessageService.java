@@ -28,7 +28,7 @@ public class ApprovalMessageService {
 
     /** 分页查询当前用户的抄送列表。 */
     public PageResult<Map<String, Object>> cc(int page, int size, boolean unreadOnly) {
-        db.requirePermission("erp:approval:task:read");
+        db.requirePermission("approval:task:read");
         int p = Math.max(page, 1);
         int s = Math.min(Math.max(size, 1), 100);
         long tenantId = db.tenantId();
@@ -40,7 +40,7 @@ public class ApprovalMessageService {
 
     /** 将当前用户的一条抄送标记为已读。 */
     public Map<String, Object> markCcRead(long id) {
-        db.requirePermission("erp:approval:task:read");
+        db.requirePermission("approval:task:read");
         int rows = repository.markCcRead(id, db.tenantId(), db.userId(), LocalDateTime.now());
         if (rows == 0) {
             throw BizException.notFound("approval.error.cc_not_found");
@@ -50,7 +50,7 @@ public class ApprovalMessageService {
 
     /** 分页查询当前用户的站内通知。 */
     public PageResult<Map<String, Object>> notifications(int page, int size, boolean unreadOnly) {
-        db.requirePermission("erp:approval:task:read");
+        db.requirePermission("approval:task:read");
         int p = Math.max(page, 1);
         int s = Math.min(Math.max(size, 1), 100);
         long tenantId = db.tenantId();
@@ -63,7 +63,7 @@ public class ApprovalMessageService {
 
     /** 将当前用户的一条通知标记为已读。 */
     public Map<String, Object> markNotificationRead(long id) {
-        db.requirePermission("erp:approval:task:read");
+        db.requirePermission("approval:task:read");
         int rows = repository.markNotificationRead(id, db.tenantId(), db.userId(), LocalDateTime.now());
         if (rows == 0) {
             throw BizException.notFound("approval.error.notification_not_found");
@@ -73,7 +73,7 @@ public class ApprovalMessageService {
 
     /** 将当前用户的全部通知与抄送标记为已读。 */
     public Map<String, Object> markAllRead() {
-        db.requirePermission("erp:approval:task:read");
+        db.requirePermission("approval:task:read");
         LocalDateTime now = LocalDateTime.now();
         long tenantId = db.tenantId();
         String userId = db.userId();
@@ -87,7 +87,7 @@ public class ApprovalMessageService {
 
     /** 统计当前用户未读通知与未读抄送数量。 */
     public Map<String, Object> unreadCounts() {
-        db.requirePermission("erp:approval:task:read");
+        db.requirePermission("approval:task:read");
         long tenantId = db.tenantId();
         String userId = db.userId();
         long notifications = repository.countUnreadNotifications(tenantId, userId);

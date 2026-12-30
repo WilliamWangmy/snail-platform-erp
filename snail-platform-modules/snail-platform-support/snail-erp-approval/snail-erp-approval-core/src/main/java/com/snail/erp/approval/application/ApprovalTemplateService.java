@@ -24,14 +24,14 @@ public class ApprovalTemplateService {
 
     /** 模板列表。 */
     public List<Map<String, Object>> list(String category, String keyword) {
-        store.requirePermission("erp:approval:template:list");
+        store.requirePermission("approval:template:list");
         long tenantId = store.tenantId();
         return repository.list(tenantId, category, keyword);
     }
 
     /** 模板详情（含 BPMN 与表单）。 */
     public Map<String, Object> detail(long id) {
-        store.requirePermission("erp:approval:template:list");
+        store.requirePermission("approval:template:list");
         long tenantId = store.tenantId();
         Map<String, Object> row = repository.detail(tenantId, id);
         if (row == null) {
@@ -42,7 +42,7 @@ public class ApprovalTemplateService {
 
     /** 新建租户模板。 */
     public Map<String, Object> create(Map<String, Object> input) {
-        store.requirePermission("erp:approval:template:create");
+        store.requirePermission("approval:template:create");
         long tenantId = store.tenantId();
         String templateKey = text(input.get("templateKey"));
         String name = text(input.get("name"));
@@ -64,7 +64,7 @@ public class ApprovalTemplateService {
 
     /** 删除租户模板（系统模板不可删）。 */
     public void delete(long id) {
-        store.requirePermission("erp:approval:template:delete");
+        store.requirePermission("approval:template:delete");
         long tenantId = store.tenantId();
         int updated = repository.softDelete(id, tenantId, store.numericUserId(), LocalDateTime.now());
         if (updated == 0) {

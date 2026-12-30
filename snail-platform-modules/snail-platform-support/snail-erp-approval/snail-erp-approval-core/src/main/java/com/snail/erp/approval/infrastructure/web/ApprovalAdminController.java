@@ -27,7 +27,7 @@ public class ApprovalAdminController {
     }
 
     @GetMapping("/definitions")
-    @RequiresPermission("erp:approval:admin:definition")
+    @RequiresPermission("approval:admin:definition")
     public ApiResponse<Object> definitions(@RequestParam(defaultValue = "1") int page,
                                            @RequestParam(defaultValue = "20") int size,
                                            @RequestParam(required = false) String keyword,
@@ -36,25 +36,25 @@ public class ApprovalAdminController {
     }
 
     @GetMapping("/definitions/{id}/xml")
-    @RequiresPermission("erp:approval:admin:definition")
+    @RequiresPermission("approval:admin:definition")
     public ApiResponse<Object> definitionXml(@PathVariable long id) {
         return ApiResponse.success(admin.definitionXml(id));
     }
 
     @PostMapping("/definitions/{id}/suspend")
-    @RequiresPermission("erp:approval:admin:definition")
+    @RequiresPermission("approval:admin:definition")
     public ApiResponse<Object> suspend(@PathVariable long id) {
         return ApiResponse.success(admin.setDefinitionStatus(id, false));
     }
 
     @PostMapping("/definitions/{id}/activate")
-    @RequiresPermission("erp:approval:admin:definition")
+    @RequiresPermission("approval:admin:definition")
     public ApiResponse<Object> activate(@PathVariable long id) {
         return ApiResponse.success(admin.setDefinitionStatus(id, true));
     }
 
     @GetMapping("/admin/instances")
-    @RequiresPermission("erp:approval:admin:instance")
+    @RequiresPermission("approval:admin:instance")
     public ApiResponse<Object> instances(@RequestParam(defaultValue = "1") int page,
                                          @RequestParam(defaultValue = "20") int size,
                                          @RequestParam(required = false) String status,
@@ -63,38 +63,38 @@ public class ApprovalAdminController {
     }
 
     @GetMapping("/admin/jobs")
-    @RequiresPermission("erp:approval:admin:job")
+    @RequiresPermission("approval:admin:job")
     public ApiResponse<Object> jobs() {
         return ApiResponse.success(admin.jobs());
     }
 
     @GetMapping("/admin/deadletters")
-    @RequiresPermission("erp:approval:admin:job")
+    @RequiresPermission("approval:admin:job")
     public ApiResponse<Object> deadLetters() {
         return ApiResponse.success(admin.deadLetters());
     }
 
     @PostMapping("/admin/jobs/{jobId}/retry")
-    @RequiresPermission("erp:approval:admin:job")
+    @RequiresPermission("approval:admin:job")
     public ApiResponse<Object> retryJobById(@PathVariable String jobId,
                                             @RequestParam(defaultValue = "TIMER") String type) {
         return ApiResponse.success(admin.retryJob(type, jobId));
     }
 
     @PostMapping("/admin/jobs/{type}/{jobId}/retry")
-    @RequiresPermission("erp:approval:admin:job")
+    @RequiresPermission("approval:admin:job")
     public ApiResponse<Object> retryJob(@PathVariable String type, @PathVariable String jobId) {
         return ApiResponse.success(admin.retryJob(type, jobId));
     }
 
     @PostMapping("/admin/outbox/{id}/retry")
-    @RequiresPermission("erp:approval:admin:job")
+    @RequiresPermission("approval:admin:job")
     public ApiResponse<Object> retryOutbox(@PathVariable long id) {
         return ApiResponse.success(admin.retryOutbox(id));
     }
 
     @GetMapping("/admin/audit-logs")
-    @RequiresPermission("erp:approval:admin:audit")
+    @RequiresPermission("approval:admin:audit")
     public ApiResponse<Object> auditLogs(@RequestParam(defaultValue = "1") int page,
                                          @RequestParam(defaultValue = "20") int size,
                                          @RequestParam(required = false) String action) {
@@ -102,37 +102,37 @@ public class ApprovalAdminController {
     }
 
     @GetMapping("/admin/tenant-config")
-    @RequiresPermission("erp:approval:admin:tenant-config")
+    @RequiresPermission("approval:admin:tenant-config")
     public ApiResponse<Object> tenantConfig() {
         return ApiResponse.success(admin.tenantConfig());
     }
 
     @PutMapping("/admin/tenant-config")
-    @RequiresPermission("erp:approval:admin:tenant-config")
+    @RequiresPermission("approval:admin:tenant-config")
     public ApiResponse<Object> updateTenantConfig(@RequestBody Map<String, Object> body) {
         return ApiResponse.success(admin.updateTenantConfig(body));
     }
 
     @GetMapping("/admin/remote-services")
-    @RequiresPermission("erp:approval:admin:tenant-config")
+    @RequiresPermission("approval:admin:tenant-config")
     public ApiResponse<Object> remoteServices() {
         return ApiResponse.success(admin.remoteServices());
     }
 
     @PostMapping("/admin/remote-services")
-    @RequiresPermission("erp:approval:admin:tenant-config")
+    @RequiresPermission("approval:admin:tenant-config")
     public ApiResponse<Object> saveRemoteService(@RequestBody Map<String, Object> body) {
         return ApiResponse.success(admin.saveRemoteService(body));
     }
 
     @DeleteMapping("/admin/remote-services/{id}")
-    @RequiresPermission("erp:approval:admin:tenant-config")
+    @RequiresPermission("approval:admin:tenant-config")
     public ApiResponse<Object> deleteRemoteService(@PathVariable long id) {
         return ApiResponse.success(admin.deleteRemoteService(id));
     }
 
     @GetMapping({"/health", "/admin/health"})
-    @RequiresPermission("erp:approval:task:read")
+    @RequiresPermission("approval:task:read")
     public ApiResponse<Object> health() {
         return ApiResponse.success(admin.health());
     }

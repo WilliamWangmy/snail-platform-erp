@@ -22,7 +22,7 @@ public class ApprovalMessageController {
     }
 
     @GetMapping("/cc")
-    @RequiresPermission("erp:approval:task:read")
+    @RequiresPermission("approval:task:read")
     public ApiResponse<Object> cc(@RequestParam(defaultValue = "1") int page,
                                   @RequestParam(defaultValue = "20") int size,
                                   @RequestParam(defaultValue = "false") boolean unreadOnly) {
@@ -30,19 +30,19 @@ public class ApprovalMessageController {
     }
 
     @PostMapping("/cc/{id}/read")
-    @RequiresPermission("erp:approval:task:read")
+    @RequiresPermission("approval:task:read")
     public ApiResponse<Object> readCc(@PathVariable long id) {
         return ApiResponse.success(messages.markCcRead(id));
     }
 
     @PostMapping("/cc/read-all")
-    @RequiresPermission("erp:approval:task:read")
+    @RequiresPermission("approval:task:read")
     public ApiResponse<Object> readAllCc() {
         return ApiResponse.success(messages.markAllRead());
     }
 
     @GetMapping("/notifications")
-    @RequiresPermission("erp:approval:task:read")
+    @RequiresPermission("approval:task:read")
     public ApiResponse<Object> notifications(@RequestParam(defaultValue = "1") int page,
                                              @RequestParam(defaultValue = "20") int size,
                                              @RequestParam(defaultValue = "false") boolean unreadOnly) {
@@ -50,19 +50,19 @@ public class ApprovalMessageController {
     }
 
     @PostMapping("/notifications/{id}/read")
-    @RequiresPermission("erp:approval:task:read")
+    @RequiresPermission("approval:task:read")
     public ApiResponse<Object> readNotification(@PathVariable long id) {
         return ApiResponse.success(messages.markNotificationRead(id));
     }
 
     @PostMapping("/notifications/read-all")
-    @RequiresPermission("erp:approval:task:read")
+    @RequiresPermission("approval:task:read")
     public ApiResponse<Object> readAllNotifications() {
         return ApiResponse.success(messages.markAllRead());
     }
 
     @GetMapping("/notifications/unread-counts")
-    @RequiresPermission("erp:approval:task:read")
+    @RequiresPermission("approval:task:read")
     public ApiResponse<Object> unreadCounts() {
         return ApiResponse.success(messages.unreadCounts());
     }

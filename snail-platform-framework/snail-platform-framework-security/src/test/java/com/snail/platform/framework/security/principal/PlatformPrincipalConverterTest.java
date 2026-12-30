@@ -30,7 +30,7 @@ class PlatformPrincipalConverterTest {
         claims.put("tenant_id", 10);
         claims.put("legal_entity_id", 20);
         claims.put("client_id", "erp-web");
-        claims.put("permissions", List.of("order.read", "order.write"));
+        claims.put("permissions", List.of("sales:order:read", "sales:order:write"));
         claims.put("authorized_tenant_ids", List.of(30, 31));
         return claims;
     }
@@ -50,7 +50,7 @@ class PlatformPrincipalConverterTest {
         assertThat(principal.tenantId()).isEqualTo(10L);
         assertThat(principal.legalEntityId()).isEqualTo(20L);
         assertThat(principal.clientId()).isEqualTo("erp-web");
-        assertThat(principal.permissions()).containsExactlyInAnyOrder("order.read", "order.write");
+        assertThat(principal.permissions()).containsExactlyInAnyOrder("sales:order:read", "sales:order:write");
         assertThat(principal.authorizedTenantIds()).containsExactlyInAnyOrder(30L, 31L);
         assertThat(authentication.isAuthenticated()).isTrue();
         assertThat(authentication.getName()).isEqualTo("张三");

@@ -27,7 +27,7 @@ public class ApprovalModelController {
     }
 
     @GetMapping
-    @RequiresPermission("erp:approval:model:list")
+    @RequiresPermission("approval:model:list")
     public ApiResponse<Object> list(@RequestParam(defaultValue = "1") int page,
                                     @RequestParam(defaultValue = "20") int size,
                                     @RequestParam(required = false) String keyword,
@@ -36,97 +36,97 @@ public class ApprovalModelController {
     }
 
     @PostMapping
-    @RequiresPermission("erp:approval:model:create")
+    @RequiresPermission("approval:model:create")
     public ApiResponse<Object> create(@RequestBody Map<String, Object> body) {
         return ApiResponse.success(models.create(body));
     }
 
     @PostMapping("/import")
-    @RequiresPermission("erp:approval:model:import")
+    @RequiresPermission("approval:model:import")
     public ApiResponse<Object> importModel(@RequestBody Map<String, Object> body) {
         return ApiResponse.success(models.importModel(body));
     }
 
     @GetMapping("/{id}")
-    @RequiresPermission("erp:approval:model:read")
+    @RequiresPermission("approval:model:read")
     public ApiResponse<Object> detail(@PathVariable long id) {
         return ApiResponse.success(models.detail(id));
     }
 
     @PutMapping({"/{id}", "/{id}/draft"})
-    @RequiresPermission("erp:approval:model:update")
+    @RequiresPermission("approval:model:update")
     public ApiResponse<Object> update(@PathVariable long id, @RequestBody Map<String, Object> body) {
         return ApiResponse.success(models.update(id, body));
     }
 
     @DeleteMapping("/{id}")
-    @RequiresPermission("erp:approval:model:delete")
+    @RequiresPermission("approval:model:delete")
     public ApiResponse<Object> delete(@PathVariable long id) {
         return ApiResponse.success(models.disable(id, true));
     }
 
     @PostMapping("/{id}/validate")
-    @RequiresPermission("erp:approval:model:update")
+    @RequiresPermission("approval:model:update")
     public ApiResponse<Object> validate(@PathVariable long id, @RequestBody(required = false) Map<String, Object> body) {
         return ApiResponse.success(models.validate(id, body == null ? Map.of() : body));
     }
 
     @PostMapping("/{id}/publish")
-    @RequiresPermission("erp:approval:model:publish")
+    @RequiresPermission("approval:model:publish")
     public ApiResponse<Object> publish(@PathVariable long id, @RequestBody(required = false) Map<String, Object> body) {
         return ApiResponse.success(models.publish(id, body == null ? Map.of() : body));
     }
 
     @PostMapping("/{id}/new-version")
-    @RequiresPermission("erp:approval:model:update")
+    @RequiresPermission("approval:model:update")
     public ApiResponse<Object> newVersion(@PathVariable long id, @RequestBody(required = false) Map<String, Object> body) {
         return ApiResponse.success(models.newVersion(id, body == null ? Map.of() : body));
     }
 
     @PostMapping("/{id}/disable")
-    @RequiresPermission("erp:approval:model:update")
+    @RequiresPermission("approval:model:update")
     public ApiResponse<Object> disable(@PathVariable long id) {
         return ApiResponse.success(models.disable(id, true));
     }
 
     @PostMapping("/{id}/enable")
-    @RequiresPermission("erp:approval:model:update")
+    @RequiresPermission("approval:model:update")
     public ApiResponse<Object> enable(@PathVariable long id) {
         return ApiResponse.success(models.disable(id, false));
     }
 
     @GetMapping("/{id}/versions")
-    @RequiresPermission("erp:approval:model:read")
+    @RequiresPermission("approval:model:read")
     public ApiResponse<Object> versions(@PathVariable long id) {
         return ApiResponse.success(models.versions(id));
     }
 
     @GetMapping("/{id}/export")
-    @RequiresPermission("erp:approval:model:export")
+    @RequiresPermission("approval:model:export")
     public ApiResponse<Object> exportModel(@PathVariable long id) {
         return ApiResponse.success(models.exportModel(id));
     }
 
     @GetMapping("/{id}/simple-config")
-    @RequiresPermission("erp:approval:model:read")
+    @RequiresPermission("approval:model:read")
     public ApiResponse<Object> simpleConfig(@PathVariable long id) {
         return ApiResponse.success(models.simpleConfig(id));
     }
 
     @PostMapping("/simple-config")
-    @RequiresPermission("erp:approval:model:create")
+    @RequiresPermission("approval:model:create")
     public ApiResponse<Object> generateSimpleConfig(@RequestBody Map<String, Object> body) {
         return ApiResponse.success(models.generateSimpleConfig(body));
     }
 
     @PutMapping("/{id}/simple-config")
-    @RequiresPermission("erp:approval:model:update")
+    @RequiresPermission("approval:model:update")
     public ApiResponse<Object> saveSimpleConfig(@PathVariable long id, @RequestBody Map<String, Object> body) {
         return ApiResponse.success(models.saveSimpleConfig(id, body));
     }
 
     @PostMapping("/{id}/simulate")
-    @RequiresPermission("erp:approval:model:read")
+    @RequiresPermission("approval:model:read")
     public ApiResponse<Object> simulate(@PathVariable long id, @RequestBody(required = false) Map<String, Object> body) {
         return ApiResponse.success(models.simulate(id, body == null ? Map.of() : body));
     }

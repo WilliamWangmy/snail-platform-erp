@@ -16,14 +16,14 @@ class PlatformPrincipalTest {
         return new PlatformPrincipal(
                 PrincipalType.USER, 1001L, "sub-abc", "https://iam.example.com", "张三",
                 10L, 20L, "erp-web", Instant.now().plusSeconds(300),
-                Set.of("order.read", "order.write"), Set.of(30L));
+                Set.of("sales:order:read", "sales:order:write"), Set.of(30L));
     }
 
     @Test
     void shouldBuildValidUserPrincipal() {
         PlatformPrincipal principal = userPrincipal();
         assertThat(principal.principalType()).isEqualTo(PrincipalType.USER);
-        assertThat(principal.hasPermission("order.read")).isTrue();
+        assertThat(principal.hasPermission("sales:order:read")).isTrue();
         assertThat(principal.hasPermission("order.delete")).isFalse();
         assertThat(principal.hasPermission(null)).isFalse();
         assertThat(principal.hasPermission("  ")).isFalse();
@@ -69,7 +69,7 @@ class PlatformPrincipalTest {
     void shouldRejectBlankPermissionCode() {
         assertThatThrownBy(() -> new PlatformPrincipal(
                 PrincipalType.USER, 1L, "sub", "https://iam.example.com", "张三",
-                10L, 20L, "erp-web", null, Set.of("order.read", " "), Set.of()))
+                10L, 20L, "erp-web", null, Set.of("sales:order:read", " "), Set.of()))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("permissions");
     }

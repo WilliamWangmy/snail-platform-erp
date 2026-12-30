@@ -121,7 +121,7 @@ class SecurityFilterChainIntegrationTest {
     @Test
     void shouldAllowEndpointWhenPermissionGranted() throws Exception {
         mockMvc.perform(get("/security-probe/perm")
-                        .header("Authorization", "Bearer " + tokenWithPermission("order.read")))
+                        .header("Authorization", "Bearer " + tokenWithPermission("sales:order:read")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("0"))
                 .andExpect(jsonPath("$.data").value(1001));
@@ -130,7 +130,7 @@ class SecurityFilterChainIntegrationTest {
     @Test
     void shouldReturn403ForExplicitlyEmptyPermissionDeclaration() throws Exception {
         mockMvc.perform(get("/security-probe/empty-perm")
-                        .header("Authorization", "Bearer " + tokenWithPermission("order.read")))
+                        .header("Authorization", "Bearer " + tokenWithPermission("sales:order:read")))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("snail.common.error.forbidden"));
     }
@@ -192,9 +192,9 @@ class SecurityFilterChainIntegrationTest {
             }
 
             /**
-             * 权限声明端点：需要 order.read 权限码。
+             * 权限声明端点：需要 sales:order:read 权限码。
              */
-            @RequiresPermission("order.read")
+            @RequiresPermission("sales:order:read")
             @GetMapping("/security-probe/perm")
             public com.snail.platform.framework.core.response.ApiResponse<Long> perm() {
                 return com.snail.platform.framework.core.response.ApiResponse.success(

@@ -135,14 +135,14 @@ class SecurityDataAdaptersTest {
     void permissionCheckerShouldMatchExactlyWithoutImplicitAdmin() {
         PermissionChecker checker = new PrincipalPermissionChecker(facade);
         // 上下文缺失拒绝
-        assertThat(checker.hasPermission("order.read")).isFalse();
+        assertThat(checker.hasPermission("sales:order:read")).isFalse();
         assertThat(checker.hasAllPermissions(List.of())).isFalse();
-        try (IdentityScope scope = IdentityScope.open(user(1L, 10L, Set.of(), Set.of("order.read")))) {
-            assertThat(checker.hasPermission("order.read")).isTrue();
-            assertThat(checker.hasPermission("order.write")).isFalse();
+        try (IdentityScope scope = IdentityScope.open(user(1L, 10L, Set.of(), Set.of("sales:order:read")))) {
+            assertThat(checker.hasPermission("sales:order:read")).isTrue();
+            assertThat(checker.hasPermission("sales:order:write")).isFalse();
             assertThat(checker.hasPermission(null)).isFalse();
-            assertThat(checker.hasAllPermissions(List.of("order.read"))).isTrue();
-            assertThat(checker.hasAllPermissions(List.of("order.read", "order.write"))).isFalse();
+            assertThat(checker.hasAllPermissions(List.of("sales:order:read"))).isTrue();
+            assertThat(checker.hasAllPermissions(List.of("sales:order:read", "sales:order:write"))).isFalse();
         }
     }
 }

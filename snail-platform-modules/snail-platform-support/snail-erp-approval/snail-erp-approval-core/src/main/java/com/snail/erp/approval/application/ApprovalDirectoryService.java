@@ -35,7 +35,7 @@ public class ApprovalDirectoryService {
 
     /** 按关键字查询可选用户。 */
     public List<Map<String, Object>> searchUsers(String keyword, int limit) {
-        db.requirePermission("erp:approval:task:read");
+        db.requirePermission("approval:task:read");
         ApprovalDirectoryPort port = directoryPort.getIfAvailable();
         if (port != null) {
             return port.searchUsers(keyword, limit);
@@ -46,7 +46,7 @@ public class ApprovalDirectoryService {
 
     /** 查询当前租户可用角色。 */
     public List<Map<String, Object>> roles() {
-        db.requirePermission("erp:approval:task:read");
+        db.requirePermission("approval:task:read");
         ApprovalDirectoryPort port = directoryPort.getIfAvailable();
         if (port != null) {
             return port.roles();
@@ -56,7 +56,7 @@ public class ApprovalDirectoryService {
 
     /** 按组织关键字查询组织及其负责人信息（无负责人映射时返回组织节点）。 */
     public List<Map<String, Object>> orgLeaders(String keyword) {
-        db.requirePermission("erp:approval:task:read");
+        db.requirePermission("approval:task:read");
         ApprovalDirectoryPort port = directoryPort.getIfAvailable();
         if (port != null) {
             return port.orgLeaders(keyword);

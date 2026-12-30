@@ -63,7 +63,7 @@ public class ApprovalInstanceService {
 
     /** REST 发起入口。 */
     public Map<String, Object> start(Map<String, Object> input) {
-        store.requirePermission("erp:approval:instance:start");
+        store.requirePermission("approval:instance:start");
         long tenantId = store.tenantId();
         String userId = store.userId();
         String userName = store.userName();
@@ -185,7 +185,7 @@ public class ApprovalInstanceService {
 
     /** 我发起的审批。 */
     public Map<String, Object> started(int page, int size, String status) {
-        store.requirePermission("erp:approval:instance:start");
+        store.requirePermission("approval:instance:start");
         long tenantId = store.tenantId();
         int pageNo = Math.max(page, 1);
         int pageSize = Math.min(Math.max(size, 1), 100);
@@ -198,7 +198,7 @@ public class ApprovalInstanceService {
 
     /** 实例详情（含轨迹、当前任务与流程图 XML）。 */
     public Map<String, Object> detail(long id) {
-        store.requirePermission("erp:approval:instance:read");
+        store.requirePermission("approval:instance:read");
         long tenantId = store.tenantId();
         Map<String, Object> instance = requireInstance(tenantId, id);
         requireAccess(tenantId, instance);
@@ -207,7 +207,7 @@ public class ApprovalInstanceService {
 
     /** 实例轨迹（历史活动、当前活动、台账与 BPMN）。 */
     public Map<String, Object> trace(long id) {
-        store.requirePermission("erp:approval:instance:read");
+        store.requirePermission("approval:instance:read");
         long tenantId = store.tenantId();
         Map<String, Object> instance = requireInstance(tenantId, id);
         requireAccess(tenantId, instance);
@@ -232,7 +232,7 @@ public class ApprovalInstanceService {
 
     /** 撤回（仅发起人）。 */
     public Map<String, Object> withdraw(Map<String, Object> input) {
-        store.requirePermission("erp:approval:instance:withdraw");
+        store.requirePermission("approval:instance:withdraw");
         long tenantId = store.tenantId();
         long id = number(input.get("instanceId"));
         Map<String, Object> instance = requireInstance(tenantId, id);
@@ -260,7 +260,7 @@ public class ApprovalInstanceService {
 
     /** 管理员终止。 */
     public Map<String, Object> terminate(Map<String, Object> input) {
-        store.requirePermission("erp:approval:admin:instance");
+        store.requirePermission("approval:admin:instance");
         long tenantId = store.tenantId();
         long id = number(input.get("instanceId"));
         Map<String, Object> instance = requireInstance(tenantId, id);
@@ -280,7 +280,7 @@ public class ApprovalInstanceService {
 
     /** 催办当前办理人。 */
     public Map<String, Object> notify(Map<String, Object> input) {
-        store.requirePermission("erp:approval:instance:notify");
+        store.requirePermission("approval:instance:notify");
         long tenantId = store.tenantId();
         long id = number(input.get("instanceId"));
         Map<String, Object> instance = requireInstance(tenantId, id);
@@ -295,7 +295,7 @@ public class ApprovalInstanceService {
 
     /** 显式迁移实例到新版本（记录迁移台账与平台版本指针）。 */
     public Map<String, Object> migrate(long id, Map<String, Object> input) {
-        store.requirePermission("erp:approval:admin:instance");
+        store.requirePermission("approval:admin:instance");
         long tenantId = store.tenantId();
         Map<String, Object> instance = requireInstance(tenantId, id);
         ensureRunning(instance);
@@ -424,7 +424,7 @@ public class ApprovalInstanceService {
         if (userId.equals(String.valueOf(instance.get("startUserId")))) {
             return;
         }
-        if (store.hasPermission("erp:approval:admin:instance")) {
+        if (store.hasPermission("approval:admin:instance")) {
             return;
         }
         long id = number(instance.get("id"));

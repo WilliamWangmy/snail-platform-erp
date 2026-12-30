@@ -59,26 +59,26 @@ class SnailPermissionInterceptorTest {
                 new MockHttpServletRequest("GET", "/permit-probe"), response, new HandlerMethod(bean, method));
     }
 
-    /** 无权限拒绝并写出 403；授予 order.read 后放行。 */
+    /** 无权限拒绝并写出 403；授予 sales:order:read 后放行。 */
     private void assertOrderReadEnforced(Object bean) throws Exception {
         granted.clear();
         response = new MockHttpServletResponse();
-        assertThat(invoke(bean)).as("缺少 order.read 时应拒绝").isFalse();
+        assertThat(invoke(bean)).as("缺少 sales:order:read 时应拒绝").isFalse();
         assertThat(response.getStatus()).isEqualTo(403);
         response = new MockHttpServletResponse();
-        granted.add("order.read");
-        assertThat(invoke(bean)).as("持有 order.read 时应放行").isTrue();
+        granted.add("sales:order:read");
+        assertThat(invoke(bean)).as("持有 sales:order:read 时应放行").isTrue();
         assertThat(response.getStatus()).isEqualTo(200);
     }
 
     @Retention(RetentionPolicy.RUNTIME)
     @Target({ElementType.METHOD, ElementType.TYPE})
-    @RequiresPermission("order.read")
+    @RequiresPermission("sales:order:read")
     @interface ReadOrder {
     }
 
     interface MethodAnnotatedInterface {
-        @RequiresPermission("order.read")
+        @RequiresPermission("sales:order:read")
         void run();
     }
 
@@ -89,7 +89,7 @@ class SnailPermissionInterceptorTest {
     }
 
     static class SuperclassAnnotatedMethod {
-        @RequiresPermission("order.read")
+        @RequiresPermission("sales:order:read")
         public void run() {
         }
     }
@@ -100,7 +100,7 @@ class SnailPermissionInterceptorTest {
         }
     }
 
-    @RequiresPermission("order.read")
+    @RequiresPermission("sales:order:read")
     interface TypeAnnotatedInterface {
     }
 
@@ -109,7 +109,7 @@ class SnailPermissionInterceptorTest {
         }
     }
 
-    @RequiresPermission("order.read")
+    @RequiresPermission("sales:order:read")
     static class SuperclassAnnotatedType {
         public void run() {
         }
@@ -152,12 +152,12 @@ class SnailPermissionInterceptorTest {
         }
     }
 
-    @RequiresPermission("order.read")
+    @RequiresPermission("sales:order:read")
     static class ClassLevelRead {
         public void run() {
         }
 
-        @RequiresPermission("order.write")
+        @RequiresPermission("sales:order:write")
         public void runWrite() {
         }
     }
@@ -210,23 +210,23 @@ class SnailPermissionInterceptorTest {
     void shouldPreferMethodDeclarationOverClassDeclaration() throws Exception {
         ClassLevelRead bean = new ClassLevelRead();
         Method write = ClassLevelRead.class.getMethod("runWrite");
-        granted.add("order.read");
+        granted.add("sales:order:read");
         assertThat(interceptor.preHandle(
                         new MockHttpServletRequest("GET", "/permit-probe"),
                         response,
                         new HandlerMethod(bean, write)))
-                .as("类级 order.read 不得覆盖方法级 order.write")
+                .as("类级 sales:order:read 不得覆盖方法级 sales:order:write")
                 .isFalse();
         assertThat(response.getStatus()).isEqualTo(403);
 
         response = new MockHttpServletResponse();
         granted.clear();
-        granted.add("order.write");
+        granted.add("sales:order:write");
         assertThat(interceptor.preHandle(
                         new MockHttpServletRequest("GET", "/permit-probe"),
                         response,
                         new HandlerMethod(bean, write)))
-                .as("方法级 order.write 应放行")
+                .as("方法级 sales:order:write 应放行")
                 .isTrue();
     }
 

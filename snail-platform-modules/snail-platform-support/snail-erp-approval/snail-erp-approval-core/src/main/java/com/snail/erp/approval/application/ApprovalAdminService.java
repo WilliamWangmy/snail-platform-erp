@@ -57,7 +57,7 @@ public class ApprovalAdminService {
 
     /** 分页查询流程定义。 */
     public PageResult<Map<String, Object>> definitions(int page, int size, String keyword, String status) {
-        db.requirePermission("erp:approval:admin:definition");
+        db.requirePermission("approval:admin:definition");
         int p = Math.max(page, 1);
         int s = Math.min(Math.max(size, 1), 100);
         long tenantId = db.tenantId();
@@ -66,7 +66,7 @@ public class ApprovalAdminService {
 
     /** 查询流程定义 BPMN XML。 */
     public Map<String, Object> definitionXml(long id) {
-        db.requirePermission("erp:approval:admin:definition");
+        db.requirePermission("approval:admin:definition");
         DefinitionPo row = requireDefinition(id);
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("id", id);
@@ -79,7 +79,7 @@ public class ApprovalAdminService {
 
     /** 挂起或激活流程定义及其在途实例。 */
     public Map<String, Object> setDefinitionStatus(long id, boolean active) {
-        db.requirePermission("erp:approval:admin:definition");
+        db.requirePermission("approval:admin:definition");
         long tenantId = db.tenantId();
         DefinitionPo row = requireDefinition(id);
         String processDefinitionId = row.processDefinitionId;
@@ -103,7 +103,7 @@ public class ApprovalAdminService {
 
     /** 分页查询在途与历史实例。 */
     public PageResult<Map<String, Object>> instances(int page, int size, String status, String keyword) {
-        db.requirePermission("erp:approval:admin:instance");
+        db.requirePermission("approval:admin:instance");
         int p = Math.max(page, 1);
         int s = Math.min(Math.max(size, 1), 100);
         long tenantId = db.tenantId();
@@ -112,7 +112,7 @@ public class ApprovalAdminService {
 
     /** 查询定时作业、死信作业与本地事件发件箱。 */
     public Map<String, Object> jobs() {
-        db.requirePermission("erp:approval:admin:job");
+        db.requirePermission("approval:admin:job");
         long tenantId = db.tenantId();
         List<Map<String, Object>> timers = gateway.timerJobs(tenantId);
         List<Map<String, Object>> deadLetters = gateway.deadLetterJobs(tenantId);
@@ -126,13 +126,13 @@ public class ApprovalAdminService {
 
     /** 查询当前租户的 Flowable 死信作业。 */
     public List<Map<String, Object>> deadLetters() {
-        db.requirePermission("erp:approval:admin:job");
+        db.requirePermission("approval:admin:job");
         return gateway.deadLetterJobs(db.tenantId());
     }
 
     /** 重试指定类型的 Flowable 作业。 */
     public Map<String, Object> retryJob(String type, String jobId) {
-        db.requirePermission("erp:approval:admin:job");
+        db.requirePermission("approval:admin:job");
         if (jobId == null || jobId.isBlank()) {
             throw BizException.badRequest("approval.error.job_id_required");
         }
@@ -155,7 +155,7 @@ public class ApprovalAdminService {
 
     /** 重试一条本地事件投递。 */
     public Map<String, Object> retryOutbox(long id) {
-        db.requirePermission("erp:approval:admin:job");
+        db.requirePermission("approval:admin:job");
         Map<String, Object> result = outbox.retry(id);
         writeAdminLog(db.tenantId(), "RETRY_OUTBOX", "OUTBOX", String.valueOf(id), result, null);
         return result;
@@ -163,7 +163,7 @@ public class ApprovalAdminService {
 
     /** 分页查询管理操作审计日志。 */
     public PageResult<Map<String, Object>> auditLogs(int page, int size, String action) {
-        db.requirePermission("erp:approval:admin:audit");
+        db.requirePermission("approval:admin:audit");
         int p = Math.max(page, 1);
         int s = Math.min(Math.max(size, 1), 100);
         long tenantId = db.tenantId();
@@ -172,7 +172,7 @@ public class ApprovalAdminService {
 
     /** 读取当前租户审批配置，未配置时返回默认值。 */
     public Map<String, Object> tenantConfig() {
-        db.requirePermission("erp:approval:admin:tenant-config");
+        db.requirePermission("approval:admin:tenant-config");
         long tenantId = db.tenantId();
         TenantConfigPo config = tenantConfigRepository.findByTenant(tenantId);
         if (config != null) {
@@ -198,7 +198,7 @@ public class ApprovalAdminService {
 
     /** 新增或更新当前租户审批配置。 */
     public Map<String, Object> updateTenantConfig(Map<String, Object> body) {
-        db.requirePermission("erp:approval:admin:tenant-config");
+        db.requirePermission("approval:admin:tenant-config");
         long tenantId = db.tenantId();
         TenantConfigPo existing = tenantConfigRepository.findByTenant(tenantId);
         String currentTimezone = existing != null && existing.timezone != null ? existing.timezone : "Asia/Shanghai";
@@ -233,13 +233,13 @@ public class ApprovalAdminService {
 
     /** 查询已注册的远程服务。 */
     public List<Map<String, Object>> remoteServices() {
-        db.requirePermission("erp:approval:admin:tenant-config");
+        db.requirePermission("approval:admin:tenant-config");
         return remoteServiceRepository.list(db.tenantId());
     }
 
     /** 新增或更新远程服务注册信息。 */
     public Map<String, Object> saveRemoteService(Map<String, Object> body) {
-        db.requirePermission("erp:approval:admin:tenant-config");
+        db.requirePermission("approval:admin:tenant-config");
         long tenantId = db.tenantId();
         Object idValue = body.get("id");
         String serviceKey = requiredText(body.get("serviceKey"), "serviceKey", 128);
@@ -293,7 +293,7 @@ public class ApprovalAdminService {
 
     /** 删除远程服务注册信息。 */
     public Map<String, Object> deleteRemoteService(long id) {
-        db.requirePermission("erp:approval:admin:tenant-config");
+        db.requirePermission("approval:admin:tenant-config");
         long tenantId = db.tenantId();
         int deleted = remoteServiceRepository.delete(tenantId, id);
         if (deleted == 0) {
@@ -306,7 +306,7 @@ public class ApprovalAdminService {
 
     /** 健康检查：数据库、引擎表与关键积压指标。 */
     public Map<String, Object> health() {
-        db.requirePermission("erp:approval:task:read");
+        db.requirePermission("approval:task:read");
         long tenantId = db.tenantId();
         long activeInstances = instanceRepository.countActive(tenantId);
         long pendingOutbox = outboxRepository.countPending(tenantId);

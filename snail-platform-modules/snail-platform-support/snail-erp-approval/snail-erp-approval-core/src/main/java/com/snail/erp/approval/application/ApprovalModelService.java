@@ -38,7 +38,7 @@ public class ApprovalModelService {
 
     /** 分页查询模型。 */
     public Map<String, Object> list(int page, int size, String keyword, String status) {
-        store.requirePermission("erp:approval:model:list");
+        store.requirePermission("approval:model:list");
         long tenantId = store.tenantId();
         int pageNo = Math.max(page, 1);
         int pageSize = Math.min(Math.max(size, 1), 100);
@@ -55,7 +55,7 @@ public class ApprovalModelService {
 
     /** 模型详情（含草稿）。 */
     public Map<String, Object> detail(long id) {
-        store.requirePermission("erp:approval:model:read");
+        store.requirePermission("approval:model:read");
         Map<String, Object> row = repository.findModelDetail(store.tenantId(), id);
         if (row == null) {
             throw BizException.notFound("approval.error.model_not_found");
@@ -65,7 +65,7 @@ public class ApprovalModelService {
 
     /** 新建模型草稿。 */
     public Map<String, Object> create(Map<String, Object> input) {
-        store.requirePermission("erp:approval:model:create");
+        store.requirePermission("approval:model:create");
         long tenantId = store.tenantId();
         String modelKey = text(input.get("modelKey"));
         String name = text(input.get("name"));
@@ -111,7 +111,7 @@ public class ApprovalModelService {
 
     /** 保存草稿，使用 versionLock 做乐观锁。 */
     public Map<String, Object> update(long id, Map<String, Object> input) {
-        store.requirePermission("erp:approval:model:update");
+        store.requirePermission("approval:model:update");
         long tenantId = store.tenantId();
         Map<String, Object> current = requireModel(id, tenantId);
         if (input.get("versionLock") != null && number(input.get("versionLock")) != number(current.get("versionLock"))) {
@@ -133,7 +133,7 @@ public class ApprovalModelService {
 
     /** 校验模型草稿或指定 XML。 */
     public Map<String, Object> validate(long id, Map<String, Object> input) {
-        store.requirePermission("erp:approval:model:read");
+        store.requirePermission("approval:model:read");
         String xml = optionalText(input == null ? null : input.get("bpmnXml"));
         if (xml == null && id > 0) {
             Map<String, Object> model = requireModel(id, store.tenantId());
@@ -148,7 +148,7 @@ public class ApprovalModelService {
 
     /** 发布不可变版本并部署到 Flowable。 */
     public Map<String, Object> publish(long id, Map<String, Object> input) {
-        store.requirePermission("erp:approval:model:publish");
+        store.requirePermission("approval:model:publish");
         long tenantId = store.tenantId();
         Map<String, Object> model = requireModel(id, tenantId);
         String xml = optionalText(input == null ? null : input.get("bpmnXml"));
@@ -180,7 +180,7 @@ public class ApprovalModelService {
 
     /** 复制模型为新草稿。 */
     public Map<String, Object> newVersion(long id, Map<String, Object> input) {
-        store.requirePermission("erp:approval:model:create");
+        store.requirePermission("approval:model:create");
         Map<String, Object> model = requireModel(id, store.tenantId());
         String key = input == null ? null : text(input.get("modelKey"));
         if (key == null) {
@@ -198,7 +198,7 @@ public class ApprovalModelService {
 
     /** 停用/启用模型。 */
     public Map<String, Object> disable(long id, boolean disabled) {
-        store.requirePermission("erp:approval:model:update");
+        store.requirePermission("approval:model:update");
         long tenantId = store.tenantId();
         requireModel(id, tenantId);
         repository.updateStatus(id, tenantId, disabled ? "DISABLED" : "ACTIVE", store.numericUserId(),
@@ -208,7 +208,7 @@ public class ApprovalModelService {
 
     /** 查询已发布版本。 */
     public List<Map<String, Object>> versions(long id) {
-        store.requirePermission("erp:approval:model:read");
+        store.requirePermission("approval:model:read");
         long tenantId = store.tenantId();
         requireModel(id, tenantId);
         return repository.listVersions(tenantId, id);
@@ -216,7 +216,7 @@ public class ApprovalModelService {
 
     /** 导入模型（草稿）。 */
     public Map<String, Object> importModel(Map<String, Object> input) {
-        store.requirePermission("erp:approval:model:import");
+        store.requirePermission("approval:model:import");
         String xml = optionalText(input.get("bpmnXml"));
         if (xml != null) {
             validator.validate(xml);
@@ -233,7 +233,7 @@ public class ApprovalModelService {
 
     /** 导出模型最新草稿。 */
     public Map<String, Object> exportModel(long id) {
-        store.requirePermission("erp:approval:model:export");
+        store.requirePermission("approval:model:export");
         Map<String, Object> model = detail(id);
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("modelKey", model.get("modelKey"));
@@ -259,7 +259,7 @@ public class ApprovalModelService {
 
     /** 由简易节点列表生成线性 BPMN 草稿。 */
     public Map<String, Object> saveSimpleConfig(long id, Map<String, Object> input) {
-        store.requirePermission("erp:approval:model:update");
+        store.requirePermission("approval:model:update");
         Map<String, Object> model = requireModel(id, store.tenantId());
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> nodes = input == null || !(input.get("nodes") instanceof List<?>)
@@ -277,7 +277,7 @@ public class ApprovalModelService {
 
     /** 无状态生成简易配置草稿，供新建模型时预览与校验。 */
     public Map<String, Object> generateSimpleConfig(Map<String, Object> input) {
-        store.requirePermission("erp:approval:model:create");
+        store.requirePermission("approval:model:create");
         String modelKey = optionalText(input == null ? null : input.get("modelKey"));
         if (modelKey == null) {
             modelKey = "simple_" + ApprovalIds.next();
@@ -306,7 +306,7 @@ public class ApprovalModelService {
 
     /** 模拟运行：解析变量引用并返回缺失变量。 */
     public Map<String, Object> simulate(long id, Map<String, Object> input) {
-        store.requirePermission("erp:approval:model:read");
+        store.requirePermission("approval:model:read");
         String xml = input != null && input.get("bpmnXml") != null
                 ? String.valueOf(input.get("bpmnXml")) : (String) requireModel(id, store.tenantId()).get("draftBpmnXml");
         String valid = validator.validate(xml);

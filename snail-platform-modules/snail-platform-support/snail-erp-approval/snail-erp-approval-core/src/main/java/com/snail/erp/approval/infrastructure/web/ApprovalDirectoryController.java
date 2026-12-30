@@ -20,20 +20,20 @@ public class ApprovalDirectoryController {
     }
 
     @GetMapping("/users")
-    @RequiresPermission("erp:approval:task:read")
+    @RequiresPermission("approval:task:read")
     public ApiResponse<Object> users(@RequestParam(required = false) String keyword,
                                      @RequestParam(defaultValue = "20") int limit) {
         return ApiResponse.success(directory.searchUsers(keyword, limit));
     }
 
     @GetMapping("/roles")
-    @RequiresPermission("erp:approval:task:read")
+    @RequiresPermission("approval:task:read")
     public ApiResponse<Object> roles() {
         return ApiResponse.success(directory.roles());
     }
 
     @GetMapping("/org-leaders")
-    @RequiresPermission("erp:approval:task:read")
+    @RequiresPermission("approval:task:read")
     public ApiResponse<Object> orgLeaders(@RequestParam(required = false) String keyword) {
         return ApiResponse.success(directory.orgLeaders(keyword));
     }

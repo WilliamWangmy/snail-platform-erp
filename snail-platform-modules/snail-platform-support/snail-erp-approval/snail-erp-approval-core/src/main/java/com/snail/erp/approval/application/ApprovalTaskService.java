@@ -53,7 +53,7 @@ public class ApprovalTaskService {
 
     /** 我的待办，合并平台实例摘要。 */
     public Map<String, Object> todo(int page, int size, String keyword) {
-        store.requirePermission("erp:approval:task:read");
+        store.requirePermission("approval:task:read");
         long tenantId = store.tenantId();
         int pageNo = Math.max(page, 1);
         int pageSize = Math.min(Math.max(size, 1), 100);
@@ -85,7 +85,7 @@ public class ApprovalTaskService {
 
     /** 我已办结的动作。 */
     public Map<String, Object> done(int page, int size, String keyword) {
-        store.requirePermission("erp:approval:task:read");
+        store.requirePermission("approval:task:read");
         long tenantId = store.tenantId();
         int pageNo = Math.max(page, 1);
         int pageSize = Math.min(Math.max(size, 1), 100);
@@ -98,7 +98,7 @@ public class ApprovalTaskService {
 
     /** 待办/已办/我发起/未读角标。 */
     public Map<String, Object> counts() {
-        store.requirePermission("erp:approval:task:read");
+        store.requirePermission("approval:task:read");
         long tenantId = store.tenantId();
         String userId = store.userId();
         long done = taskRepository.countDoneBadge(tenantId, userId);
@@ -116,7 +116,7 @@ public class ApprovalTaskService {
 
     /** 当前办理人查看任务详情，附带平台实例摘要。 */
     public Map<String, Object> task(String taskId) {
-        store.requirePermission("erp:approval:task:read");
+        store.requirePermission("approval:task:read");
         Map<String, Object> task = requireTask(taskId);
         Map<String, Object> instance = instanceByProcess(store.tenantId(), String.valueOf(task.get("processInstanceId")));
         if (instance == null) {
@@ -137,7 +137,7 @@ public class ApprovalTaskService {
 
     /** 下一节点预测；无法唯一判断时返回候选节点与 blockedReason。 */
     public Map<String, Object> nextNodes(String taskId, String targetNodeId) {
-        store.requirePermission("erp:approval:task:read");
+        store.requirePermission("approval:task:read");
         long tenantId = store.tenantId();
         Map<String, Object> task = gateway.findTask(taskId);
         if (task == null) {
@@ -165,7 +165,7 @@ public class ApprovalTaskService {
 
     /** 签收任务。 */
     public Map<String, Object> claim(String taskId) {
-        store.requirePermission("erp:approval:task:claim");
+        store.requirePermission("approval:task:claim");
         long tenantId = store.tenantId();
         String userId = store.userId();
         Map<String, Object> task = requireTask(taskId);
@@ -181,7 +181,7 @@ public class ApprovalTaskService {
 
     /** 释放签收任务。 */
     public Map<String, Object> release(String taskId) {
-        store.requirePermission("erp:approval:task:claim");
+        store.requirePermission("approval:task:claim");
         long tenantId = store.tenantId();
         Map<String, Object> task = requireTask(taskId);
         Map<String, Object> instance = requireTaskInstance(tenantId, task);
@@ -194,7 +194,7 @@ public class ApprovalTaskService {
 
     /** 同意：先处理平台加签闸门，再完成引擎任务。 */
     public Map<String, Object> approve(String taskId, Map<String, Object> input) {
-        store.requirePermission("erp:approval:task:approve");
+        store.requirePermission("approval:task:approve");
         long tenantId = store.tenantId();
         String userId = store.userId();
         String userName = store.userName();
@@ -252,7 +252,7 @@ public class ApprovalTaskService {
 
     /** 驳回：默认整单终止。 */
     public Map<String, Object> reject(String taskId, Map<String, Object> input) {
-        store.requirePermission("erp:approval:task:reject");
+        store.requirePermission("approval:task:reject");
         long tenantId = store.tenantId();
         String userId = store.userId();
         Map<String, Object> task = requireTask(taskId);
@@ -274,7 +274,7 @@ public class ApprovalTaskService {
 
     /** 退回指定节点。 */
     public Map<String, Object> returnTask(String taskId, Map<String, Object> input) {
-        store.requirePermission("erp:approval:task:reject");
+        store.requirePermission("approval:task:reject");
         long tenantId = store.tenantId();
         Map<String, Object> task = requireTask(taskId);
         Map<String, Object> instance = requireTaskInstance(tenantId, task);
@@ -305,7 +305,7 @@ public class ApprovalTaskService {
 
     /** 转办。 */
     public Map<String, Object> transfer(String taskId, Map<String, Object> input) {
-        store.requirePermission("erp:approval:task:transfer");
+        store.requirePermission("approval:task:transfer");
         long tenantId = store.tenantId();
         String targetUserId = text(input == null ? null : input.get("targetUserId"));
         String targetUserName = text(input == null ? null : input.get("targetUserName"));
@@ -331,7 +331,7 @@ public class ApprovalTaskService {
 
     /** 委派。 */
     public Map<String, Object> delegate(String taskId, Map<String, Object> input) {
-        store.requirePermission("erp:approval:task:delegate");
+        store.requirePermission("approval:task:delegate");
         long tenantId = store.tenantId();
         String targetUserId = text(input == null ? null : input.get("targetUserId"));
         String targetUserName = text(input == null ? null : input.get("targetUserName"));
@@ -357,7 +357,7 @@ public class ApprovalTaskService {
 
     /** 被委派人提交处理结果，退回委派人确认。 */
     public Map<String, Object> resolve(String taskId, Map<String, Object> input) {
-        store.requirePermission("erp:approval:task:approve");
+        store.requirePermission("approval:task:approve");
         long tenantId = store.tenantId();
         Map<String, Object> task = requireTask(taskId);
         Map<String, Object> instance = requireTaskInstance(tenantId, task);
@@ -383,7 +383,7 @@ public class ApprovalTaskService {
 
     /** 加签：BEFORE 立即转交加签人，AFTER 在原办理人同意时转交加签人。 */
     public Map<String, Object> addSign(String taskId, Map<String, Object> input) {
-        store.requirePermission("erp:approval:task:add-sign");
+        store.requirePermission("approval:task:add-sign");
         long tenantId = store.tenantId();
         Map<String, Object> task = requireTask(taskId);
         Map<String, Object> instance = requireTaskInstance(tenantId, task);
@@ -427,7 +427,7 @@ public class ApprovalTaskService {
 
     /** 减签：仅能撤销未完成的加签。 */
     public Map<String, Object> removeSign(Map<String, Object> input) {
-        store.requirePermission("erp:approval:task:remove-sign");
+        store.requirePermission("approval:task:remove-sign");
         long tenantId = store.tenantId();
         long planId = number(input.get("adhocSignId"));
         String taskId = text(input.get("taskId"));
@@ -461,19 +461,19 @@ public class ApprovalTaskService {
 
     /** 任务相关意见（来自不可变台账）。 */
     public List<Map<String, Object>> comments(String taskId) {
-        store.requirePermission("erp:approval:task:read");
+        store.requirePermission("approval:task:read");
         return taskRepository.selectComments(store.tenantId(), taskId);
     }
 
     /** 批量同意。 */
     public Map<String, Object> batchApprove(Map<String, Object> input) {
-        store.requirePermission("erp:approval:task:batch");
+        store.requirePermission("approval:task:batch");
         return batch(input, true);
     }
 
     /** 批量驳回。 */
     public Map<String, Object> batchReject(Map<String, Object> input) {
-        store.requirePermission("erp:approval:task:batch");
+        store.requirePermission("approval:task:batch");
         return batch(input, false);
     }
 

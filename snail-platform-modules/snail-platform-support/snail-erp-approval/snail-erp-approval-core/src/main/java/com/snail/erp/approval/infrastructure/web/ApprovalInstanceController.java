@@ -25,13 +25,13 @@ public class ApprovalInstanceController {
     }
 
     @PostMapping
-    @RequiresPermission("erp:approval:instance:start")
+    @RequiresPermission("approval:instance:start")
     public ApiResponse<Object> start(@RequestBody Map<String, Object> body) {
         return ApiResponse.success(instances.start(body));
     }
 
     @GetMapping("/started")
-    @RequiresPermission("erp:approval:instance:start")
+    @RequiresPermission("approval:instance:start")
     public ApiResponse<Object> started(@RequestParam(defaultValue = "1") int page,
                                       @RequestParam(defaultValue = "20") int size,
                                       @RequestParam(required = false) String status) {
@@ -39,19 +39,19 @@ public class ApprovalInstanceController {
     }
 
     @GetMapping("/{id}")
-    @RequiresPermission("erp:approval:instance:read")
+    @RequiresPermission("approval:instance:read")
     public ApiResponse<Object> detail(@PathVariable long id) {
         return ApiResponse.success(instances.detail(id));
     }
 
     @GetMapping("/{id}/trace")
-    @RequiresPermission("erp:approval:instance:read")
+    @RequiresPermission("approval:instance:read")
     public ApiResponse<Object> trace(@PathVariable long id) {
         return ApiResponse.success(instances.trace(id));
     }
 
     @PostMapping("/{id}/withdraw")
-    @RequiresPermission("erp:approval:instance:withdraw")
+    @RequiresPermission("approval:instance:withdraw")
     public ApiResponse<Object> withdraw(@PathVariable long id, @RequestBody(required = false) Map<String, Object> body) {
         Map<String, Object> input = new java.util.LinkedHashMap<>();
         if (body != null) {
@@ -62,7 +62,7 @@ public class ApprovalInstanceController {
     }
 
     @PostMapping("/{id}/terminate")
-    @RequiresPermission("erp:approval:admin:instance")
+    @RequiresPermission("approval:admin:instance")
     public ApiResponse<Object> terminate(@PathVariable long id, @RequestBody(required = false) Map<String, Object> body) {
         Map<String, Object> input = new java.util.LinkedHashMap<>();
         if (body != null) {
@@ -73,7 +73,7 @@ public class ApprovalInstanceController {
     }
 
     @PostMapping("/{id}/notify")
-    @RequiresPermission("erp:approval:instance:notify")
+    @RequiresPermission("approval:instance:notify")
     public ApiResponse<Object> notify(@PathVariable long id, @RequestBody(required = false) Map<String, Object> body) {
         Map<String, Object> input = new java.util.LinkedHashMap<>();
         if (body != null) {
@@ -84,7 +84,7 @@ public class ApprovalInstanceController {
     }
 
     @PostMapping("/{id}/migrate")
-    @RequiresPermission("erp:approval:admin:instance")
+    @RequiresPermission("approval:admin:instance")
     public ApiResponse<Object> migrate(@PathVariable long id, @RequestBody Map<String, Object> body) {
         return ApiResponse.success(instances.migrate(id, body));
     }
