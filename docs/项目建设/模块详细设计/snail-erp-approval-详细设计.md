@@ -503,7 +503,7 @@ com.snail.erp.approval
 | 通过 approve | 任务活动且属于当前办理人（或候选人/委托/加签合法）；加签前置门槛已满足；变量合规；若为会签节点按多实例规则；目标节点校验（若选择驳回不用） | 无加签挂起时调引擎 complete；触发多实例完成条件/网关流转；若流程结束则同步终态 | 写 APPROVE 台账；Outbox 任务/流程事件；若结束写终态事件 |
 | 驳回 reject | 同上权限；驳回目标合法（终止模式无需节点；退回模式目标必须是当前流程中存在的用户任务且允许退回；默认整单驳回） | 终止模式：`deleteProcessInstance`（原因 reject）并设置 REJECTED；退回模式：取消其他活动分支并将执行移至目标节点（Flowable `createChangeActivityStateBuilder`；会签/并行残余任务取消）；写 REJECT/RETURN 台账 | 实例 REJECTED 或保持 RUNNING 回退；通知发起人/相关人；Outbox 终态或退回事件 |
 | 撤回 withdraw | 仅发起人、实例 RUNNING、流程配置允许撤回；当前节点若在最终审批中不可撤回（按配置/默认允许仅非终审节点） | 删除引擎运行时实例（原因 withdraw）；置 WITHDRAWN | 写 WITHDRAW 台账；Outbox 终态事件；通知当前办理人 |
-| 终止 terminate | 管理权限 `erp:approval:admin:instance` 或业务取消合法签名；原因必填 | 删除引擎实例；置 TERMINATED；写管理员日志 | 写 TERMINATE 台账；Outbox 终态事件 |
+| 终止 terminate | 管理权限 `approval:admin:instance` 或业务取消合法签名；原因必填 | 删除引擎实例；置 TERMINATED；写管理员日志 | 写 TERMINATE 台账；Outbox 终态事件 |
 | 转办 transfer | 当前办理人可转办；目标用户同租户有效；目标任务非终态；不得转给当前任务其他无效对象 | 更新 Flowable 任务指派人；写 TRANSFER 记录；通知目标人 | 原用户待办消失，目标人出现待办 |
 | 委托 delegate | 支持临时委派：任务委托给他人办理后归还原办理人（或明确委托模式）；目标有效同租户 | Flowable delegateTask/resolveTask；平台记录 DELEGATE/DELEGATE_RESOLVE 台账 | 办理状态区分委托人与原办理人；审批意见归属最终操作人 |
 | 加签/减签 | 当前任务活动且操作人有权限（当前办理人/管理员）；目标用户有效；节点支持；前加签/后加签/会签中加签规则见 6.4.5 | 平台 `erp_approval_adhoc_sign` 控制 + 引擎协作（扣住/释放引擎 complete）；写 ADD_SIGN/REMOVE_SIGN 台账 | 新待办生成/移除；审批记录保留 |
@@ -619,7 +619,7 @@ public interface ApprovalClient {
   - `ApprovalServiceHandler`：可注册的受控服务任务处理器（`handlerKey` ↔ bean），如 `httpCall`、`businessCallback`、`timeoutAction` 等。
 - 业务接入步骤（LOCAL 嵌入）：业务模块引入审批 starter 并保持 `snail.approval.integration.mode=LOCAL`，直接注入 `ApprovalClient`（由 starter 注册的本地适配器实现，委托 `ApprovalInstanceService`）；业务事务提交后调用 `ApprovalClient.start`（或先落业务本地 outbox 投递，保证最终可重试）；可订阅本地审批事件；消费终态事件时以 `eventId`/业务状态机幂等处理，不得回写审批表。业务取消调用 `terminate` 并写原因，审批服务端校验权限。
 - 业务接入步骤（独立 / 远程）：业务服务依赖 `snail-erp-approval-api` + `snail-erp-approval-client`（不引入 starter、不携带 Flowable）。`mode=URL` 配置 `snail.approval.integration.url`；`mode=SERVICE_NAME` 配置 `service-name`（默认 `snail-erp-approval`）并由宿主提供 Service Discovery 与 Spring Cloud LoadBalancer。client 注册 `ApprovalUrlFeignClient` 或 `ApprovalServiceNameFeignClient`，统一包装为 `ApprovalClient`，OpenFeign 调用内部端点 `/api/approval/integration/instances/start|withdraw|{instanceId}/status|terminate`；透传 `Authorization`、`Accept-Language`、`X-Request-Id`、`X-Trace-Id`、`traceparent`，连接/读取超时默认 2000/5000ms，HTTP 400/401/403/404/409/429 映射业务异常，其余映射 `SERVICE_UNAVAILABLE`。结果事件的生产级 Webhook 订阅/签名与业务回调仍需按生产要求补齐（见开发计划偏差）；业务→审批调用的失败补偿由业务方使用相同 `idempotencyKey` 重试，审批侧保证幂等。
-- 安全边界：LOCAL 与远程适配器都不提供 `ApprovalFacade`；业务服务不得直接调用审批表或 Flowable 表。集成端点的租户、操作人与权限由审批服务端鉴权上下文与业务校验决定（`start` 校验 `erp:approval:instance:start`，`withdraw` 校验发起人身份，`terminate` 校验管理员权限，`status` 校验参与者/管理权限）。
+- 安全边界：LOCAL 与远程适配器都不提供 `ApprovalFacade`；业务服务不得直接调用审批表或 Flowable 表。集成端点的租户、操作人与权限由审批服务端鉴权上下文与业务校验决定（`start` 校验 `approval:instance:start`，`withdraw` 校验发起人身份，`terminate` 校验管理员权限，`status` 校验参与者/管理权限）。
 
 #### 6.6.2 REST API（管理端/业务/BFF 可用，前缀 `/api/approval`，最终以 BFF/网关路由约定为准）
 
@@ -664,13 +664,13 @@ public interface ApprovalClient {
 
 #### 6.6.3 权限码（需在 IAM 侧注册）
 
-建议前缀 `erp:approval:`（具体前缀按平台现有 IAM 权限码规范对齐）：
+建议前缀 `approval:`（具体前缀按平台现有 IAM 权限码规范对齐）：
 
-- `erp:approval:model:list` / `:read` / `:create` / `:update` / `:delete` / `:publish` / `:import` / `:export`
-- `erp:approval:template:list` / `:create` / `:delete`
-- `erp:approval:instance:start` / `:read` / `:withdraw`（发起人身份校验）/ `:terminate`（管理）/ `:notify`
-- `erp:approval:task:read` / `:approve` / `:reject` / `:claim` / `:transfer` / `:delegate` / `:add-sign` / `:remove-sign` / `:remind` / `:batch`
-- `erp:approval:admin:definition` / `:instance` / `:job` / `:audit` / `:tenant-config` / `:super-admin`
+- `approval:model:list` / `:read` / `:create` / `:update` / `:delete` / `:publish` / `:import` / `:export`
+- `approval:template:list` / `:create` / `:delete`
+- `approval:instance:start` / `:read` / `:withdraw`（发起人身份校验）/ `:terminate`（管理）/ `:notify`
+- `approval:task:read` / `:approve` / `:reject` / `:claim` / `:transfer` / `:delegate` / `:add-sign` / `:remove-sign` / `:remind` / `:batch`
+- `approval:admin:definition` / `:instance` / `:job` / `:audit` / `:tenant-config` / `:super-admin`
 
 除权限码外，任务办理必须做业务级参与者校验（assignee/candidate/delegatee/adhoc signer/管理员），详情/轨迹做实例参与人或管理权限校验；权限码不能替代数据权限。
 
@@ -747,7 +747,7 @@ public interface ApprovalClient {
 
 ### 6.10 审计、运维与可观测
 
-- **审计**：所有审批动作进 `erp_approval_task_record`；管理动作进 `erp_approval_admin_log`；不提供删除接口；查询/导出受 `erp:approval:admin:audit` 控制；报表统计基于平台表（不读 ACT_* 私有 SQL）。
+- **审计**：所有审批动作进 `erp_approval_task_record`；管理动作进 `erp_approval_admin_log`；不提供删除接口；查询/导出受 `approval:admin:audit` 控制；报表统计基于平台表（不读 ACT_* 私有 SQL）。
 - **作业管理**：查询 Flowable 死信/失败作业（通过网关 API）、重试/迁移/删除需权限与原因并写管理员日志；Outbox 死信可手工重试/查看错误（错误信息脱敏，不打印 payload 敏感内容）。
 - **健康检查**：DB、Flyway/引擎 schema 校验、Flowable 引擎可创建/查询、异步执行器状态、Outbox 积压（阈值告警）、最近中继错误、目录适配可用性（可选降级）；独立形态暴露 Actuator 健康分组（仅内网/受控访问）。
 - **指标**：启动/办理/驳回 P50/P95/P99、按状态实例数、超时任务数、待办任务数、Outbox 积压/投递失败/重试次数、通知失败、Webhook 成功率、作业失败数、目录查询延迟、缓存命中（如有）；日志带 tenantId、instanceId、taskId、traceId，脱敏。

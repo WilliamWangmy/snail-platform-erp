@@ -914,6 +914,25 @@ ALTER TABLE iam_tenant
 
 契约与 `PlatformPrincipalConverter`/`SnailJwtClaimContractValidator` 严格对齐，业务接口零适配。
 
+`legal_entity_id` 必须为正整数：全新环境由 HRM 启动种子创建默认法人组织（`LEGAL_ENTITY`），
+IAM 启动种子将其写入 `iam_tenant.default_legal_entity_id`（`snail.iam.bootstrap.default-legal-entity-id`，默认 1），
+确保开箱超管登录后签发的令牌可通过声明契约校验；均缺失时登录拒绝签发，不允许退化签发 0 值。
+
+**启动期系统自带主档初始化**（`snail.iam.bootstrap.*`，默认开启，全部按编码幂等补缺、不覆盖既有数据）：
+
+1. `HrmBootstrapSeeder`（`HIGHEST_PRECEDENCE + 90`）：补默认法人组织（`snail.hrm.bootstrap.*`）。
+2. `IamBootstrapSeeder`（`HIGHEST_PRECEDENCE + 100`）：补默认租户 `default`、超级管理员角色 `PLATFORM_ADMIN`、
+   `admin` 账号与真实信封加密的初始密码凭据、账号-角色绑定，并把全部已注册启用权限码差集补授给超管角色；
+   初始密码由 `snail.iam.bootstrap.admin-password` 配置（本地 yml 与代码兜底一致，生产必须经环境变量覆盖），
+   首登受 `snail.iam.password.force-change-on-first-login` 控制强制改密。
+3. `IamMenuBootstrapSeeder`（`HIGHEST_PRECEDENCE + 110`）：扫描 classpath 上所有已部署模块的
+   `menu/menu-manifest.yml`，先注册清单引用的权限码，再按 code 创建/比对更新菜单树，
+   最后把清单菜单按并集授权给 `PLATFORM_ADMIN`；菜单清单随模块插拔，
+   可用 `snail.iam.bootstrap.menu-modules` 限定生效模块，`menu-enabled` / `menu-grant-admin-role` 控制开关。
+
+以上写入均在 `SystemIdentityManager` 打开的受控系统主体作用域内执行；未配置系统主体时跳过并告警。
+种子失败直接抛出，阻止应用以不可登录/无菜单状态静默启动。
+
 令牌吊销不以 `jti` 黑名单实现：IAM 以 `(tenantId, accountId)` 记录 `revokedBefore`（`AccountTokenRevocationStore`，优先 Redis，无 Redis 时降级本机内存），校验时签发时间 `iat` 不晚于该时刻的令牌视为已吊销。账号停用/锁定/待激活、角色或权限变更、登出及强制下线均会写入该吊销标记。
 
 ### 12.8 配置设计（`application.yml` 增量）
