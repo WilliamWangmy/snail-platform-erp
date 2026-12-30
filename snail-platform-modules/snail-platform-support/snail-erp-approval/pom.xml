@@ -15,6 +15,7 @@
     <description>审批工作流服务</description>
     <modules>
         <module>snail-erp-approval-api</module>
+        <module>snail-erp-approval-client</module>
         <module>snail-erp-approval-core</module>
         <module>snail-erp-approval-starter</module>
     </modules>

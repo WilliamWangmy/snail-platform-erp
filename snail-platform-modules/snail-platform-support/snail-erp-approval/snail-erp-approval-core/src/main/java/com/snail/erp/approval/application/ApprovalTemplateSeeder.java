@@ -1,6 +1,6 @@
 package com.snail.erp.approval.application;
 
-import java.sql.Timestamp;
+import com.snail.erp.approval.infrastructure.persistence.repository.ApprovalTemplateRepository;
 import java.time.LocalDateTime;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
@@ -13,10 +13,10 @@ import org.springframework.stereotype.Component;
 @Order(Ordered.HIGHEST_PRECEDENCE + 10)
 public class ApprovalTemplateSeeder implements ApplicationRunner {
 
-    private final ApprovalJdbc store;
+    private final ApprovalTemplateRepository repository;
 
-    public ApprovalTemplateSeeder(ApprovalJdbc store) {
-        this.store = store;
+    public ApprovalTemplateSeeder(ApprovalTemplateRepository repository) {
+        this.repository = repository;
     }
 
     @Override
@@ -27,9 +27,7 @@ public class ApprovalTemplateSeeder implements ApplicationRunner {
     }
 
     private void seed(String key, String name, String category, String description) {
-        Long exists = store.jdbc().queryForObject(
-                "SELECT COUNT(*) FROM erp_approval_template WHERE tenant_id = 0 AND template_key = ?", Long.class, key);
-        if (exists != null && exists > 0) {
+        if (repository.existsByKey(0L, key)) {
             return;
         }
         String xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
@@ -43,9 +41,6 @@ public class ApprovalTemplateSeeder implements ApplicationRunner {
                 + "<sequenceFlow id=\"f2\" sourceRef=\"approve\" targetRef=\"end\"/>"
                 + "</process></definitions>";
         LocalDateTime now = LocalDateTime.now();
-        store.jdbc().update(
-                "INSERT INTO erp_approval_template (id, tenant_id, template_key, name, category, description, bpmn_xml, "
-                        + "status, version_no, created_at, updated_at, deleted) VALUES (?, 0, ?, ?, ?, ?, ?, 'ACTIVE', 1, ?, ?, 0)",
-                ApprovalIds.next(), key, name, category, description, xml, Timestamp.valueOf(now), Timestamp.valueOf(now));
+        repository.insertSystem(ApprovalIds.next(), key, name, category, description, xml, now);
     }
 }

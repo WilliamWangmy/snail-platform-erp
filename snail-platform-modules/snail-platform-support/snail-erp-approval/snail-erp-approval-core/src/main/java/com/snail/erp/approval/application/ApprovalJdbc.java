@@ -6,27 +6,20 @@ import com.snail.platform.framework.data.datasource.ModuleDataAccess;
 import com.snail.platform.framework.security.context.SecurityContextFacade;
 import java.util.Optional;
 import java.util.function.Supplier;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** 审批模块数据访问与安全上下文入口。 */
+/** 审批模块事务与安全上下文入口（数据访问由 MyBatis-Plus 仓储承担）。 */
 @Component
 public class ApprovalJdbc {
 
-    private final JdbcTemplate jdbcTemplate;
     private final TransactionTemplate transactionTemplate;
     private final SecurityContextFacade securityContext;
 
     public ApprovalJdbc(ModuleDataSourceRegistry moduleDataSourceRegistry, SecurityContextFacade securityContext) {
         ModuleDataAccess access = moduleDataSourceRegistry.require(ApprovalModule.MODULE_ID);
-        this.jdbcTemplate = access.jdbcTemplate();
         this.transactionTemplate = new TransactionTemplate(access.transactionManager());
         this.securityContext = securityContext;
-    }
-
-    JdbcTemplate jdbc() {
-        return jdbcTemplate;
     }
 
     <T> T inTx(Supplier<T> action) {

@@ -1,6 +1,16 @@
 package com.snail.erp.approval.application;
 
 import com.snail.erp.approval.infrastructure.flowable.ApprovalEngineGateway;
+import com.snail.erp.approval.infrastructure.persistence.po.AdminLogPo;
+import com.snail.erp.approval.infrastructure.persistence.po.DefinitionPo;
+import com.snail.erp.approval.infrastructure.persistence.po.RemoteServicePo;
+import com.snail.erp.approval.infrastructure.persistence.po.TenantConfigPo;
+import com.snail.erp.approval.infrastructure.persistence.repository.ApprovalAdminAuditRepository;
+import com.snail.erp.approval.infrastructure.persistence.repository.ApprovalAdminDefinitionRepository;
+import com.snail.erp.approval.infrastructure.persistence.repository.ApprovalAdminInstanceRepository;
+import com.snail.erp.approval.infrastructure.persistence.repository.ApprovalAdminOutboxRepository;
+import com.snail.erp.approval.infrastructure.persistence.repository.ApprovalAdminRemoteServiceRepository;
+import com.snail.erp.approval.infrastructure.persistence.repository.ApprovalAdminTenantConfigRepository;
 import com.snail.platform.framework.core.response.PageResult;
 import com.snail.platform.framework.core.error.BizException;
 import com.snail.platform.framework.core.util.JsonUtils;
@@ -20,11 +30,29 @@ public class ApprovalAdminService {
     private final ApprovalJdbc db;
     private final ApprovalEngineGateway gateway;
     private final ApprovalOutboxService outbox;
+    private final ApprovalAdminDefinitionRepository definitionRepository;
+    private final ApprovalAdminInstanceRepository instanceRepository;
+    private final ApprovalAdminOutboxRepository outboxRepository;
+    private final ApprovalAdminAuditRepository auditRepository;
+    private final ApprovalAdminTenantConfigRepository tenantConfigRepository;
+    private final ApprovalAdminRemoteServiceRepository remoteServiceRepository;
 
-    public ApprovalAdminService(ApprovalJdbc db, ApprovalEngineGateway gateway, ApprovalOutboxService outbox) {
+    public ApprovalAdminService(ApprovalJdbc db, ApprovalEngineGateway gateway, ApprovalOutboxService outbox,
+                               ApprovalAdminDefinitionRepository definitionRepository,
+                               ApprovalAdminInstanceRepository instanceRepository,
+                               ApprovalAdminOutboxRepository outboxRepository,
+                               ApprovalAdminAuditRepository auditRepository,
+                               ApprovalAdminTenantConfigRepository tenantConfigRepository,
+                               ApprovalAdminRemoteServiceRepository remoteServiceRepository) {
         this.db = db;
         this.gateway = gateway;
         this.outbox = outbox;
+        this.definitionRepository = definitionRepository;
+        this.instanceRepository = instanceRepository;
+        this.outboxRepository = outboxRepository;
+        this.auditRepository = auditRepository;
+        this.tenantConfigRepository = tenantConfigRepository;
+        this.remoteServiceRepository = remoteServiceRepository;
     }
 
     /** 分页查询流程定义。 */
@@ -33,44 +61,19 @@ public class ApprovalAdminService {
         int p = Math.max(page, 1);
         int s = Math.min(Math.max(size, 1), 100);
         long tenantId = db.tenantId();
-        StringBuilder where = new StringBuilder(" WHERE d.tenant_id = ?");
-        java.util.List<Object> args = new java.util.ArrayList<>();
-        args.add(tenantId);
-        if (keyword != null && !keyword.isBlank()) {
-            where.append(" AND (d.model_key LIKE ? OR m.name LIKE ?)");
-            String like = "%" + keyword.trim() + "%";
-            args.add(like);
-            args.add(like);
-        }
-        if (status != null && !status.isBlank()) {
-            where.append(" AND d.status = ?");
-            args.add(status);
-        }
-        Long total = db.jdbc().queryForObject(
-                "SELECT COUNT(*) FROM erp_approval_definition d LEFT JOIN erp_approval_model m"
-                        + " ON m.id = d.model_id AND m.tenant_id = d.tenant_id" + where,
-                Long.class, args.toArray());
-        args.add(s);
-        args.add((long) (p - 1) * s);
-        List<Map<String, Object>> items = db.jdbc().query(
-                "SELECT d.id, d.model_id, d.model_key, m.name, d.process_definition_id, d.version_no, d.status,"
-                        + " d.published_by, d.published_at, d.created_at FROM erp_approval_definition d"
-                        + " LEFT JOIN erp_approval_model m ON m.id = d.model_id AND m.tenant_id = d.tenant_id"
-                        + where + " ORDER BY d.created_at DESC LIMIT ? OFFSET ?",
-                (rs, n) -> ApprovalRows.map(rs, n), args.toArray());
-        return PageResult.of(items, total == null ? 0 : total, p, s);
+        return definitionRepository.page(tenantId, keyword, status, p, s);
     }
 
     /** 查询流程定义 BPMN XML。 */
     public Map<String, Object> definitionXml(long id) {
         db.requirePermission("erp:approval:admin:definition");
-        Map<String, Object> row = requireDefinition(id);
+        DefinitionPo row = requireDefinition(id);
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("id", id);
-        result.put("modelKey", row.get("modelKey"));
-        result.put("versionNo", row.get("versionNo"));
-        result.put("status", row.get("status"));
-        result.put("bpmnXml", row.get("bpmnXml"));
+        result.put("modelKey", row.modelKey);
+        result.put("versionNo", row.versionNo);
+        result.put("status", row.status);
+        result.put("bpmnXml", row.bpmnXml);
         return result;
     }
 
@@ -78,8 +81,8 @@ public class ApprovalAdminService {
     public Map<String, Object> setDefinitionStatus(long id, boolean active) {
         db.requirePermission("erp:approval:admin:definition");
         long tenantId = db.tenantId();
-        Map<String, Object> row = requireDefinition(id);
-        String processDefinitionId = (String) row.get("processDefinitionId");
+        DefinitionPo row = requireDefinition(id);
+        String processDefinitionId = row.processDefinitionId;
         if (processDefinitionId == null || processDefinitionId.isBlank()) {
             throw BizException.conflict("approval.error.definition_not_deployed");
         }
@@ -89,8 +92,7 @@ public class ApprovalAdminService {
             gateway.suspendProcessDefinition(processDefinitionId);
         }
         String status = active ? "ACTIVE" : "SUSPENDED";
-        db.jdbc().update("UPDATE erp_approval_definition SET status = ? WHERE id = ? AND tenant_id = ?",
-                status, id, tenantId);
+        definitionRepository.updateStatus(tenantId, id, status);
         writeAdminLog(tenantId, active ? "ACTIVATE_DEFINITION" : "SUSPEND_DEFINITION", "DEFINITION",
                 String.valueOf(id), Map.of("status", status), null);
         Map<String, Object> result = new LinkedHashMap<>();
@@ -105,31 +107,7 @@ public class ApprovalAdminService {
         int p = Math.max(page, 1);
         int s = Math.min(Math.max(size, 1), 100);
         long tenantId = db.tenantId();
-        StringBuilder where = new StringBuilder(" WHERE tenant_id = ?");
-        java.util.List<Object> args = new java.util.ArrayList<>();
-        args.add(tenantId);
-        if (status != null && !status.isBlank()) {
-            where.append(" AND status = ?");
-            args.add(status);
-        }
-        if (keyword != null && !keyword.isBlank()) {
-            where.append(" AND (business_title LIKE ? OR business_key LIKE ? OR business_type LIKE ?)");
-            String like = "%" + keyword.trim() + "%";
-            args.add(like);
-            args.add(like);
-            args.add(like);
-        }
-        Long total = db.jdbc().queryForObject("SELECT COUNT(*) FROM erp_approval_instance" + where,
-                Long.class, args.toArray());
-        args.add(s);
-        args.add((long) (p - 1) * s);
-        List<Map<String, Object>> items = db.jdbc().query(
-                "SELECT id, business_type, business_key, business_title, model_key, definition_id,"
-                        + " definition_version, process_instance_id, start_user_id, start_user_name, status,"
-                        + " status_reason, start_time, end_time, finish_action FROM erp_approval_instance"
-                        + where + " ORDER BY start_time DESC LIMIT ? OFFSET ?",
-                (rs, n) -> ApprovalRows.map(rs, n), args.toArray());
-        return PageResult.of(items, total == null ? 0 : total, p, s);
+        return instanceRepository.page(tenantId, status, keyword, p, s);
     }
 
     /** 查询定时作业、死信作业与本地事件发件箱。 */
@@ -138,11 +116,7 @@ public class ApprovalAdminService {
         long tenantId = db.tenantId();
         List<Map<String, Object>> timers = gateway.timerJobs(tenantId);
         List<Map<String, Object>> deadLetters = gateway.deadLetterJobs(tenantId);
-        List<Map<String, Object>> events = db.jdbc().query(
-                "SELECT id, event_id, event_type, aggregate_type, aggregate_id, status, retry_count, next_retry_at,"
-                        + " last_error, created_at, sent_at FROM erp_approval_outbox_event"
-                        + " WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 100",
-                (rs, n) -> ApprovalRows.map(rs, n), db.tenantId());
+        List<Map<String, Object>> events = outboxRepository.recentForJobs(tenantId);
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("timers", timers);
         result.put("deadLetters", deadLetters);
@@ -193,30 +167,27 @@ public class ApprovalAdminService {
         int p = Math.max(page, 1);
         int s = Math.min(Math.max(size, 1), 100);
         long tenantId = db.tenantId();
-        String where = " WHERE tenant_id = ?" + (action != null && !action.isBlank() ? " AND action = ?" : "");
-        Object[] countArgs = action == null || action.isBlank() ? new Object[]{tenantId} : new Object[]{tenantId, action};
-        Long total = db.jdbc().queryForObject("SELECT COUNT(*) FROM erp_approval_admin_log" + where, Long.class, countArgs);
-        Object[] listArgs = action == null || action.isBlank()
-                ? new Object[]{tenantId, s, (long) (p - 1) * s}
-                : new Object[]{tenantId, action, s, (long) (p - 1) * s};
-        List<Map<String, Object>> items = db.jdbc().query(
-                "SELECT id, operator_id, action, target_type, target_id, detail_json, reason, created_at"
-                        + " FROM erp_approval_admin_log" + where + " ORDER BY created_at DESC LIMIT ? OFFSET ?",
-                (rs, n) -> ApprovalRows.map(rs, n), listArgs);
-        return PageResult.of(items, total == null ? 0 : total, p, s);
+        return auditRepository.page(tenantId, action, p, s);
     }
 
     /** 读取当前租户审批配置，未配置时返回默认值。 */
     public Map<String, Object> tenantConfig() {
         db.requirePermission("erp:approval:admin:tenant-config");
-        List<Map<String, Object>> rows = db.jdbc().query(
-                "SELECT * FROM erp_approval_tenant_config WHERE tenant_id = ?",
-                (rs, n) -> ApprovalRows.map(rs, n), db.tenantId());
-        if (!rows.isEmpty()) {
-            return rows.get(0);
+        long tenantId = db.tenantId();
+        TenantConfigPo config = tenantConfigRepository.findByTenant(tenantId);
+        if (config != null) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("tenant_id", config.tenantId);
+            item.put("timezone", config.timezone);
+            item.put("notification_channels_json", config.notificationChannelsJson);
+            item.put("reject_default", config.rejectDefault);
+            item.put("retention_days", config.retentionDays);
+            item.put("schema_mode", config.schemaMode);
+            item.put("updated_at", config.updatedAt);
+            return item;
         }
         Map<String, Object> defaults = new LinkedHashMap<>();
-        defaults.put("tenantId", db.tenantId());
+        defaults.put("tenantId", tenantId);
         defaults.put("timezone", "Asia/Shanghai");
         defaults.put("notificationChannelsJson", "[\"IN_APP\"]");
         defaults.put("rejectDefault", true);
@@ -229,26 +200,32 @@ public class ApprovalAdminService {
     public Map<String, Object> updateTenantConfig(Map<String, Object> body) {
         db.requirePermission("erp:approval:admin:tenant-config");
         long tenantId = db.tenantId();
-        Map<String, Object> current = tenantConfig();
-        String timezone = text(body.get("timezone"), (String) current.get("timezone"), 64);
-        String channels = text(body.get("notificationChannelsJson"), (String) current.get("notificationChannelsJson"), 1024);
+        TenantConfigPo existing = tenantConfigRepository.findByTenant(tenantId);
+        String currentTimezone = existing != null && existing.timezone != null ? existing.timezone : "Asia/Shanghai";
+        String currentChannels = existing != null && existing.notificationChannelsJson != null
+                ? existing.notificationChannelsJson : "[\"IN_APP\"]";
+        boolean currentRejectDefault = existing == null || existing.rejectDefault == null || existing.rejectDefault != 0;
+        int currentRetentionDays = existing != null && existing.retentionDays != null ? existing.retentionDays : 365;
+        String currentSchemaMode = existing != null && existing.schemaMode != null ? existing.schemaMode : "SHARED";
+        String timezone = text(body.get("timezone"), currentTimezone, 64);
+        String channels = text(body.get("notificationChannelsJson"), currentChannels, 1024);
         boolean rejectDefault = body.containsKey("rejectDefault")
                 ? Boolean.parseBoolean(String.valueOf(body.get("rejectDefault")))
-                : Boolean.TRUE.equals(current.get("rejectDefault"));
-        int retentionDays = intValue(body.get("retentionDays"), current.get("retentionDays") == null
-                ? 365 : ((Number) current.get("retentionDays")).intValue());
-        String schemaMode = text(body.get("schemaMode"), (String) current.get("schemaMode"), 32);
-        boolean exists = current.containsKey("updatedAt");
-        if (exists) {
-            db.jdbc().update(
-                    "UPDATE erp_approval_tenant_config SET timezone = ?, notification_channels_json = ?,"
-                            + " reject_default = ?, retention_days = ?, schema_mode = ?, updated_at = ? WHERE tenant_id = ?",
-                    timezone, channels, rejectDefault ? 1 : 0, retentionDays, schemaMode, LocalDateTime.now(), tenantId);
+                : currentRejectDefault;
+        int retentionDays = intValue(body.get("retentionDays"), currentRetentionDays);
+        String schemaMode = text(body.get("schemaMode"), currentSchemaMode, 32);
+        TenantConfigPo config = new TenantConfigPo();
+        config.tenantId = tenantId;
+        config.timezone = timezone;
+        config.notificationChannelsJson = channels;
+        config.rejectDefault = rejectDefault ? 1 : 0;
+        config.retentionDays = retentionDays;
+        config.schemaMode = schemaMode;
+        config.updatedAt = LocalDateTime.now();
+        if (existing != null) {
+            tenantConfigRepository.update(config);
         } else {
-            db.jdbc().update(
-                    "INSERT INTO erp_approval_tenant_config (tenant_id, timezone, notification_channels_json,"
-                            + " reject_default, retention_days, schema_mode, updated_at) VALUES (?,?,?,?,?,?,?)",
-                    tenantId, timezone, channels, rejectDefault ? 1 : 0, retentionDays, schemaMode, LocalDateTime.now());
+            tenantConfigRepository.insert(config);
         }
         writeAdminLog(tenantId, "UPDATE_TENANT_CONFIG", "TENANT_CONFIG", String.valueOf(tenantId), body, null);
         return tenantConfig();
@@ -257,10 +234,7 @@ public class ApprovalAdminService {
     /** 查询已注册的远程服务。 */
     public List<Map<String, Object>> remoteServices() {
         db.requirePermission("erp:approval:admin:tenant-config");
-        return db.jdbc().query(
-                "SELECT id, service_key, name, base_url, auth_type, secret_ref, timeout_ms, enabled, created_at, updated_at"
-                        + " FROM erp_approval_remote_service WHERE tenant_id = ? ORDER BY id",
-                (rs, n) -> ApprovalRows.map(rs, n), db.tenantId());
+        return remoteServiceRepository.list(db.tenantId());
     }
 
     /** 新增或更新远程服务注册信息。 */
@@ -279,23 +253,39 @@ public class ApprovalAdminService {
         long id;
         if (idValue != null) {
             id = ((Number) idValue).longValue();
-            int rows = db.jdbc().update(
-                    "UPDATE erp_approval_remote_service SET service_key = ?, name = ?, base_url = ?, auth_type = ?,"
-                            + " secret_ref = ?, timeout_ms = ?, enabled = ?, updated_by = ?, updated_at = ?"
-                            + " WHERE id = ? AND tenant_id = ?",
-                    serviceKey, name, baseUrl, authType, secretRef, timeoutMs, enabled ? 1 : 0,
-                    db.numericUserId(), now, id, tenantId);
+            RemoteServicePo service = new RemoteServicePo();
+            service.id = id;
+            service.tenantId = tenantId;
+            service.serviceKey = serviceKey;
+            service.name = name;
+            service.baseUrl = baseUrl;
+            service.authType = authType;
+            service.secretRef = secretRef;
+            service.timeoutMs = timeoutMs;
+            service.enabled = enabled ? 1 : 0;
+            service.updatedBy = db.numericUserId();
+            service.updatedAt = now;
+            int rows = remoteServiceRepository.update(service);
             if (rows == 0) {
                 throw BizException.notFound("approval.error.remote_service_not_found");
             }
         } else {
             id = ApprovalIds.next();
-            db.jdbc().update(
-                    "INSERT INTO erp_approval_remote_service (id, tenant_id, service_key, name, base_url, auth_type,"
-                            + " secret_ref, timeout_ms, enabled, created_by, created_at, updated_by, updated_at)"
-                            + " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                    id, tenantId, serviceKey, name, baseUrl, authType, secretRef, timeoutMs, enabled ? 1 : 0,
-                    db.numericUserId(), now, db.numericUserId(), now);
+            RemoteServicePo service = new RemoteServicePo();
+            service.id = id;
+            service.tenantId = tenantId;
+            service.serviceKey = serviceKey;
+            service.name = name;
+            service.baseUrl = baseUrl;
+            service.authType = authType;
+            service.secretRef = secretRef;
+            service.timeoutMs = timeoutMs;
+            service.enabled = enabled ? 1 : 0;
+            service.createdBy = db.numericUserId();
+            service.createdAt = now;
+            service.updatedBy = db.numericUserId();
+            service.updatedAt = now;
+            remoteServiceRepository.insert(service);
         }
         writeAdminLog(tenantId, "SAVE_REMOTE_SERVICE", "REMOTE_SERVICE", String.valueOf(id), body, null);
         return Map.of("id", id, "serviceKey", serviceKey, "enabled", enabled);
@@ -305,8 +295,7 @@ public class ApprovalAdminService {
     public Map<String, Object> deleteRemoteService(long id) {
         db.requirePermission("erp:approval:admin:tenant-config");
         long tenantId = db.tenantId();
-        int deleted = db.jdbc().update(
-                "DELETE FROM erp_approval_remote_service WHERE id = ? AND tenant_id = ?", id, tenantId);
+        int deleted = remoteServiceRepository.delete(tenantId, id);
         if (deleted == 0) {
             throw BizException.notFound("approval.error.remote_service_not_found");
         }
@@ -319,41 +308,41 @@ public class ApprovalAdminService {
     public Map<String, Object> health() {
         db.requirePermission("erp:approval:task:read");
         long tenantId = db.tenantId();
-        Long activeInstances = db.jdbc().queryForObject(
-                "SELECT COUNT(*) FROM erp_approval_instance WHERE tenant_id = ? AND status IN ('RUNNING','SUSPENDED')",
-                Long.class, tenantId);
-        Long pendingOutbox = db.jdbc().queryForObject(
-                "SELECT COUNT(*) FROM erp_approval_outbox_event WHERE tenant_id = ? AND status IN ('NEW','FAILED')",
-                Long.class, tenantId);
+        long activeInstances = instanceRepository.countActive(tenantId);
+        long pendingOutbox = outboxRepository.countPending(tenantId);
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("status", "UP");
         result.put("database", "UP");
         result.put("engine", "UP");
-        result.put("activeInstances", activeInstances == null ? 0 : activeInstances);
-        result.put("pendingOutbox", pendingOutbox == null ? 0 : pendingOutbox);
+        result.put("activeInstances", activeInstances);
+        result.put("pendingOutbox", pendingOutbox);
         result.put("timerJobs", gateway.timerJobs(tenantId).size());
         result.put("deadLetterJobs", gateway.deadLetterJobs(tenantId).size());
         result.put("checkedAt", LocalDateTime.now());
         return result;
     }
 
-    private Map<String, Object> requireDefinition(long id) {
-        List<Map<String, Object>> rows = db.jdbc().query(
-                "SELECT * FROM erp_approval_definition WHERE id = ? AND tenant_id = ?",
-                (rs, n) -> ApprovalRows.map(rs, n), id, db.tenantId());
-        if (rows.isEmpty()) {
+    private DefinitionPo requireDefinition(long id) {
+        DefinitionPo row = definitionRepository.findDefinition(db.tenantId(), id);
+        if (row == null) {
             throw BizException.notFound("approval.error.definition_not_found");
         }
-        return rows.get(0);
+        return row;
     }
 
     private void writeAdminLog(long tenantId, String action, String targetType, String targetId,
                                Object detail, String reason) {
-        db.jdbc().update(
-                "INSERT INTO erp_approval_admin_log (id, tenant_id, operator_id, action, target_type, target_id,"
-                        + " detail_json, reason, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
-                ApprovalIds.next(), tenantId, db.userId(), action, targetType, targetId,
-                detail == null ? null : JsonUtils.toJson(detail), reason, LocalDateTime.now());
+        AdminLogPo log = new AdminLogPo();
+        log.id = ApprovalIds.next();
+        log.tenantId = tenantId;
+        log.operatorId = db.userId();
+        log.action = action;
+        log.targetType = targetType;
+        log.targetId = targetId;
+        log.detailJson = detail == null ? null : JsonUtils.toJson(detail);
+        log.reason = reason;
+        log.createdAt = LocalDateTime.now();
+        auditRepository.insertLog(log);
     }
 
     private static String text(Object value, String fallback, int max) {

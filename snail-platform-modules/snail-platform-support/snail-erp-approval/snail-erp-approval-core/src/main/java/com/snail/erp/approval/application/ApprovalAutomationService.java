@@ -1,6 +1,7 @@
 package com.snail.erp.approval.application;
 
 import com.snail.erp.approval.infrastructure.flowable.ApprovalEngineGateway;
+import com.snail.erp.approval.infrastructure.persistence.repository.ApprovalAutomationRepository;
 import java.io.ByteArrayInputStream;
 import java.math.BigDecimal;
 import java.math.MathContext;
@@ -29,17 +30,17 @@ public class ApprovalAutomationService {
 
     private static final int MAX_STEPS = 32;
 
-    private final ApprovalJdbc store;
+    private final ApprovalAutomationRepository repository;
     private final ApprovalEngineGateway gateway;
     private final ObjectProvider<ApprovalInstanceService> instancesProvider;
     private final ObjectProvider<ApprovalCcService> ccProvider;
     private final String defaultAdminUserId;
 
-    public ApprovalAutomationService(ApprovalJdbc store, ApprovalEngineGateway gateway,
+    public ApprovalAutomationService(ApprovalAutomationRepository repository, ApprovalEngineGateway gateway,
                                      ObjectProvider<ApprovalInstanceService> instancesProvider,
                                      ObjectProvider<ApprovalCcService> ccProvider,
                                      @Value("${snail.approval.empty-approver-admin-user-id:}") String defaultAdminUserId) {
-        this.store = store;
+        this.repository = repository;
         this.gateway = gateway;
         this.instancesProvider = instancesProvider;
         this.ccProvider = ccProvider;
@@ -133,19 +134,13 @@ public class ApprovalAutomationService {
     }
 
     private boolean hasPendingAdhoc(long tenantId, String taskId) {
-        Long count = store.jdbc().queryForObject(
-                "SELECT COUNT(*) FROM erp_approval_adhoc_sign WHERE tenant_id = ? AND engine_task_id = ? AND status = 'PENDING'",
-                Long.class, tenantId, taskId);
-        return count != null && count > 0;
+        return repository.hasPendingAdhoc(tenantId, taskId);
     }
 
     /** 读取流程定义中用户任务的审批扩展属性（自动审批、空审批人、超时配置）。 */
     public Map<String, Map<String, String>> nodeExtensions(long tenantId, long instanceId) {
         Map<String, Map<String, String>> result = new LinkedHashMap<>();
-        List<String> xml = store.jdbc().query(
-                "SELECT d.bpmn_xml FROM erp_approval_definition d JOIN erp_approval_instance i ON i.definition_id = d.id "
-                        + "WHERE i.id = ? AND i.tenant_id = ? AND d.tenant_id = ?",
-                (rs, rowNum) -> rs.getString(1), instanceId, tenantId, tenantId);
+        List<String> xml = repository.definitionBpmnXml(tenantId, instanceId);
         if (xml.isEmpty() || xml.get(0) == null || xml.get(0).isBlank()) {
             return result;
         }

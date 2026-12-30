@@ -1,11 +1,12 @@
 package com.snail.erp.approval.application;
 
 import com.snail.erp.approval.infrastructure.flowable.ApprovalEngineGateway;
+import com.snail.erp.approval.infrastructure.persistence.repository.ApprovalAdhocSignRepository;
+import com.snail.erp.approval.infrastructure.persistence.repository.ApprovalTaskRepository;
 import com.snail.platform.framework.core.error.BizException;
 import com.snail.platform.framework.core.util.JsonUtils;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
-import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -25,6 +26,8 @@ import org.w3c.dom.NodeList;
 public class ApprovalTaskService {
 
     private final ApprovalJdbc store;
+    private final ApprovalTaskRepository taskRepository;
+    private final ApprovalAdhocSignRepository adhocSignRepository;
     private final ApprovalEngineGateway gateway;
     private final ApprovalVariablePolicy variablePolicy;
     private final ApprovalInstanceService instances;
@@ -32,10 +35,14 @@ public class ApprovalTaskService {
     private final ApprovalDirectoryService directory;
     private final ApprovalAutomationService automation;
 
-    public ApprovalTaskService(ApprovalJdbc store, ApprovalEngineGateway gateway, ApprovalVariablePolicy variablePolicy,
-                               ApprovalInstanceService instances, ApprovalOutboxService outbox,
-                               ApprovalDirectoryService directory, ApprovalAutomationService automation) {
+    public ApprovalTaskService(ApprovalJdbc store, ApprovalTaskRepository taskRepository,
+                               ApprovalAdhocSignRepository adhocSignRepository, ApprovalEngineGateway gateway,
+                               ApprovalVariablePolicy variablePolicy, ApprovalInstanceService instances,
+                               ApprovalOutboxService outbox, ApprovalDirectoryService directory,
+                               ApprovalAutomationService automation) {
         this.store = store;
+        this.taskRepository = taskRepository;
+        this.adhocSignRepository = adhocSignRepository;
         this.gateway = gateway;
         this.variablePolicy = variablePolicy;
         this.instances = instances;
@@ -82,30 +89,10 @@ public class ApprovalTaskService {
         long tenantId = store.tenantId();
         int pageNo = Math.max(page, 1);
         int pageSize = Math.min(Math.max(size, 1), 100);
-        String base = " FROM erp_approval_task_record r JOIN erp_approval_instance i "
-                + "ON i.id = r.instance_id AND i.tenant_id = r.tenant_id "
-                + "WHERE r.tenant_id = ? AND r.operator_id = ? "
-                + "AND r.action IN ('APPROVE','REJECT','RETURN','TRANSFER','DELEGATE','ADD_SIGN','ADHOC_APPROVE','RESOLVE')";
-        List<Object> args = new ArrayList<>();
-        args.add(tenantId);
-        args.add(store.userId());
-        String keywordSql = "";
-        if (keyword != null && !keyword.isBlank()) {
-            keywordSql = " AND (i.business_title LIKE ? OR r.task_name LIKE ?)";
-            args.add("%" + keyword + "%");
-            args.add("%" + keyword + "%");
-        }
-        Long total = store.jdbc().queryForObject("SELECT COUNT(*)" + base + keywordSql, Long.class, args.toArray());
-        List<Object> pageArgs = new ArrayList<>(args);
-        pageArgs.add(pageSize);
-        pageArgs.add((pageNo - 1) * pageSize);
-        List<Map<String, Object>> items = store.jdbc().query(
-                "SELECT r.id, r.instance_id AS instanceId, i.business_title AS businessTitle, i.business_type AS businessType, "
-                        + "i.business_key AS businessKey, i.status AS instanceStatus, r.task_id AS taskId, r.task_name AS taskName, "
-                        + "r.action, r.comment, r.target_user_id AS targetUserId, r.target_user_name AS targetUserName, "
-                        + "r.occurrence_time AS occurrenceTime, r.created_at AS createdAt" + base + keywordSql
-                        + " ORDER BY r.occurrence_time DESC LIMIT ? OFFSET ?",
-                ApprovalRows::map, pageArgs.toArray());
+        String operatorId = store.userId();
+        long total = taskRepository.countDone(tenantId, operatorId, keyword);
+        List<Map<String, Object>> items = taskRepository.selectDone(tenantId, operatorId, keyword,
+                pageSize, (pageNo - 1) * pageSize);
         return page(items, total, pageNo, pageSize);
     }
 
@@ -114,18 +101,10 @@ public class ApprovalTaskService {
         store.requirePermission("erp:approval:task:read");
         long tenantId = store.tenantId();
         String userId = store.userId();
-        long done = store.jdbc().queryForObject(
-                "SELECT COUNT(*) FROM erp_approval_task_record WHERE tenant_id = ? AND operator_id = ? "
-                        + "AND action IN ('APPROVE','REJECT','RETURN','TRANSFER','DELEGATE','RESOLVE')", Long.class, tenantId, userId);
-        long started = store.jdbc().queryForObject(
-                "SELECT COUNT(*) FROM erp_approval_instance WHERE tenant_id = ? AND start_user_id = ? AND status = 'RUNNING'",
-                Long.class, tenantId, userId);
-        long unread = store.jdbc().queryForObject(
-                "SELECT COUNT(*) FROM erp_approval_notification WHERE tenant_id = ? AND user_id = ? AND read_at IS NULL",
-                Long.class, tenantId, userId);
-        long unreadCc = store.jdbc().queryForObject(
-                "SELECT COUNT(*) FROM erp_approval_cc WHERE tenant_id = ? AND user_id = ? AND read_at IS NULL",
-                Long.class, tenantId, userId);
+        long done = taskRepository.countDoneBadge(tenantId, userId);
+        long started = taskRepository.countRunningStarted(tenantId, userId);
+        long unread = taskRepository.countUnreadNotifications(tenantId, userId);
+        long unreadCc = taskRepository.countUnreadCc(tenantId, userId);
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("todo", gateway.todoTasks(tenantId, userId, directory.userGroupIds(userId), 1000).size());
         result.put("done", done);
@@ -166,9 +145,7 @@ public class ApprovalTaskService {
         }
         Map<String, Object> instance = requireTaskInstance(tenantId, task);
         ensureTaskAssignee(task);
-        String xml = String.valueOf(store.jdbc().queryForObject(
-                "SELECT bpmn_xml FROM erp_approval_definition WHERE id = ? AND tenant_id = ?",
-                String.class, number(instance.get("definitionId")), tenantId));
+        String xml = String.valueOf(taskRepository.findBpmnXml(tenantId, number(instance.get("definitionId"))));
         Map<String, Object> result = new LinkedHashMap<>();
         if (targetNodeId != null && !targetNodeId.isBlank()) {
             Element target = findElement(xml, targetNodeId);
@@ -241,10 +218,7 @@ public class ApprovalTaskService {
                 held.put("variables", variables);
                 held.put("operatorId", userId);
                 held.put("operatorName", userName);
-                store.jdbc().update(
-                        "UPDATE erp_approval_adhoc_sign SET held_variables_json = ? "
-                                + "WHERE tenant_id = ? AND engine_task_id = ? AND sign_type = 'AFTER' AND status = 'PENDING'",
-                        JsonUtils.toJson(held), tenantId, taskId);
+                adhocSignRepository.holdAfterSigns(tenantId, taskId, JsonUtils.toJson(held));
                 gateway.setAssignee(taskId, String.valueOf(pendingAfter.get("signerUserId")));
                 instances.writeRecord(tenantId, instanceId, taskId, String.valueOf(task.get("taskDefinitionKey")),
                         String.valueOf(task.get("taskName")), "ORIGINAL_FORWARD", userId, userName,
@@ -431,12 +405,11 @@ public class ApprovalTaskService {
         return store.inTx(() -> {
             long instanceId = number(instance.get("id"));
             long planId = ApprovalIds.next();
-            store.jdbc().update(
-                    "INSERT INTO erp_approval_adhoc_sign (id, tenant_id, instance_id, engine_task_id, node_key, sign_type, "
-                            + "signer_user_id, signer_name, status, original_operator_id, comment, created_by, created_at) "
-                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?)",
-                    planId, tenantId, instanceId, taskId, task.get("taskDefinitionKey"), signType, signerUserId, signerName,
-                    task.get("assignee"), comment, store.userId(), Timestamp.valueOf(LocalDateTime.now()));
+            adhocSignRepository.insertSign(planId, tenantId, instanceId, taskId,
+                    task.get("taskDefinitionKey") == null ? null : String.valueOf(task.get("taskDefinitionKey")),
+                    signType, signerUserId, signerName,
+                    task.get("assignee") == null ? null : String.valueOf(task.get("assignee")),
+                    comment, store.userId(), LocalDateTime.now());
             if ("BEFORE".equals(signType)) {
                 Map<String, Object> first = firstPendingSign(tenantId, taskId, "BEFORE");
                 if (first != null) {
@@ -460,18 +433,9 @@ public class ApprovalTaskService {
         String taskId = text(input.get("taskId"));
         Map<String, Object> plan;
         if (planId > 0) {
-            plan = store.jdbc().query(
-                    "SELECT id, instance_id AS instanceId, engine_task_id AS taskId, sign_type AS signType, "
-                            + "signer_user_id AS signerUserId, original_operator_id AS originalOperatorId, status "
-                            + "FROM erp_approval_adhoc_sign WHERE tenant_id = ? AND id = ?",
-                    ApprovalRows::map, tenantId, planId).stream().findFirst().orElse(null);
+            plan = adhocSignRepository.findPlanById(tenantId, planId);
         } else {
-            plan = store.jdbc().query(
-                    "SELECT id, instance_id AS instanceId, engine_task_id AS taskId, sign_type AS signType, "
-                            + "signer_user_id AS signerUserId, original_operator_id AS originalOperatorId, status "
-                            + "FROM erp_approval_adhoc_sign WHERE tenant_id = ? AND engine_task_id = ? AND signer_user_id = ? AND status = 'PENDING' "
-                            + "ORDER BY created_at LIMIT 1",
-                    ApprovalRows::map, tenantId, taskId, text(input.get("signerUserId"))).stream().findFirst().orElse(null);
+            plan = adhocSignRepository.findPendingPlan(tenantId, taskId, text(input.get("signerUserId")));
         }
         if (plan == null) {
             throw BizException.notFound("approval.error.adhoc_not_found");
@@ -480,8 +444,7 @@ public class ApprovalTaskService {
             throw BizException.conflict("approval.error.adhoc_not_pending");
         }
         return store.inTx(() -> {
-            store.jdbc().update("UPDATE erp_approval_adhoc_sign SET status = 'CANCELED', finished_at = ? WHERE id = ? AND tenant_id = ?",
-                    Timestamp.valueOf(LocalDateTime.now()), plan.get("id"), tenantId);
+            adhocSignRepository.cancelById(tenantId, number(plan.get("id")), LocalDateTime.now());
             String engineTaskId = String.valueOf(plan.get("taskId"));
             Map<String, Object> task = gateway.findTask(engineTaskId);
             if (task != null && String.valueOf(plan.get("signerUserId")).equals(String.valueOf(task.get("assignee")))) {
@@ -499,11 +462,7 @@ public class ApprovalTaskService {
     /** 任务相关意见（来自不可变台账）。 */
     public List<Map<String, Object>> comments(String taskId) {
         store.requirePermission("erp:approval:task:read");
-        return store.jdbc().query(
-                "SELECT id, action, operator_id AS operatorId, operator_name AS operatorName, comment, "
-                        + "occurrence_time AS occurrenceTime FROM erp_approval_task_record "
-                        + "WHERE tenant_id = ? AND task_id = ? AND comment IS NOT NULL ORDER BY created_at ASC",
-                ApprovalRows::map, store.tenantId(), taskId);
+        return taskRepository.selectComments(store.tenantId(), taskId);
     }
 
     /** 批量同意。 */
@@ -550,20 +509,14 @@ public class ApprovalTaskService {
             long instanceId = number(instance.get("id"));
             String taskId = String.valueOf(task.get("taskId"));
             String signType = text(plan.get("signType"));
-            Timestamp finishedAt = Timestamp.valueOf(LocalDateTime.now());
+            LocalDateTime finishedAt = LocalDateTime.now();
             int changed;
             if ("AFTER".equals(signType)) {
                 // 后加签保留原办理人的意见与变量，由最后一位加签人通过后系统代原办理人完成。
-                changed = store.jdbc().update(
-                        "UPDATE erp_approval_adhoc_sign SET status = 'APPROVED', finished_at = ? "
-                                + "WHERE id = ? AND tenant_id = ? AND status = 'PENDING'",
-                        finishedAt, plan.get("id"), tenantId);
+                changed = adhocSignRepository.approveAfter(tenantId, number(plan.get("id")), finishedAt);
             } else {
-                changed = store.jdbc().update(
-                        "UPDATE erp_approval_adhoc_sign SET status = 'APPROVED', comment = ?, held_variables_json = ?, finished_at = ? "
-                                + "WHERE id = ? AND tenant_id = ? AND status = 'PENDING'",
-                        comment, variables.isEmpty() ? null : JsonUtils.toJson(variables), finishedAt,
-                        plan.get("id"), tenantId);
+                changed = adhocSignRepository.approveBefore(tenantId, number(plan.get("id")), comment,
+                        variables.isEmpty() ? null : JsonUtils.toJson(variables), finishedAt);
             }
             if (changed == 0) {
                 throw BizException.conflict("approval.error.adhoc_not_pending");
@@ -639,34 +592,15 @@ public class ApprovalTaskService {
     }
 
     private Map<String, Object> pendingSignBySigner(long tenantId, String taskId, String userId) {
-        return store.jdbc().query(
-                "SELECT id, original_operator_id AS originalOperatorId, signer_user_id AS signerUserId, sign_type AS signType, "
-                        + "held_variables_json AS heldVariablesJson "
-                        + "FROM erp_approval_adhoc_sign WHERE tenant_id = ? AND engine_task_id = ? AND signer_user_id = ? "
-                        + "AND status = 'PENDING' ORDER BY created_at LIMIT 1",
-                ApprovalRows::map, tenantId, taskId, userId).stream().findFirst().orElse(null);
+        return adhocSignRepository.findPendingBySigner(tenantId, taskId, userId);
     }
 
     private Map<String, Object> firstPendingSign(long tenantId, String taskId, String signType) {
-        String sql = "SELECT id, original_operator_id AS originalOperatorId, signer_user_id AS signerUserId, sign_type AS signType, "
-                + "held_variables_json AS heldVariablesJson "
-                + "FROM erp_approval_adhoc_sign WHERE tenant_id = ? AND engine_task_id = ? AND status = 'PENDING'";
-        List<Object> args = new ArrayList<>();
-        args.add(tenantId);
-        args.add(taskId);
-        if (signType != null) {
-            sql += " AND sign_type = ?";
-            args.add(signType);
-        }
-        sql += " ORDER BY created_at LIMIT 1";
-        return store.jdbc().query(sql, ApprovalRows::map, args.toArray()).stream().findFirst().orElse(null);
+        return adhocSignRepository.findFirstPending(tenantId, taskId, signType);
     }
 
     private void cancelPendingSigns(long tenantId, String taskId) {
-        store.jdbc().update(
-                "UPDATE erp_approval_adhoc_sign SET status = 'CANCELED', finished_at = ? "
-                        + "WHERE tenant_id = ? AND engine_task_id = ? AND status = 'PENDING'",
-                Timestamp.valueOf(LocalDateTime.now()), tenantId, taskId);
+        adhocSignRepository.cancelPending(tenantId, taskId, LocalDateTime.now());
     }
 
     private void ensureTaskAssignee(Map<String, Object> task) {
@@ -708,13 +642,7 @@ public class ApprovalTaskService {
     }
 
     private Map<String, Object> instanceByProcess(long tenantId, String processInstanceId) {
-        return store.jdbc().query(
-                "SELECT id, business_type AS businessType, business_key AS businessKey, business_title AS businessTitle, "
-                        + "model_key AS modelKey, definition_id AS definitionId, definition_version AS definitionVersion, "
-                        + "process_instance_id AS processInstanceId, start_user_id AS startUserId, start_user_name AS startUserName, "
-                        + "status, status_reason AS statusReason, start_time AS startTime, end_time AS endTime FROM erp_approval_instance "
-                        + "WHERE tenant_id = ? AND process_instance_id = ?", ApprovalRows::map, tenantId, processInstanceId)
-                .stream().findFirst().orElse(null);
+        return taskRepository.findInstanceByProcess(tenantId, processInstanceId);
     }
 
     private Map<String, Object> taskMap(Map<String, Object> instance, String taskId, String action) {

@@ -3,9 +3,9 @@
 | 项目 | 内容 |
 | --- | --- |
 | 文档名称 | snail-erp-approval 审批流程服务详细设计（基于 Flowable 8，可插拔） |
-| 文档版本 | V1.0（草稿，待评审与 H 类关键决策拍板） |
-| 文档状态 | 详细设计（待评审，代码未落地） |
-| 适用模块 | `snail-erp-approval`（`snail-erp-approval-api` / `-core` / `-starter`；建议新增 `-client`、`-adapter-platform` 及独立应用 `snail-erp-app-approval`） |
+| 文档版本 | V1.1（2026-12-30 同步 OpenFeign 三模式与 MyBatis-Plus 持久化返工） |
+| 文档状态 | 详细设计（代码已落地，实现偏差与未完成项以开发计划为准） |
+| 适用模块 | `snail-erp-approval`（`snail-erp-approval-api` / `-core` / `-starter` / `-client`；`-adapter-platform` 与独立应用 `snail-erp-app-approval` 仍为规划） |
 | 目标数据库 | MySQL 8.4，Schema `snail_erp_approval`（审批平台表 + Flowable 引擎表） |
 | 编写日期 | 2026-12-29 |
 | 编制 | ERP 架构设计组（AI 初稿） |
@@ -18,6 +18,7 @@
 | 版本 | 日期 | 修订内容 | 状态 |
 | --- | --- | --- | --- |
 | V1.0 | 2026-12-29 | 形成基于 Flowable 8 的完整可插拔审批流程服务详细设计初稿：范围与边界、技术选型、可插拔双形态架构、模块与引擎接入、数据模型、设计器、BPMN 安全与变量策略、运行时、业务集成与前端流程设计、安全部署、质量属性、实施测试与待确认事项 | 待评审 |
+| V1.1 | 2026-12-30 | 同步返工实现：业务合同统一为 api 的 `ApprovalClient`，移除 `ApprovalFacade`；client 采用 OpenFeign 支持 LOCAL / URL / SERVICE_NAME 三模式；审批平台表由 MyBatis-Plus PO/Mapper/Repository 持久化，业务服务不再直接使用 `JdbcTemplate` 或内嵌 SQL | 已同步实现 |
 
 ---
 
@@ -103,7 +104,7 @@ ERP 处于模块化单体与微服务双模骨架阶段，`snail-erp-approval`�
 
 | 波次 | 目标 | 主要交付 |
 | --- | --- | --- |
-| W1 | 引擎可用与接入基础 | BOM 依赖、兼容性验证、approval 三件套骨架、Flowable 配置与 DDL 迁移、引擎网关、变量策略、BPMN 安全校验器、租户/身份桥、测试基线 |
+| W1 | 引擎可用与接入基础 | BOM 依赖、兼容性验证、approval 四件套骨架、Flowable 配置与 DDL 迁移、引擎网关、变量策略、BPMN 安全校验器、租户/身份桥、测试基线 |
 | W2 | 核心业务闭环 | 平台表与 Mapper、模型/定义/模板、发布校验、发起/撤回/审批/驳回/查询、轨迹、转办/委托、会签/或签/并行、加签/减签、待办/已办/我发起/抄送 API |
 | W3 | 完整能力 | 超时提醒/升级/自动审批、通知通道、下一节点预测、流程回放、版本/迁移、远程服务处理器、简易配置器、管理工具、审计报表、多租户独立 schema、超级管理员、移动端适配 |
 | W4 | 集成与验收 | 平台适配器、业务试点接入、嵌入式与独立形态同套验收、BFF/前端联调、安全/负载/并发测试、运维文档、上线与回滚演练 |
@@ -290,12 +291,20 @@ Flowable、bpmn-js、diagram-js 等均按各自开源许可证使用；前端移
 
 ### 5.2 可插拔形态与任意服务合并（直接回答核心诉求）
 
-**可以做，且是推荐形态**：通过「合同层零实现依赖 + starter 条件装配 + 独立应用装配 + 本地/远程双客户端」实现三种可插拔，而不是把 Flowable 散落在业务模块里。
+**可以做，且是推荐形态**：通过「合同层零实现依赖 + starter 条件装配 + 独立应用装配 + `ApprovalClient` 统一合同 + OpenFeign 远程客户端」实现可插拔，而不是把 Flowable 散落在业务模块里。业务侧只面向 `ApprovalClient`，集成方式由配置决定：
+
+| 集成模式 | 配置 `snail.approval.integration.mode` | 装配行为 | 适用场景 |
+| --- | --- | --- | --- |
+| LOCAL | `LOCAL`（默认） | 审批服务端 starter 注册 `@Primary` 本地适配器，直接调用 `ApprovalInstanceService`；client 模块的远程自动配置不创建远程 Bean | 业务服务已引入审批 starter，在同一 JVM 内以模块化单体方式运行 |
+| URL | `URL` | client 注册 `ApprovalUrlFeignClient`，使用 `snail.approval.integration.url` 直连审批服务 | 审批独立部署且地址固定、无服务发现 |
+| SERVICE_NAME | `SERVICE_NAME` | client 注册 `ApprovalServiceNameFeignClient`，使用 `snail.approval.integration.service-name` 经注册中心与 Spring Cloud LoadBalancer 路由 | 审批独立部署且接入服务发现 |
+
+远程客户端由 `FeignApprovalClientAdapter` 将服务端响应解包为同一 `ApprovalClient` 结果或业务异常；请求头透传调用方认证与追踪上下文，租户与操作人仍由审批服务端重新解析。SERVICE_NAME 模式要求宿主提供 Spring Cloud LoadBalancer（本仓库离线环境未捆绑该依赖），缺失时自动配置在启动阶段给出明确错误；LOCAL 与 URL 模式不依赖 LoadBalancer。
 
 | 维度 | 嵌入式模块形态（与宿主服务合并） | 独立流程服务形态 |
 | --- | --- | --- |
-| 打包 | 任意平台服务 POM 增 `snail-erp-approval-starter`（传递 core/api） | 独立进程 `snail-erp-app-approval`，依赖 starter；端口建议 8090 |
-| 调度 | 宿主进程内 Bean，`ApprovalFacade` 本地注入 | 业务服务依赖 `snail-erp-approval-client`（RestClient），也可由 BFF/网关直连 |
+| 打包 | 宿主服务引入 `snail-erp-approval-starter` 时可将审批模块嵌入运行（传递 core/api/client）；业务服务若仅远程调用则只依赖 `snail-erp-approval-api` + `snail-erp-approval-client` | 独立进程 `snail-erp-app-approval` 依赖 starter；端口建议 8090；业务服务依赖 api + client，也可由 BFF/网关直连 REST |
+| 调度 | 宿主进程内模块，按需选 LOCAL 本地适配或 URL/SERVICE_NAME 远程适配 | 业务服务使用 OpenFeign 客户端（URL/SERVICE_NAME），也可由 BFF/网关直连 |
 | 数据库 | 宿主 MySQL 实例中的 `snail_erp_approval` schema；引擎表与平台表同 schema、同数据源、同本地事务 | 独立应用自己的数据源/schema（仍建议 `snail_erp_approval`），可独立库/独立实例 |
 | 跨模块事务 | 审批自身动作+台账+引擎+outbox 同事务；与业务模块仍不共享事务 | 同左；业务调用为远程调用，天然无跨服务事务 |
 | 事件 | Outbox 中继在本 JVM 投递本地订阅者/Spring 监听 | Outbox 中继以签名 HTTP Webhook 投递业务回调端；可选扩展其他投递端口 |
@@ -309,7 +318,7 @@ Flowable、bpmn-js、diagram-js 等均按各自开源许可证使用；前端移
 
 **可插拔的关键设计约束**
 
-1. `approval-api` 不依赖 Spring/MyBatis/Flowable，只放 DTO、Command、Event、Facade、SPI、错误码；业务模块只依赖它（和可选 client）。
+1. `approval-api` 不依赖 Spring/MyBatis/Flowable，只放 DTO、Command、Event、统一客户端合同 `ApprovalClient`、SPI 与结果模型；业务模块只依赖它（远程调用再依赖 `approval-client`）。
 2. `approval-core` 不依赖任何业务模块（采购/销售/HRM 等）；需要外部数据时只调 SPI 接口，由适配层或宿主提供实现。
 3. `approval-starter` 提供自动装配与模块元数据；宿主是否启用由是否引入 starter + `snail.approval.enabled` 控制。需在 W1 验证：Flowable 官方自动装配在 `enabled=false` 时可能仍会尝试创建引擎——若不能通过条件/排除关闭，则改为手动 `ProcessEngineConfiguration` 装配（依赖 `flowable-spring` 而非 Boot starter）或提供不引入 starter 的宿主打包约束，确保「不启用 = 不创建引擎、不建表、不启动作业线程」。
 4. 引擎事务数据源必须与审批平台表一致；**不得**把 Flowable 放在宿主主库而把平台表放另一个数据源（否则部署/发布/启动无法原子回滚）。
@@ -320,11 +329,11 @@ Flowable、bpmn-js、diagram-js 等均按各自开源许可证使用；前端移
 
 | 构件 | 位置 | 职责与依赖约束 |
 | --- | --- | --- |
-| `snail-erp-approval-api` | 现有模块 `.../snail-erp-approval-api` | `dto`（启动/办理/查询/视图）、`event`（审批事件与主题常量）、`facade`（`ApprovalFacade`、`ApprovalQueryFacade`）、`spi`（`ApprovalDirectoryPort`、`ApprovalBusinessDataPort`、`ApprovalFilePort`、`ApprovalNotificationPort`、`ApprovalEventDeliveryPort`、`ApprovalServiceHandler` 注册接口、`ApprovalIdentityPort`）；纯 Java，不使用 Flowable/MyBatis/Spring Web |
-| `snail-erp-approval-core` | 现有模块 `.../snail-erp-approval-core` | `application`（应用服务/事务边界）、`domain`（领域规则、枚举、台账与加签计划）、`infrastructure.flowable`（唯一 Flowable import 区：`ProcessEngineGateway`、`FlowableEngineConfig`、`BpmnSecurityValidator`、`BpmnKeyRewriter`、`ApprovalVariablePolicy`、`FlowableIdentityContext`、作业处理器）、`infrastructure.persistence`（平台表 PO/Mapper/Repository）、`infrastructure.integration`（Outbox/Webhook/通知/目录/文件 SPIs 默认实现）、`infrastructure.timer`（超时/补偿任务）、`config`（配置属性） |
-| `snail-erp-approval-starter` | 现有模块 `.../snail-erp-approval-starter` | `AutoConfiguration` 条件装配，注册核心 Bean、引擎、Flyway 迁移资源与 `snail-module.yml`；默认无业务耦合 |
-| `snail-erp-approval-client`（建议新增） | `snail-erp-approval` 下新增子模块 | 远程形态的 `ApprovalFacade` HTTP 实现（RestClient），依赖 `approval-api` 与 Spring Web；超时/幂等键透传/错误映射；业务服务在独立形态下引入 |
-| `snail-erp-approval-adapter-platform`（建议新增） | `snail-platform-support` 下新增子模块或并入 starter 的可选装配 | 平台身份/权限适配、IAM 用户/角色查询、HRM 组织/汇报只读适配、站内通知、邮件/短信 SPI 实现、文件 SPI；依赖平台对外 API，不依赖各业务 core |
+| `snail-erp-approval-api` | 现有模块 `.../snail-erp-approval-api` | `client`（统一合同 `ApprovalClient`、启动/撤回/终止命令、状态与结果视图）、`spi`（`ApprovalDirectoryPort`、`ApprovalBusinessDataPort`、`ApprovalFilePort`、`ApprovalNotificationPort`、`ApprovalEventDeliveryPort`、`ApprovalServiceHandler` 注册接口、`ApprovalIdentityPort`）；纯 Java，不使用 Flowable/MyBatis/Spring Web |
+| `snail-erp-approval-core` | 现有模块 `.../snail-erp-approval-core` | `application`（应用服务/事务边界）、`domain`（领域规则、枚举、台账与加签计划）、`infrastructure.flowable`（唯一 Flowable import 区：引擎网关、配置、BPMN 校验、变量策略、身份桥、作业处理器）、`infrastructure.persistence`（平台表 PO/Mapper/Repository；MyBatis-Plus）、`infrastructure.client`（LOCAL 本地适配）、`infrastructure.web`（REST 与内部集成端点）、`config`（配置属性）；Outbox/通知/目录等默认实现位于 application/infrastructure |
+| `snail-erp-approval-starter` | 现有模块 `.../snail-erp-approval-starter` | `AutoConfiguration` 条件装配，注册核心 Bean、引擎、Flowable 迁移资源与 `snail-module.yml`、平台表 Mapper 扫描定义；LOCAL 模式注册 `@Primary ApprovalClient` 本地适配；默认无业务耦合 |
+| `snail-erp-approval-client` | 现有模块 `.../snail-erp-approval-client` | 业务侧统一客户端自动装配：OpenFeign URL / SERVICE_NAME 两个远程客户端，统一包装为 `ApprovalClient`；透传认证、语言与追踪头，超时与错误码映射；依赖 `approval-api`、OpenFeign、平台 core；LoadBalancer 由 SERVICE_NAME 使用方提供 |
+| `snail-erp-approval-adapter-platform`（规划，未独立成模块） | `snail-platform-support` 下新增子模块或并入 starter 的可选装配 | 平台身份/权限、IAM 用户/角色与组织只读适配、通知/文件 SPI；当前代码的 IAM 目录回退查询直接位于审批 core 的 Repository，HRM/邮件/短信/文件等外部适配仍未实现 |
 | 独立应用 `snail-erp-app-approval`（建议新增） | `snail-platform-assembly/snail-erp-app-approval` | 独立 Flowable 流程服务进程：引入 starter + 平台安全/数据/装配、适配器、独立配置与 schema 迁移；不引任何业务模块 |
 | 前端（修改现有） | `snail-platform-frontends/platform-frontend-admin/src/views/approval/**` | 设计器、模型/模板、待办/已办/我发起/抄送、详情/轨迹、管理页；移动端在现有移动端工程新增审批页面 |
 | 测试/迁移资源 | `approval-core` 或 starter 的 `src/main/resources/db/migration/snail_erp_approval/` | Flowable 8.0.0 引擎表 DDL + 平台表 DDL，Flyway 版本化 |
@@ -350,7 +359,7 @@ com.snail.erp.approval
 
 - **自动配置禁用引擎自建表/自检/IDM/JPA**：`flowable.database-schema-update=false`、`flowable.check-process-definitions=false`、`flowable.idm.enabled=false`、`jpa-enabled=false`；引擎配置 Bean 声明依赖 Flyway 初始化，确保迁移先完成；`async-executor-activate=true`（定时器/异步任务需要），`async-history-executor-activate=false`（历史同步，保证轨迹立即可查），`history-level=audit`，`enable-safe-xml=true`，`definition-cache-limit` 按默认/调优。以上属性名以 Flowable 8 Spring Boot 实际配置为准，W1 用启动测试锁定。
 - **引擎 DDL**：从 Flowable 8.0.0 发行包/引擎资源提取 MySQL DDL，纳入 Flyway 版本脚本（参考项目 `snail-platform-backend/snail-platform-start/src/main/resources/db/migration/workflow/V3__init_workflow.sql` 含 ACT_/FLW_ 表可对照）；启动时执行 `FlowableSchemaCompatibilityChecker`（校验 `ACT_GE_PROPERTY` 版本与引擎常量一致），不匹配则拒绝启动并给出升级指引。后续升级 Flowable 必须同时提交 DDL 迁移与兼容性测试，禁止引擎运行中自动改表。
-- **单一网关**：`ProcessEngineGateway` 定义 deploy/undeploy/suspend/activate、start、complete/reject/stateChange、claim/transfer/delegate/resolve、terminate/withdraw、queryTodo/queryDone、getHistory/trace、nextNodes、jobs 等；所有 Flowable API 调用集中此层，application 层只依赖接口。网关不做业务事务声明（由应用服务 `@Transactional` 控制边界），不建 ACT_* Mapper、不拼引擎表 SQL。
+- **单一网关**：`ProcessEngineGateway` 定义 deploy/undeploy/suspend/activate、start、complete/reject/stateChange、claim/transfer/delegate/resolve、terminate/withdraw、queryTodo/queryDone、getHistory/trace、nextNodes、jobs 等；所有 Flowable API 调用集中此层，application 层只依赖接口。网关不做业务事务声明（由应用服务经 `store.inTx` 控制边界），不建 ACT_* Mapper、不拼引擎表 SQL。
 - **租户/身份**：Flowable 的 tenantId 由网关从安全上下文强制设置，绝不信任入参 tenant；操作人由应用层从 `PlatformPrincipal` 取，网关拒绝空操作人；异步 Job（定时器/超时）由系统上下文根据流程实例的租户设置 `TenantContext` 并在 finally 清理；不依赖 Flowable IDM 的 Security 上下文。
 - **异常映射**：Flowable 的 NotFound/IllegalArgument 类映射业务可读的 `ApprovalException`（404/409/400）；引擎内部错误映射 500 并记录 traceId；不把 Flowable 堆栈/内部 SQL 泄露给前端。
 - **事务一致性**：发布、启动、办理、撤回、终止等应用服务方法在本地事务内调用引擎并通过 MyBatis 写审批平台表/Outbox；引擎表与平台表同一数据源和事务管理器，任一失败整体回滚。单测/集成测试必须覆盖「引擎成功但平台写失败/反之」的原子性。
@@ -368,6 +377,7 @@ com.snail.erp.approval
 - 引擎表沿用 Flowable 默认名 `ACT_*`、`FLW_*`，与审批平台表同 schema；由 Flowable 负责运行时读写，平台代码只通过网关调用。禁止在其上建业务外键/触发器/自定义索引改动（除明确的性能索引评审后添加）。
 - 主键：平台表使用 `BIGINT`（雪花 ID）或 `VARCHAR(32)` 业务 ID，按平台现有约定；本文用 `id` 表示主键。通用审计字段：`created_at`、`created_by`、`updated_at`、`updated_by`；平台表带 `tenant_id`。
 - 所有时间存 UTC（DATETIME(3)），展示层按用户时区转换；`deleted` 仅模型/模板等可逻辑删除，台账、实例历史、Outbox 不物理删除（清理策略见 7.4）。
+- **持久化实现（V1.1）**：14 张平台表由审批 core 的 MyBatis-Plus PO（`infrastructure.persistence.po`）→ Mapper（`...mapper`，继承 `BaseMapper` 或带参数化注解 SQL 的查询 Mapper）→ Repository（`...repository`）访问；应用服务通过 Repository 读写，不直接使用 `JdbcTemplate` 或内嵌 SQL，PO 通过 `@NoAuditColumns` 适配平台审计拦截器。系统模板查询（`tenant_id=0`）与无租户上下文的后台 Outbox/超时扫描在 Mapper 方法上显式 `@InterceptorIgnore(tenantLine="true")`，SQL 仍逐项携带 `tenant_id` 条件并保留租户隔离测试。Flowable 的 `ACT_*`/`FLW_*` 表仍只通过 `infrastructure.flowable` 网关访问，不建平台 Mapper。
 
 #### 6.1.2 核心表
 
@@ -469,7 +479,7 @@ com.snail.erp.approval
 
 #### 6.4.2 发起流程
 
-1. 业务方（同 JVM 模块或远程服务/BFF）调用 `ApprovalFacade.start(ApprovalStartCommand)` 或 `POST /api/approval/instances`。
+1. 业务方（同 JVM 模块或远程服务/BFF）调用 `ApprovalClient.start(ApprovalStartCommand)` 或 `POST /api/approval/instances`。
 2. 应用层从安全上下文取租户、用户（不接受请求体中的租户/操作人）；校验业务类型与业务键非空、标题长度、变量策略、表单快照大小；校验模型/定义存在且处于可启动状态（最新已发布版本或指定版本）。
 3. 幂等与防重：若相同 `idempotency_key` 已成功返回原结果；若同租户同业务类型+业务键已有 RUNNING 实例，返回 409/现有实例信息（按合同约定，默认重复启动返回已存在实例信息并标记幂等，不重复创建）。
 4. 事务内：创建 `erp_approval_instance`（status=RUNNING，active_key=业务键，预生成平台实例 id）→ 调引擎 `startProcessInstanceByKeyAndTenantId`，以平台实例 id 作为 Flowable businessKey，注入保留变量（发起人、租户、实例 id）→ 回写 `process_instance_id` → 记录 `START` 台账 → 写 Outbox `approval.instance.started`。
@@ -586,17 +596,18 @@ com.snail.erp.approval
 #### 6.6.1 Java 合同（`approval-api`）
 
 ```java
-public interface ApprovalFacade {
+public interface ApprovalClient {
     ApprovalStartResult start(ApprovalStartCommand command);
-    void withdraw(ApprovalWithdrawCommand command);
+    ApprovalStatusView withdraw(ApprovalWithdrawCommand command);
     ApprovalStatusView status(String instanceId);
-    ApprovalTerminateResult terminate(ApprovalTerminateCommand command); // 业务取消/管理员终止
+    ApprovalStatusView terminate(ApprovalTerminateCommand command);
 }
 ```
 
-- `ApprovalStartCommand`：`businessType`、`businessKey`、`businessTitle`、`modelKey`（或显式 `definitionId`）、`idempotencyKey`、`variables`（受策略约束的 Map）、`formData`（可选）/`subjectSnapshot`（业务摘要快照，JSON，大小限制）、`callbackUrl`（可选，仅远程形态白名单/租户配置，不在请求里任意指定；远程回调地址由订阅注册表管理，避免 SSRF）。
-- `ApprovalStartResult`：`instanceId`、`processInstanceId`、`status`、`created`（是否新建/幂等命中）、当前节点/待办信息摘要（可选）。
-- `ApprovalStatusView`：平台台账快照（状态、终态原因、当前节点、发起人、起止时间）。
+- `ApprovalStartCommand`：`businessType`、`businessKey`、`businessTitle`、`modelKey`（或显式 `definitionId`）、`idempotencyKey`、`variables`（受策略约束的 Map）、`formData`（可选）、`subjectSnapshot`（业务摘要快照，大小受限）；租户与操作人由服务端安全上下文解析，不在命令中传递。
+- `ApprovalWithdrawCommand` / `ApprovalTerminateCommand`：`instanceId` + `reason`（终止原因必填）；`withdraw` 仅发起人可调用，`terminate` 需管理员权限或经审批服务端校验的业务取消入口。
+- `ApprovalStartResult`：`instanceId`、`processInstanceId`、`status`、`created`（是否新建/幂等命中）。
+- `ApprovalStatusView`：`instanceId`、`businessType`、`businessKey`、`status`、`statusReason`、`currentNodes`、`startUserId`、`startTime`、`endTime`（当前节点以逗号拼接展示）。
 - `ApprovalOutcome` 枚举：`APPROVED`、`REJECTED`、`WITHDRAWN`、`TERMINATED`；事件类型 `approval.instance.approved.v1` 等（及 started/returned/terminated），用信封承载 `eventId`、`tenantId`、`instanceId`、`businessType/businessKey`、`outcome`、`occurredAt`、`version`、`traceId`，不携带业务明细与敏感数据。
 - SPI：
   - `ApprovalIdentityPort`：当前操作人/租户/是否具备权限（嵌入由宿主提供；独立由安全上下文/远程令牌提供）；
@@ -606,8 +617,9 @@ public interface ApprovalFacade {
   - `ApprovalNotificationPort`：邮件/短信等外部通道发送；站内消息由审批服务内建；
   - `ApprovalEventDeliveryPort`：结果事件投递（本地/HTTP Webhook/未来 MQ）；
   - `ApprovalServiceHandler`：可注册的受控服务任务处理器（`handlerKey` ↔ bean），如 `httpCall`、`businessCallback`、`timeoutAction` 等。
-- 业务接入步骤（嵌入）：业务模块可订阅本地审批事件（Spring `@EventListener`/平台事件）或实现回调 Bean；业务事务提交后调用 `ApprovalFacade.start`（或先落业务本地 outbox 投递，保证最终可重试）；消费终态事件时幂等处理（以 `eventId`/业务状态机判断），不得回写审批表。业务取消：业务侧调用 `terminate`（提供业务签名/权限）并写原因。
-- 业务接入步骤（独立）：业务服务依赖 `snail-erp-approval-client`，配置审批服务地址/服务身份；`ApprovalClient` 序列化同一 DTO 调 REST；结果事件由业务方提供受鉴权的回调端点并在审批侧订阅注册（`erp_approval_subscription` 或配置），审批 Outbox 中继 POST 回调；回调验签（HMAC-SHA256 + timestamp + eventId）并幂等去重；失败按退避重试、超过阈值转 DEAD 并可在管理端重试/查日志。业务→审批调用的失败补偿由业务方重试（使用相同 idempotencyKey）；审批侧保证幂等。
+- 业务接入步骤（LOCAL 嵌入）：业务模块引入审批 starter 并保持 `snail.approval.integration.mode=LOCAL`，直接注入 `ApprovalClient`（由 starter 注册的本地适配器实现，委托 `ApprovalInstanceService`）；业务事务提交后调用 `ApprovalClient.start`（或先落业务本地 outbox 投递，保证最终可重试）；可订阅本地审批事件；消费终态事件时以 `eventId`/业务状态机幂等处理，不得回写审批表。业务取消调用 `terminate` 并写原因，审批服务端校验权限。
+- 业务接入步骤（独立 / 远程）：业务服务依赖 `snail-erp-approval-api` + `snail-erp-approval-client`（不引入 starter、不携带 Flowable）。`mode=URL` 配置 `snail.approval.integration.url`；`mode=SERVICE_NAME` 配置 `service-name`（默认 `snail-erp-approval`）并由宿主提供 Service Discovery 与 Spring Cloud LoadBalancer。client 注册 `ApprovalUrlFeignClient` 或 `ApprovalServiceNameFeignClient`，统一包装为 `ApprovalClient`，OpenFeign 调用内部端点 `/api/approval/integration/instances/start|withdraw|{instanceId}/status|terminate`；透传 `Authorization`、`Accept-Language`、`X-Request-Id`、`X-Trace-Id`、`traceparent`，连接/读取超时默认 2000/5000ms，HTTP 400/401/403/404/409/429 映射业务异常，其余映射 `SERVICE_UNAVAILABLE`。结果事件的生产级 Webhook 订阅/签名与业务回调仍需按生产要求补齐（见开发计划偏差）；业务→审批调用的失败补偿由业务方使用相同 `idempotencyKey` 重试，审批侧保证幂等。
+- 安全边界：LOCAL 与远程适配器都不提供 `ApprovalFacade`；业务服务不得直接调用审批表或 Flowable 表。集成端点的租户、操作人与权限由审批服务端鉴权上下文与业务校验决定（`start` 校验 `erp:approval:instance:start`，`withdraw` 校验发起人身份，`terminate` 校验管理员权限，`status` 校验参与者/管理权限）。
 
 #### 6.6.2 REST API（管理端/业务/BFF 可用，前缀 `/api/approval`，最终以 BFF/网关路由约定为准）
 
@@ -686,6 +698,10 @@ public interface ApprovalFacade {
 | 属性 | 说明 | 默认/建议 |
 | --- | --- | --- |
 | `snail.approval.enabled` | 是否启用审批模块自动装配（嵌入） | 显式引入 starter 时 `true`；关闭不得创建引擎/作业 |
+| `snail.approval.integration.mode` | 业务统一客户端 `ApprovalClient` 的集成模式 | `LOCAL`（默认）/ `URL` / `SERVICE_NAME`；LOCAL 由 starter 注册本地适配 |
+| `snail.approval.integration.url` | URL 模式审批服务基地址 | 仅 `mode=URL` 使用，例如 `http://127.0.0.1:8090` |
+| `snail.approval.integration.service-name` | 服务名模式注册中心服务名 | 默认 `snail-erp-approval`；仅 `mode=SERVICE_NAME` 使用，需宿主提供 Spring Cloud LoadBalancer |
+| `snail.approval.integration.connect-timeout-ms` / `read-timeout-ms` | OpenFeign 连接/读取超时 | 默认 2000 / 5000 ms |
 | `snail.approval.deploy-mode` | `embedded` / `standalone`（决定默认客户端/事件投递/身份适配） | 按启动工程显式配置 |
 | `snail.approval.datasource.*` / 模块 schema | 审批数据源/schema；引擎与平台表共用 | `snail_erp_approval` |
 | `snail.approval.definition.max-bytes` / `max-elements` | BPMN 校验限制 | 2MB / 300（可调） |
@@ -704,7 +720,7 @@ public interface ApprovalFacade {
 1. 宿主 POM 增加 `snail-erp-approval-starter`（传递 core/api），BOM 加 Flowable 8.0.0 管理；宿主数据源需能访问审批 schema；平台模块装配按既有 `snail-module.yml` 机制加载 `id: snail-erp-approval`、`schemas: [snail_erp_approval]`、`migrations: classpath:db/migration/snail_erp_approval`。
 2. 应用配置 `snail.approval.enabled=true`、deploy-mode=embedded；若为每模块独立数据源，则审批模块数据源指向含引擎表与平台表的同一 schema；Flowable 引擎依赖 Flyway。
 3. 启动顺序：配置校验 → Flyway 迁移（创建引擎表+平台表）→ Flowable Schema 兼容检查 → 构建 ProcessEngine/Async Executor → 启动 Outbox 中继/定时补偿 → 发布本地 API Bean。
-4. 业务模块只调 `ApprovalFacade`/订阅事件；不引 Flowable；不建审批表；不分享事务。
+4. 业务模块只调 `ApprovalClient`（LOCAL 本地适配或 URL/SERVICE_NAME 远程 OpenFeign）/订阅事件；不引 Flowable；不建审批表；不分享事务。
 5. 关闭/停用：`snail.approval.enabled=false` 时审批 Bean/引擎/作业/迁移全部不生效（迁移跟随模块元数据是否装载）；宿主不引入 starter 则不加载审批依赖。
 
 #### 6.8.3 独立形态（`snail-erp-app-approval`）
@@ -724,7 +740,7 @@ public interface ApprovalFacade {
 
 - **存量**：审批模块为占位无自研数据，新建 schema 与表；Flyway 从空库顺序执行（V1 引擎 DDL、V2 平台表 DDL、后续增量）。上线前在预生产用生产同版本 MySQL 8.x 演练迁移耗时/锁表。
 - **Flowable 升级**：单独版本任务：拿目标版本 DDL 生成 Flyway 增量 → 兼容性测试（核心流程、会签、迁移、作业）→ 预发布 → 发布；引擎版与 DDL 校验失败会拒绝启动，回滚先回退应用并保持数据库向后兼容（DDL 只做加法；破坏性变更需独立升级窗口与备份）。禁止在启动时开启自动 schema 更新。
-- **API/事件兼容**：REST 与事件 DTO 以字段追加为主；事件带 `event_version`/主题 `v1`；破坏性变更升 `v2`，旧版保留至少一个发布周期；`ApprovalFacade` 作为业务内嵌 Java 合同，变更需评审影响清单。
+- **API/事件兼容**：REST 与事件 DTO 以字段追加为主；事件带 `event_version`/主题 `v1`；破坏性变更升 `v2`，旧版保留至少一个发布周期；`ApprovalClient` 作为业务统一 Java 合同，变更需评审影响清单并同步 LOCAL 适配器与 OpenFeign 客户端。
 - **流程定义兼容**：发布只新增版本；在途按原定义；停用/恢复不影响在途；迁移工具需校验节点映射，失败不改实例，支持干跑。
 - **回滚**：应用回滚依赖数据库迁移向后兼容；如果新版本写了旧版不识别的数据，旧版只读展示可接受；发布回滚以停用新版本/恢复旧版本启动为主（Flowable 版本按 key 递增，不删除定义）；数据恢复用备份（文档化 RPO/RTO 目标待确认）。
 - **兼容性验证清单**（W1 必过）：Boot 4.1.3 + Flowable 8.0.0 启动；MyBatis-Plus 与 Flowable 共存事务；Flyway 12.4.0 执行引擎 DDL；`enabled=false` 不建引擎（或给出替代装配）；嵌入式与独立两种启动；Java 21 编译运行。
@@ -801,7 +817,7 @@ public interface ApprovalFacade {
 
 - 必须先完成：3.5 H01~H10 拍板（至少 H01/H03/H06/H07/H08/H10 在对应波次前确认）；02 需求基线补齐/确认；W1 兼容性验证通过。
 - 模块/包结构按 5.3；接口按 6.6；表按 6.1；安全按 6.3/6.7；前端按 6.5。
-- 关键待实现接口（建议命名）：`ProcessEngineGateway`、`BpmnSecurityValidator`、`BpmnKeyRewriter`、`ApprovalVariablePolicy`、`FlowableIdentityContext`、`ApprovalInstanceService`、`ApprovalTaskService`、`AdhocSignService`、`ApprovalModelService`、`ApprovalOutboxRelay`、`ApprovalNotificationService`、`ApprovalDirectoryPort` 适配器、`ApprovalClient`（远程）、`ApprovalFacade` 本地实现。
+- 关键接口与实现：`ProcessEngineGateway`、`BpmnSecurityValidator`、`BpmnKeyRewriter`、`ApprovalVariablePolicy`、`FlowableIdentityContext`、`ApprovalInstanceService`、`ApprovalTaskService`、`AdhocSignService`、`ApprovalModelService`、`ApprovalOutboxService`/中继、`ApprovalDirectoryService`、api 的 `ApprovalClient`、starter 的 `ApprovalLocalClientAdapter`、client 的 `ApprovalUrlFeignClient`/`ApprovalServiceNameFeignClient`/`FeignApprovalClientAdapter`。
 - 禁止项（开发必须遵守）：不得在 `approval` 之外的业务模块 import Flowable；不得在 application 层直连 `ACT_*`；不得用前端校验替代服务端；不得把租户/操作人从请求体直接信任；不得在事务内同步调用外部 HTTP/邮件/短信/Webhook；不得在日志输出令牌/密钥/完整敏感表单；不得新增未经批准的 MQ/脚本引擎依赖。
 
 ### 8.4 06 测试用例点（摘要，后续 06 展开）

@@ -1,7 +1,7 @@
 package com.snail.erp.approval.application;
 
 import com.snail.erp.approval.infrastructure.flowable.ApprovalEngineGateway;
-import java.sql.Timestamp;
+import com.snail.erp.approval.infrastructure.persistence.repository.ApprovalCcRepository;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -16,19 +16,20 @@ import org.springframework.stereotype.Service;
 @Service
 public class ApprovalCcService {
 
-    private final ApprovalJdbc store;
     private final ApprovalEngineGateway gateway;
     private final ApprovalDirectoryService directory;
     private final ApprovalOutboxService outbox;
     private final ObjectProvider<ApprovalAutomationService> automationProvider;
+    private final ApprovalCcRepository ccRepository;
 
-    public ApprovalCcService(ApprovalJdbc store, ApprovalEngineGateway gateway, ApprovalDirectoryService directory,
-                             ApprovalOutboxService outbox, ObjectProvider<ApprovalAutomationService> automationProvider) {
-        this.store = store;
+    public ApprovalCcService(ApprovalEngineGateway gateway, ApprovalDirectoryService directory,
+                             ApprovalOutboxService outbox, ObjectProvider<ApprovalAutomationService> automationProvider,
+                             ApprovalCcRepository ccRepository) {
         this.gateway = gateway;
         this.directory = directory;
         this.outbox = outbox;
         this.automationProvider = automationProvider;
+        this.ccRepository = ccRepository;
     }
 
     /** 为当前活动用户任务应用抄送配置；重复调用不会重复写抄送或通知。 */
@@ -57,15 +58,9 @@ public class ApprovalCcService {
             for (Map.Entry<String, String> recipient : recipients.entrySet()) {
                 String userId = recipient.getKey();
                 String userName = recipient.getValue();
-                Long exists = store.jdbc().queryForObject(
-                        "SELECT COUNT(*) FROM erp_approval_cc WHERE tenant_id = ? AND instance_id = ? AND user_id = ? AND node_key = ?",
-                        Long.class, tenantId, instanceId, userId, nodeKey);
-                if (exists == null || exists == 0) {
-                    store.jdbc().update(
-                            "INSERT INTO erp_approval_cc (id, tenant_id, instance_id, user_id, user_name, node_key, created_at) "
-                                    + "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                            ApprovalIds.next(), tenantId, instanceId, userId, userName, nodeKey,
-                            Timestamp.valueOf(LocalDateTime.now()));
+                if (!ccRepository.exists(tenantId, instanceId, userId, nodeKey)) {
+                    ccRepository.insert(ApprovalIds.next(), tenantId, instanceId, userId, userName, nodeKey,
+                            LocalDateTime.now());
                 }
                 outbox.notify(tenantId, userId, "CC", "抄送审批：" + task.get("name"),
                         "您收到一条审批抄送", "INSTANCE", String.valueOf(instanceId),

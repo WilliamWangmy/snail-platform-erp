@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.snail</groupId>
+        <artifactId>snail-erp-approval</artifactId>
+        <version>${snail.erp.approval.version}</version>
+    </parent>
+    <artifactId>snail-erp-approval-client</artifactId>
+    <packaging>jar</packaging>
+    <name>snail-erp-approval-client</name>
+    <description>审批业务客户端：OpenFeign 服务名/URL 与本地路由</description>
+    <dependencies>
+        <dependency>
+            <groupId>com.snail</groupId>
+            <artifactId>snail-erp-approval-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.snail</groupId>
+            <artifactId>snail-platform-framework-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.cloud</groupId>
+            <artifactId>spring-cloud-starter-openfeign</artifactId>
+        </dependency>
+        <!--
+          SERVICE_NAME 模式由宿主 / 独立部署应用提供 Spring Cloud LoadBalancer
+          （spring-cloud-starter-loadbalancer）。客户端模块不强制捆绑该实现，避免
+          嵌入本地模式的应用被迫引入服务发现依赖；缺少实现时自动配置会快速失败。
+        -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-autoconfigure</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-web</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>jakarta.servlet</groupId>
+            <artifactId>jakarta.servlet-api</artifactId>
+            <version>6.0.0</version>
+            <scope>provided</scope>
+        </dependency>
+    </dependencies>
+</project>

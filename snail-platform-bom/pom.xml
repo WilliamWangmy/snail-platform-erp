@@ -665,6 +665,13 @@
                 <version>${snail.erp.approval.version}</version>
             </dependency>
 
+            <!-- 审批业务客户端：OpenFeign 服务名/URL 与本地路由 -->
+            <dependency>
+                <groupId>com.snail</groupId>
+                <artifactId>snail-erp-approval-client</artifactId>
+                <version>${snail.erp.approval.version}</version>
+            </dependency>
+
             <!-- 审批工作流 Starter：Spring Boot 自动装配 -->
             <dependency>
                 <groupId>com.snail</groupId>

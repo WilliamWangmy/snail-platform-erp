@@ -4,9 +4,10 @@ import com.snail.erp.approval.api.event.ApprovalEvent;
 import com.snail.erp.approval.api.event.ApprovalOutcome;
 import com.snail.erp.approval.api.spi.ApprovalEventDeliveryPort;
 import com.snail.erp.approval.api.spi.ApprovalNotificationPort;
+import com.snail.erp.approval.infrastructure.persistence.repository.ApprovalOutboxNotificationRepository;
+import com.snail.erp.approval.infrastructure.persistence.repository.ApprovalOutboxRepository;
 import com.snail.platform.framework.core.error.BizException;
 import com.snail.platform.framework.core.util.JsonUtils;
-import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -23,13 +24,19 @@ public class ApprovalOutboxService {
     private static final int LEASE_SECONDS = 60;
 
     private final ApprovalJdbc store;
+    private final ApprovalOutboxRepository outboxRepository;
+    private final ApprovalOutboxNotificationRepository notificationRepository;
     private final ObjectProvider<List<ApprovalEventDeliveryPort>> deliveryPorts;
     private final ObjectProvider<List<ApprovalNotificationPort>> notificationPorts;
 
     public ApprovalOutboxService(ApprovalJdbc store,
+                                 ApprovalOutboxRepository outboxRepository,
+                                 ApprovalOutboxNotificationRepository notificationRepository,
                                  ObjectProvider<List<ApprovalEventDeliveryPort>> deliveryPorts,
                                  ObjectProvider<List<ApprovalNotificationPort>> notificationPorts) {
         this.store = store;
+        this.outboxRepository = outboxRepository;
+        this.notificationRepository = notificationRepository;
         this.deliveryPorts = deliveryPorts;
         this.notificationPorts = notificationPorts;
     }
@@ -47,11 +54,8 @@ public class ApprovalOutboxService {
         envelope.put("traceId", payload.get("traceId"));
         envelope.put("occurredAt", Instant.now().toString());
         envelope.put("payload", payload);
-        store.jdbc().update(
-                "INSERT INTO erp_approval_outbox_event (id, tenant_id, event_id, event_type, event_version, aggregate_type, "
-                        + "aggregate_id, payload_json, status, retry_count, created_at) VALUES (?, ?, ?, ?, 1, ?, ?, ?, 'NEW', 0, ?)",
-                ApprovalIds.next(), tenantId, eventId, eventType, aggregateType, aggregateId,
-                JsonUtils.toJson(envelope), Timestamp.valueOf(LocalDateTime.now()));
+        outboxRepository.insertEvent(ApprovalIds.next(), tenantId, eventId, eventType, 1, aggregateType, aggregateId,
+                JsonUtils.toJson(envelope), "NEW", 0, LocalDateTime.now());
         return eventId;
     }
 
@@ -61,32 +65,23 @@ public class ApprovalOutboxService {
         if (userId == null || userId.isBlank()) {
             return;
         }
-        Long exists = dedupKey == null ? 0L : store.jdbc().queryForObject(
-                "SELECT COUNT(*) FROM erp_approval_notification WHERE tenant_id = ? AND dedup_key = ?",
-                Long.class, tenantId, dedupKey);
-        if (exists != null && exists > 0) {
+        if (dedupKey != null && notificationRepository.existsByDedupKey(tenantId, dedupKey)) {
             return;
         }
-        store.jdbc().update(
-                "INSERT INTO erp_approval_notification (id, tenant_id, user_id, channel, type, title, content, ref_type, "
-                        + "ref_id, status, retry_count, dedup_key, created_at) VALUES (?, ?, ?, 'IN_APP', ?, ?, ?, ?, ?, 'PENDING', 0, ?, ?)",
-                ApprovalIds.next(), tenantId, userId, type, title, content, refType, refId, dedupKey,
-                Timestamp.valueOf(LocalDateTime.now()));
+        notificationRepository.insertNotification(ApprovalIds.next(), tenantId, userId, "IN_APP", type, title,
+                content, refType, refId, "PENDING", 0, dedupKey, LocalDateTime.now());
     }
 
     /** 管理员强制重试 Outbox 事件并同步投递一次。 */
     public Map<String, Object> retry(long id) {
         long tenantId = store.tenantId();
-        Map<String, Object> row = loadInTenant(id, tenantId);
+        Map<String, Object> row = outboxRepository.findByIdAndTenant(id, tenantId);
         if (row == null) {
             throw BizException.notFound("approval.error.outbox_not_found");
         }
         String owner = UUID.randomUUID().toString();
         LocalDateTime now = LocalDateTime.now();
-        int claimed = store.jdbc().update(
-                "UPDATE erp_approval_outbox_event SET status = 'PROCESSING', lease_owner = ?, lease_until = ?, next_retry_at = NULL "
-                        + "WHERE id = ? AND tenant_id = ? AND (status <> 'PROCESSING' OR lease_until IS NULL OR lease_until < ?)",
-                owner, Timestamp.valueOf(now.plusSeconds(LEASE_SECONDS)), id, tenantId, Timestamp.valueOf(now));
+        int claimed = outboxRepository.claimForRetry(id, tenantId, owner, now.plusSeconds(LEASE_SECONDS), now);
         if (claimed == 0) {
             throw BizException.conflict("approval.error.outbox_processing");
         }
@@ -96,23 +91,16 @@ public class ApprovalOutboxService {
     /** 定时任务处理到期的 Outbox 事件，租约避免多实例重复投递。 */
     public int relayOutbox() {
         LocalDateTime now = LocalDateTime.now();
-        List<Long> ids = store.jdbc().queryForList(
-                "SELECT id FROM erp_approval_outbox_event WHERE "
-                        + "((status IN ('NEW','FAILED') AND (next_retry_at IS NULL OR next_retry_at <= ?)) "
-                        + "OR (status = 'PROCESSING' AND lease_until < ?)) ORDER BY created_at LIMIT 50",
-                Long.class, Timestamp.valueOf(now), Timestamp.valueOf(now));
+        List<Long> ids = outboxRepository.findDueEventIds(now);
         int processed = 0;
         for (Long id : ids) {
-            Map<String, Object> row = load(id);
+            Map<String, Object> row = outboxRepository.findById(id);
             if (row == null) {
                 continue;
             }
+            long tenantId = ((Number) row.get("tenantId")).longValue();
             String owner = UUID.randomUUID().toString();
-            int claimed = store.jdbc().update(
-                    "UPDATE erp_approval_outbox_event SET status = 'PROCESSING', lease_owner = ?, lease_until = ? WHERE id = ? "
-                            + "AND (((status IN ('NEW','FAILED')) AND (next_retry_at IS NULL OR next_retry_at <= ?)) "
-                            + "OR (status = 'PROCESSING' AND lease_until < ?))",
-                    owner, Timestamp.valueOf(now.plusSeconds(LEASE_SECONDS)), id, Timestamp.valueOf(now), Timestamp.valueOf(now));
+            int claimed = outboxRepository.claimForRelay(id, tenantId, owner, now.plusSeconds(LEASE_SECONDS), now);
             if (claimed == 1) {
                 deliver(id, row, owner);
                 processed++;
@@ -123,13 +111,11 @@ public class ApprovalOutboxService {
 
     /** 站内消息直接视为已投递，外部通道经 SPI 发送，失败按次数退避。 */
     public int relayNotifications() {
-        List<Map<String, Object>> rows = store.jdbc().query(
-                "SELECT id, tenant_id AS tenantId, user_id AS userId, channel, title, content, retry_count AS retryCount "
-                        + "FROM erp_approval_notification WHERE status = 'PENDING' AND retry_count < ? ORDER BY created_at LIMIT 50",
-                ApprovalRows::map, MAX_RETRIES);
+        List<Map<String, Object>> rows = notificationRepository.findPendingForRelay(MAX_RETRIES);
         int processed = 0;
         for (Map<String, Object> row : rows) {
             long id = ((Number) row.get("id")).longValue();
+            long tenantId = ((Number) row.get("tenantId")).longValue();
             String channel = String.valueOf(row.get("channel"));
             boolean success = false;
             if ("IN_APP".equalsIgnoreCase(channel)) {
@@ -150,36 +136,19 @@ public class ApprovalOutboxService {
                 }
             }
             if (success) {
-                store.jdbc().update("UPDATE erp_approval_notification SET status = 'SENT', sent_at = ? WHERE id = ? AND status = 'PENDING'",
-                        Timestamp.valueOf(LocalDateTime.now()), id);
+                notificationRepository.markSent(id, tenantId, LocalDateTime.now());
             } else {
                 int retries = ((Number) row.get("retryCount")).intValue() + 1;
-                store.jdbc().update("UPDATE erp_approval_notification SET status = ?, retry_count = ? WHERE id = ? AND status = 'PENDING'",
-                        retries >= MAX_RETRIES ? "DEAD" : "PENDING", retries, id);
+                notificationRepository.markFailed(id, tenantId,
+                        retries >= MAX_RETRIES ? "DEAD" : "PENDING", retries);
             }
             processed++;
         }
         return processed;
     }
 
-    private Map<String, Object> load(long id) {
-        return store.jdbc().query(
-                "SELECT id, tenant_id AS tenantId, event_id AS eventId, event_type AS eventType, "
-                        + "aggregate_type AS aggregateType, aggregate_id AS aggregateId, payload_json AS payloadJson, "
-                        + "status, retry_count AS retryCount FROM erp_approval_outbox_event WHERE id = ?",
-                ApprovalRows::map, id).stream().findFirst().orElse(null);
-    }
-
-    private Map<String, Object> loadInTenant(long id, long tenantId) {
-        return store.jdbc().query(
-                "SELECT id, tenant_id AS tenantId, event_id AS eventId, event_type AS eventType, "
-                        + "aggregate_type AS aggregateType, aggregate_id AS aggregateId, payload_json AS payloadJson, "
-                        + "status, retry_count AS retryCount FROM erp_approval_outbox_event"
-                        + " WHERE id = ? AND tenant_id = ?",
-                ApprovalRows::map, id, tenantId).stream().findFirst().orElse(null);
-    }
-
     private Map<String, Object> deliver(long id, Map<String, Object> row, String owner) {
+        long tenantId = ((Number) row.get("tenantId")).longValue();
         try {
             @SuppressWarnings("unchecked")
             Map<String, Object> envelope = JsonUtils.fromJson(String.valueOf(row.get("payloadJson")), Map.class);
@@ -202,10 +171,7 @@ public class ApprovalOutboxService {
                     port.deliver(event);
                 }
             }
-            store.jdbc().update(
-                    "UPDATE erp_approval_outbox_event SET status = 'SENT', sent_at = ?, next_retry_at = NULL, lease_owner = NULL, "
-                            + "lease_until = NULL, last_error = NULL WHERE id = ? AND lease_owner = ?",
-                    Timestamp.valueOf(LocalDateTime.now()), id, owner);
+            outboxRepository.markSent(id, tenantId, owner, LocalDateTime.now());
             row.put("status", "SENT");
             row.put("lastError", null);
         } catch (Exception ex) {
@@ -215,11 +181,9 @@ public class ApprovalOutboxService {
             if (error.length() > 2000) {
                 error = error.substring(0, 2000);
             }
-            store.jdbc().update(
-                    "UPDATE erp_approval_outbox_event SET status = ?, retry_count = ?, next_retry_at = ?, lease_owner = NULL, "
-                            + "lease_until = NULL, last_error = ? WHERE id = ? AND lease_owner = ?",
-                    retries >= MAX_RETRIES ? "DEAD" : "FAILED", retries, Timestamp.valueOf(next), error, id, owner);
-            row.put("status", retries >= MAX_RETRIES ? "DEAD" : "FAILED");
+            String status = retries >= MAX_RETRIES ? "DEAD" : "FAILED";
+            outboxRepository.markFailed(id, tenantId, owner, status, retries, next, error);
+            row.put("status", status);
             row.put("retryCount", retries);
             row.put("lastError", error);
         }

@@ -2,13 +2,12 @@ package com.snail.erp.approval.application;
 
 import com.snail.erp.approval.infrastructure.flowable.ApprovalEngineGateway;
 import com.snail.erp.approval.infrastructure.flowable.ApprovalBpmnDeployTransformer;
+import com.snail.erp.approval.infrastructure.persistence.repository.ApprovalModelRepository;
 import com.snail.platform.framework.core.error.BizException;
 import com.snail.platform.framework.core.util.JsonUtils;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
-import java.sql.Timestamp;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -23,13 +22,15 @@ public class ApprovalModelService {
     private static final Pattern KEY = Pattern.compile("[A-Za-z][A-Za-z0-9_-]{1,63}");
 
     private final ApprovalJdbc store;
+    private final ApprovalModelRepository repository;
     private final ApprovalBpmnValidator validator;
     private final ApprovalEngineGateway gateway;
     private final ApprovalBpmnDeployTransformer deployTransformer;
 
-    public ApprovalModelService(ApprovalJdbc store, ApprovalBpmnValidator validator, ApprovalEngineGateway gateway,
-                                ApprovalBpmnDeployTransformer deployTransformer) {
+    public ApprovalModelService(ApprovalJdbc store, ApprovalModelRepository repository, ApprovalBpmnValidator validator,
+                                ApprovalEngineGateway gateway, ApprovalBpmnDeployTransformer deployTransformer) {
         this.store = store;
+        this.repository = repository;
         this.validator = validator;
         this.gateway = gateway;
         this.deployTransformer = deployTransformer;
@@ -41,28 +42,9 @@ public class ApprovalModelService {
         long tenantId = store.tenantId();
         int pageNo = Math.max(page, 1);
         int pageSize = Math.min(Math.max(size, 1), 100);
-        StringBuilder where = new StringBuilder(" WHERE tenant_id = ? AND deleted = 0");
-        List<Object> args = new ArrayList<>();
-        args.add(tenantId);
-        if (keyword != null && !keyword.isBlank()) {
-            where.append(" AND (name LIKE ? OR model_key LIKE ?)");
-            args.add("%" + keyword + "%");
-            args.add("%" + keyword + "%");
-        }
-        if (status != null && !status.isBlank()) {
-            where.append(" AND status = ?");
-            args.add(status);
-        }
-        Long total = store.jdbc().queryForObject("SELECT COUNT(*) FROM erp_approval_model" + where, Long.class, args.toArray());
-        List<Object> pageArgs = new ArrayList<>(args);
-        pageArgs.add(pageSize);
-        pageArgs.add((pageNo - 1) * pageSize);
-        List<Map<String, Object>> items = store.jdbc().query(
-                "SELECT id, tenant_id AS tenantId, model_key AS modelKey, name, category, description, status, "
-                        + "current_definition_id AS currentDefinitionId, version_lock AS versionLock, "
-                        + "created_by AS createdBy, created_at AS createdAt, updated_by AS updatedBy, updated_at AS updatedAt "
-                        + "FROM erp_approval_model" + where + " ORDER BY updated_at DESC LIMIT ? OFFSET ?",
-                ApprovalRows::map, pageArgs.toArray());
+        Long total = repository.countModels(tenantId, keyword, status);
+        List<Map<String, Object>> items = repository.listModels(tenantId, keyword, status, pageSize,
+                (long) (pageNo - 1) * pageSize);
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("items", items);
         result.put("total", total == null ? 0 : total);
@@ -74,14 +56,7 @@ public class ApprovalModelService {
     /** 模型详情（含草稿）。 */
     public Map<String, Object> detail(long id) {
         store.requirePermission("erp:approval:model:read");
-        Map<String, Object> row = store.jdbc().query(
-                "SELECT id, tenant_id AS tenantId, model_key AS modelKey, name, category, description, status, "
-                        + "current_definition_id AS currentDefinitionId, draft_bpmn_xml AS draftBpmnXml, "
-                        + "draft_form_schema_json AS draftFormSchemaJson, form_schema_json AS formSchemaJson, "
-                        + "version_lock AS versionLock, created_by AS createdBy, created_at AS createdAt, "
-                        + "updated_by AS updatedBy, updated_at AS updatedAt FROM erp_approval_model "
-                        + "WHERE id = ? AND tenant_id = ? AND deleted = 0",
-                ApprovalRows::map, id, store.tenantId()).stream().findFirst().orElse(null);
+        Map<String, Object> row = repository.findModelDetail(store.tenantId(), id);
         if (row == null) {
             throw BizException.notFound("approval.error.model_not_found");
         }
@@ -105,11 +80,7 @@ public class ApprovalModelService {
         String category = optionalText(input.get("category"));
         String templateKey = optionalText(input.get("templateKey"));
         if (templateKey != null) {
-            Map<String, Object> template = store.jdbc().query(
-                    "SELECT bpmn_xml AS bpmnXml, form_schema_json AS formSchemaJson, category "
-                            + "FROM erp_approval_template WHERE template_key = ? AND tenant_id IN (0, ?) "
-                            + "AND deleted = 0 AND status = 'ACTIVE' ORDER BY tenant_id DESC, version_no DESC LIMIT 1",
-                    ApprovalRows::map, templateKey, tenantId).stream().findFirst().orElse(null);
+            Map<String, Object> template = repository.findActiveTemplate(tenantId, templateKey);
             if (template == null) {
                 throw BizException.notFound("approval.error.template_not_found");
             }
@@ -126,21 +97,15 @@ public class ApprovalModelService {
         if (xml != null) {
             validator.validate(xml);
         }
-        Long exists = store.jdbc().queryForObject(
-                "SELECT COUNT(*) FROM erp_approval_model WHERE tenant_id = ? AND model_key = ?",
-                Long.class, tenantId, modelKey);
+        Long exists = repository.countByModelKey(tenantId, modelKey);
         if (exists != null && exists > 0) {
             throw BizException.conflict("approval.error.model_key_exists");
         }
         long id = ApprovalIds.next();
         LocalDateTime now = LocalDateTime.now();
-        store.jdbc().update(
-                "INSERT INTO erp_approval_model (id, tenant_id, model_key, name, category, description, status, "
-                        + "draft_bpmn_xml, draft_form_schema_json, version_lock, created_by, created_at, updated_by, updated_at, deleted) "
-                        + "VALUES (?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, 0, ?, ?, ?, ?, 0)",
-                id, tenantId, modelKey, name, category, optionalText(input.get("description")),
+        repository.insertModel(id, tenantId, modelKey, name, category, optionalText(input.get("description")),
                 xml == null ? defaultDraftXml(modelKey, name) : xml, formSchema,
-                store.numericUserId(), Timestamp.valueOf(now), store.numericUserId(), Timestamp.valueOf(now));
+                store.numericUserId(), now);
         return detail(id);
     }
 
@@ -156,14 +121,10 @@ public class ApprovalModelService {
         if (xml != null) {
             validator.validate(xml);
         }
-        int updated = store.jdbc().update(
-                "UPDATE erp_approval_model SET name = COALESCE(?, name), category = COALESCE(?, category), "
-                        + "description = COALESCE(?, description), draft_bpmn_xml = COALESCE(?, draft_bpmn_xml), "
-                        + "draft_form_schema_json = COALESCE(?, draft_form_schema_json), version_lock = version_lock + 1, "
-                        + "updated_by = ?, updated_at = ? WHERE id = ? AND tenant_id = ? AND deleted = 0 AND version_lock = ?",
+        int updated = repository.updateDraft(id, tenantId,
                 optionalText(input.get("name")), optionalText(input.get("category")), optionalText(input.get("description")),
-                xml, optionalText(input.get("draftFormSchemaJson")), store.numericUserId(), Timestamp.valueOf(LocalDateTime.now()),
-                id, tenantId, number(current.get("versionLock")));
+                xml, optionalText(input.get("draftFormSchemaJson")), store.numericUserId(), LocalDateTime.now(),
+                number(current.get("versionLock")));
         if (updated == 0) {
             throw BizException.conflict("approval.error.version_conflict");
         }
@@ -200,27 +161,17 @@ public class ApprovalModelService {
                 ? String.valueOf(input.get("formSchemaJson")) : (String) model.get("draftFormSchemaJson");
         final String publishXml = validXml;
         return store.inTx(() -> {
-            Integer maxVersion = store.jdbc().queryForObject(
-                    "SELECT COALESCE(MAX(version_no), 0) FROM erp_approval_definition WHERE tenant_id = ? AND model_id = ?",
-                    Integer.class, tenantId, id);
+            Integer maxVersion = repository.selectMaxDefinitionVersion(tenantId, id);
             int version = (maxVersion == null ? 0 : maxVersion) + 1;
             long definitionId = ApprovalIds.next();
             String modelKey = (String) model.get("modelKey");
             String name = (String) model.get("name");
             Map<String, String> deployed = gateway.deploy(tenantId, modelKey, name, deployXml);
             LocalDateTime now = LocalDateTime.now();
-            store.jdbc().update(
-                    "INSERT INTO erp_approval_definition (id, tenant_id, model_id, model_key, process_definition_id, "
-                            + "flowable_deployment_id, version_no, status, bpmn_xml, form_schema_json, xml_checksum, "
-                            + "published_by, published_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?, ?, ?)",
-                    definitionId, tenantId, id, modelKey, deployed.get("processDefinitionId"), deployed.get("deploymentId"),
-                    version, publishXml, formSchema, checksum(publishXml), store.numericUserId(), Timestamp.valueOf(now),
-                    Timestamp.valueOf(now));
-            store.jdbc().update(
-                    "UPDATE erp_approval_model SET current_definition_id = ?, status = 'ACTIVE', draft_bpmn_xml = ?, "
-                            + "draft_form_schema_json = ?, form_schema_json = ?, version_lock = version_lock + 1, "
-                            + "updated_by = ?, updated_at = ? WHERE id = ? AND tenant_id = ? AND deleted = 0",
-                    definitionId, publishXml, formSchema, formSchema, store.numericUserId(), Timestamp.valueOf(now), id, tenantId);
+            repository.insertDefinition(definitionId, tenantId, id, modelKey, deployed.get("processDefinitionId"),
+                    deployed.get("deploymentId"), version, publishXml, formSchema, checksum(publishXml),
+                    store.numericUserId(), now);
+            repository.updatePublished(id, tenantId, definitionId, publishXml, formSchema, store.numericUserId(), now);
             writeAdminLog(tenantId, "MODEL_PUBLISH", "MODEL", String.valueOf(id),
                     Map.of("definitionId", String.valueOf(definitionId), "version", version), null);
             return versionMap("definitionId", definitionId, "version", version, "processDefinitionId", deployed.get("processDefinitionId"));
@@ -250,10 +201,8 @@ public class ApprovalModelService {
         store.requirePermission("erp:approval:model:update");
         long tenantId = store.tenantId();
         requireModel(id, tenantId);
-        store.jdbc().update(
-                "UPDATE erp_approval_model SET status = ?, version_lock = version_lock + 1, updated_by = ?, updated_at = ? "
-                        + "WHERE id = ? AND tenant_id = ? AND deleted = 0 AND current_definition_id IS NOT NULL",
-                disabled ? "DISABLED" : "ACTIVE", store.numericUserId(), Timestamp.valueOf(LocalDateTime.now()), id, tenantId);
+        repository.updateStatus(id, tenantId, disabled ? "DISABLED" : "ACTIVE", store.numericUserId(),
+                LocalDateTime.now());
         return detail(id);
     }
 
@@ -262,12 +211,7 @@ public class ApprovalModelService {
         store.requirePermission("erp:approval:model:read");
         long tenantId = store.tenantId();
         requireModel(id, tenantId);
-        return store.jdbc().query(
-                "SELECT id, version_no AS versionNo, status, process_definition_id AS processDefinitionId, "
-                        + "xml_checksum AS xmlChecksum, published_by AS publishedBy, published_at AS publishedAt, "
-                        + "created_at AS createdAt FROM erp_approval_definition WHERE tenant_id = ? AND model_id = ? "
-                        + "ORDER BY version_no DESC",
-                ApprovalRows::map, tenantId, id);
+        return repository.listVersions(tenantId, id);
     }
 
     /** 导入模型（草稿）。 */
@@ -380,12 +324,7 @@ public class ApprovalModelService {
     }
 
     private Map<String, Object> requireModel(long id, long tenantId) {
-        Map<String, Object> row = store.jdbc().query(
-                "SELECT id, tenant_id AS tenantId, model_key AS modelKey, name, category, description, status, "
-                        + "current_definition_id AS currentDefinitionId, draft_bpmn_xml AS draftBpmnXml, "
-                        + "draft_form_schema_json AS draftFormSchemaJson, version_lock AS versionLock "
-                        + "FROM erp_approval_model WHERE id = ? AND tenant_id = ? AND deleted = 0",
-                ApprovalRows::map, id, tenantId).stream().findFirst().orElse(null);
+        Map<String, Object> row = repository.findModelDetail(tenantId, id);
         if (row == null) {
             throw BizException.notFound("approval.error.model_not_found");
         }
@@ -393,11 +332,8 @@ public class ApprovalModelService {
     }
 
     private void writeAdminLog(long tenantId, String action, String targetType, String targetId, Object detail, String reason) {
-        store.jdbc().update(
-                "INSERT INTO erp_approval_admin_log (id, tenant_id, operator_id, action, target_type, target_id, detail_json, reason, created_at) "
-                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                ApprovalIds.next(), tenantId, store.userId(), action, targetType, targetId,
-                JsonUtils.toJson(detail), reason, Timestamp.valueOf(LocalDateTime.now()));
+        repository.insertAdminLog(ApprovalIds.next(), tenantId, store.userId(), action, targetType, targetId,
+                JsonUtils.toJson(detail), reason, LocalDateTime.now());
     }
 
     private static Map<String, Object> versionMap(Object... pairs) {

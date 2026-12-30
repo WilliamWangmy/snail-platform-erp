@@ -1,7 +1,7 @@
 package com.snail.erp.approval.application;
 
 import com.snail.erp.approval.infrastructure.flowable.ApprovalEngineGateway;
-import java.sql.Timestamp;
+import com.snail.erp.approval.infrastructure.persistence.repository.ApprovalTimeoutRepository;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -26,26 +26,25 @@ public class ApprovalTimeoutService {
     private final ApprovalOutboxService outbox;
     private final ObjectProvider<ApprovalInstanceService> instancesProvider;
     private final String defaultAdminUserId;
+    private final ApprovalTimeoutRepository repository;
 
     public ApprovalTimeoutService(ApprovalJdbc store, ApprovalEngineGateway gateway,
                                   ApprovalAutomationService automation, ApprovalOutboxService outbox,
                                   ObjectProvider<ApprovalInstanceService> instancesProvider,
-                                  @Value("${snail.approval.empty-approver-admin-user-id:}") String defaultAdminUserId) {
+                                  @Value("${snail.approval.empty-approver-admin-user-id:}") String defaultAdminUserId,
+                                  ApprovalTimeoutRepository repository) {
         this.store = store;
         this.gateway = gateway;
         this.automation = automation;
         this.outbox = outbox;
         this.instancesProvider = instancesProvider;
         this.defaultAdminUserId = defaultAdminUserId;
+        this.repository = repository;
     }
 
     /** 扫描运行中实例的到期用户任务，返回本次执行的动作数。 */
     public int scan() {
-        List<Map<String, Object>> rows = store.jdbc().query(
-                "SELECT id, tenant_id AS tenantId, process_instance_id AS processInstanceId, "
-                        + "start_user_id AS startUserId FROM erp_approval_instance "
-                        + "WHERE status = 'RUNNING' AND process_instance_id IS NOT NULL ORDER BY updated_at LIMIT 500",
-                ApprovalRows::map);
+        List<Map<String, Object>> rows = repository.runningInstances();
         int actions = 0;
         for (Map<String, Object> row : rows) {
             try {
@@ -117,10 +116,7 @@ public class ApprovalTimeoutService {
                 }
                 gateway.setAssignee(taskId, defaultAdminUserId);
                 writeTimeoutRecord(tenantId, instanceId, taskId, taskKey, taskName, "TIMEOUT_ESCALATE", "任务超时升级管理员");
-                store.jdbc().update(
-                        "UPDATE erp_approval_task_record SET target_user_id = ?, target_user_name = ? "
-                                + "WHERE tenant_id = ? AND task_id = ? AND action = 'TIMEOUT_ESCALATE' AND target_user_id IS NULL",
-                        defaultAdminUserId, defaultAdminUserId, tenantId, taskId);
+                repository.updateEscalateTarget(tenantId, taskId, defaultAdminUserId, defaultAdminUserId);
                 outbox.notify(tenantId, defaultAdminUserId, "TODO", "超时升级待办：" + taskName,
                         "任务超时已升级给您处理", "INSTANCE", String.valueOf(instanceId), "timeout-escalate:" + taskId);
                 actions++;
@@ -158,24 +154,15 @@ public class ApprovalTimeoutService {
     }
 
     private boolean pendingAdhoc(long tenantId, String taskId) {
-        Long count = store.jdbc().queryForObject(
-                "SELECT COUNT(*) FROM erp_approval_adhoc_sign WHERE tenant_id = ? AND engine_task_id = ? AND status = 'PENDING'",
-                Long.class, tenantId, taskId);
-        return count != null && count > 0;
+        return repository.pendingAdhoc(tenantId, taskId);
     }
 
     private long countRecords(long tenantId, String taskId, String action) {
-        Long count = store.jdbc().queryForObject(
-                "SELECT COUNT(*) FROM erp_approval_task_record WHERE tenant_id = ? AND task_id = ? AND action = ?",
-                Long.class, tenantId, taskId, action);
-        return count == null ? 0 : count;
+        return repository.countRecords(tenantId, taskId, action);
     }
 
     private LocalDateTime lastRecordTime(long tenantId, String taskId, String action) {
-        Timestamp value = store.jdbc().queryForObject(
-                "SELECT MAX(created_at) FROM erp_approval_task_record WHERE tenant_id = ? AND task_id = ? AND action = ?",
-                Timestamp.class, tenantId, taskId, action);
-        return value == null ? null : value.toLocalDateTime();
+        return repository.lastRecordTime(tenantId, taskId, action);
     }
 
     private static Duration duration(String value) {
