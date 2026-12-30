@@ -338,26 +338,32 @@ public class NotificationApplicationService {
         return recipients.stream().filter(id -> !disabledSet.contains(id)).toList();
     }
 
+    /** @return 模板头 Mapper */
     private NotifyTemplateMapper templateMapper() {
         return persistence.mapper(NotifyTemplateMapper.class);
     }
 
+    /** @return 模板版本 Mapper */
     private NotifyTemplateVersionMapper versionMapper() {
         return persistence.mapper(NotifyTemplateVersionMapper.class);
     }
 
+    /** @return 模板多语言 Mapper */
     private NotifyTemplateI18nMapper i18nMapper() {
         return persistence.mapper(NotifyTemplateI18nMapper.class);
     }
 
+    /** @return 通知消息 Mapper */
     private NotifyMessageMapper messageMapper() {
         return persistence.mapper(NotifyMessageMapper.class);
     }
 
+    /** @return 通知投递 Mapper */
     private NotifyDeliveryMapper deliveryMapper() {
         return persistence.mapper(NotifyDeliveryMapper.class);
     }
 
+    /** @return 用户通知偏好 Mapper */
     private NotifyPreferenceMapper preferenceMapper() {
         return persistence.mapper(NotifyPreferenceMapper.class);
     }

@@ -183,9 +183,14 @@ public class AnnouncementApplicationService {
             if (request.announcementCode() != null && !po.announcementCode.equals(request.announcementCode().trim())) {
                 throw new BizException(com.snail.platform.framework.core.error.CommonErrorCode.VALIDATION_ERROR, "announcementCode");
             }
+            // 客户端乐观锁：请求携带 version 时必须与当前版本一致，否则 409，防止并发编辑互相覆盖
+            int dbVersion = po.version == null ? 0 : po.version;
+            if (request.version() != null && request.version() != dbVersion) {
+                throw new BizException(CommonErrorCode.COMMON_NOTIFY_ANNOUNCEMENT_STATE_CONFLICT);
+            }
             int updated = announcementMapper().updateEditableHeader(tenantId, id, n.category, n.priority,
                     n.pinned ? 1 : 0, n.audienceType, n.publishAt, n.expireAt, context.actorId(), actorName(), now,
-                    po.version == null ? 0 : po.version);
+                    dbVersion);
             if (updated == 0) {
                 throw new BizException(CommonErrorCode.COMMON_NOTIFY_ANNOUNCEMENT_STATE_CONFLICT);
             }
@@ -288,6 +293,8 @@ public class AnnouncementApplicationService {
         String cat = upperOrNull(category);
         String kw = keyword == null || keyword.isBlank() ? null : keyword.trim().toLowerCase(Locale.ROOT);
         return transactions.read(() -> {
+            // 标题存于多语言子表且关键字匹配需忽略大小写，SQL 侧难以一次过滤，
+            // 故先取当前过滤条件下的全部公告，在内存按关键字过滤后再分页（管理端数据量可控）
             QueryWrapper<NotifyAnnouncementPo> wrapper = new QueryWrapper<>();
             wrapper.eq("tenant_id", tenantId);
             if (st != null) {
@@ -671,6 +678,13 @@ public class AnnouncementApplicationService {
                 fileFacade.unbind(new FileUnbindCommand(oldId, FILE_BIZ_TYPE, bizId, FILE_USAGE_TYPE));
             }
         }
+        // 先绑定新附件：bind 内部校验文件在本租户存在且可用，不存在抛 COMMON_FILE_NOT_FOUND(404)；
+        // 必须先于 notify_announcement_file 插入执行，否则不存在的 fileId 会触发外键约束异常（HTTP 500）
+        for (Long fileId : n.fileIds) {
+            if (!boundIds.contains(fileId)) {
+                fileFacade.bind(new FileBindCommand(fileId, FILE_BIZ_TYPE, bizId, FILE_USAGE_TYPE));
+            }
+        }
         fileMapper().deleteByAnnouncementId(tenantId, announcementId);
         int order = 0;
         for (Long fileId : n.fileIds) {
@@ -681,11 +695,6 @@ public class AnnouncementApplicationService {
             po.sortOrder = order++;
             po.createTime = now;
             fileMapper().insert(po);
-        }
-        for (Long fileId : n.fileIds) {
-            if (!boundIds.contains(fileId)) {
-                fileFacade.bind(new FileBindCommand(fileId, FILE_BIZ_TYPE, bizId, FILE_USAGE_TYPE));
-            }
         }
     }
 
@@ -928,22 +937,27 @@ public class AnnouncementApplicationService {
         return v == null ? defaultValue : v;
     }
 
+    /** @return 公告主档 Mapper */
     private NotifyAnnouncementMapper announcementMapper() {
         return persistence.mapper(NotifyAnnouncementMapper.class);
     }
 
+    /** @return 公告多语言 Mapper */
     private NotifyAnnouncementI18nMapper i18nMapper() {
         return persistence.mapper(NotifyAnnouncementI18nMapper.class);
     }
 
+    /** @return 公告目标用户 Mapper */
     private NotifyAnnouncementTargetMapper targetMapper() {
         return persistence.mapper(NotifyAnnouncementTargetMapper.class);
     }
 
+    /** @return 公告已读记录 Mapper */
     private NotifyAnnouncementReadMapper readMapper() {
         return persistence.mapper(NotifyAnnouncementReadMapper.class);
     }
 
+    /** @return 公告附件 Mapper */
     private NotifyAnnouncementFileMapper fileMapper() {
         return persistence.mapper(NotifyAnnouncementFileMapper.class);
     }

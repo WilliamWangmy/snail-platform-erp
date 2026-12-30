@@ -186,6 +186,7 @@ public class NotificationInboxService {
         Instant now = context.now();
         transactions.execute(() -> {
             int updated = inboxMapper().softDelete(tenantId, userId, id, now);
+            // 更新 0 行有两种可能：条目根本不存在（报错）或已软删除（幂等成功）；用计数区分
             if (updated == 0 && inboxMapper().countOwnRow(tenantId, userId, id) == 0) {
                 throw new BizException(CommonErrorCode.COMMON_NOTIFY_MESSAGE_NOT_FOUND);
             }
@@ -307,6 +308,7 @@ public class NotificationInboxService {
         return value.trim().toUpperCase(Locale.ROOT);
     }
 
+    /** @return 收件箱 Mapper */
     private NotifyInboxMapper inboxMapper() {
         return persistence.mapper(NotifyInboxMapper.class);
     }

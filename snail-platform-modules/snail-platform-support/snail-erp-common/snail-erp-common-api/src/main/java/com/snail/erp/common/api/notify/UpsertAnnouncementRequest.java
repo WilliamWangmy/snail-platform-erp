@@ -21,6 +21,7 @@ import java.util.List;
  * @param expireAt 过期时间，可空；必须晚于 publishAt
  * @param contents 多语言内容，必须包含默认语言
  * @param fileIds 附件文件 ID 列表，按顺序保存
+ * @param version 编辑时的乐观锁版本号，可空；提供时必须与服务端当前版本一致，否则 409。创建时忽略
  */
 public record UpsertAnnouncementRequest(
         @NotBlank @Pattern(regexp = "^[A-Z][A-Z0-9_]{1,63}$") String announcementCode,
@@ -32,5 +33,6 @@ public record UpsertAnnouncementRequest(
         Instant publishAt,
         Instant expireAt,
         @NotEmpty @Valid List<AnnouncementContentRequest> contents,
-        List<Long> fileIds) {
+        List<Long> fileIds,
+        Long version) {
 }

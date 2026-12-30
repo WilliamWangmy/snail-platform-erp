@@ -111,6 +111,7 @@ public class IdService implements IdFacade {
         try {
             transactions.execute(() -> ruleMapper().insert(po));
         } catch (DuplicateKeyException ex) {
+            // 唯一索引兜底：校验与插入之间并发创建同编码规则
             throw new BizException(CommonErrorCode.COMMON_ID_RULE_CODE_CONFLICT);
         }
         return toDto(po);
@@ -222,11 +223,13 @@ public class IdService implements IdFacade {
         Instant now = context.now();
         String cycleKey = cycleKey(rule.resetCycle, now);
         IdSegmentPo segment = segmentMapper().selectByCycle(tenantId, rule.id, cycleKey);
+        // 先取数据库水位作基准，再用本实例缓冲覆盖：缓冲可能领先数据库（号段已分配但未消费完）
         long base = segment == null ? 0L : segment.allocatedMax;
         LocalDate date = businessDate(now);
         SegmentBuffer buffer = buffers.get(bufferKey(tenantId, rule.id, cycleKey));
         if (buffer != null) {
             synchronized (buffer) {
+                // 缓冲仍有余量时以缓冲为准，且日期取号段分配时的业务日期，保证与真实取号一致
                 if (buffer.next <= buffer.max) {
                     base = buffer.next - 1;
                     date = buffer.businessDate;
@@ -298,7 +301,9 @@ public class IdService implements IdFacade {
         String cycleKey = cycleKey(rule.resetCycle, now);
         SegmentBuffer buffer = buffers.computeIfAbsent(bufferKey(tenantId, rule.id, cycleKey),
                 ignored -> new SegmentBuffer());
+        // 以缓冲对象为监视器串行化同实例并发取号，避免同段重复分配
         synchronized (buffer) {
+            // 余量不足本次请求才向数据库申请新号段，否则直接消费缓冲
             if (buffer.next > buffer.max || buffer.max - buffer.next + 1 < count) {
                 AllocatedSegment allocated = allocateSegment(tenantId, ruleCode, count, now);
                 buffer.next = allocated.start;
@@ -337,9 +342,11 @@ public class IdService implements IdFacade {
                 throw new BizException(CommonErrorCode.COMMON_ID_RULE_DISABLED);
             }
             String cycleKey = cycleKey(rule.resetCycle, now);
+            // 步长与请求数取大者：请求数小于步长时按步长预取，减少行锁竞争
             int delta = Math.max(rule.stepSize, requestedCount);
             IdSegmentPo segment = segmentMapper().selectByCycle(tenantId, rule.id, cycleKey);
             long base = segment == null ? 0L : segment.allocatedMax;
+            // 先防 LONG 溢出，再按位数上限校验，避免渲染阶段才发现溢出
             if (base > Long.MAX_VALUE - delta) {
                 throw new BizException(CommonErrorCode.COMMON_ID_FORMAT_OVERFLOW);
             }
@@ -476,9 +483,11 @@ public class IdService implements IdFacade {
      * 序列或号段上界超过位数上限或 LONG 上限时抛溢出异常。
      */
     private void validateOverflow(long value, int seqLength) {
+        // 负值视为溢出（序列不会为负，出现即异常）
         if (value < 0) {
             throw new BizException(CommonErrorCode.COMMON_ID_FORMAT_OVERFLOW);
         }
+        // 位数上限 = 10^seqLength - 1（如 seqLength=6 时上限 999999），用 BigInteger 防位数过大时 LONG 溢出
         BigInteger max = BigInteger.TEN.pow(seqLength).subtract(BigInteger.ONE);
         if (BigInteger.valueOf(value).compareTo(max) > 0) {
             throw new BizException(CommonErrorCode.COMMON_ID_FORMAT_OVERFLOW);

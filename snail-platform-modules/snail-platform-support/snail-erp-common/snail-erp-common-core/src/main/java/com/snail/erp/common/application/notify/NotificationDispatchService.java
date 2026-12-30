@@ -32,17 +32,26 @@ public class NotificationDispatchService {
 
     /** P0 通道。 */
     private static final String CHANNEL_IN_APP = "IN_APP";
-    /** 消息状态。 */
+    /** 消息状态：待分发（仍有未完成投递）。 */
     private static final String MSG_PENDING = "PENDING";
+    /** 消息状态：部分送达。 */
     private static final String MSG_PARTIAL = "PARTIAL";
+    /** 消息状态：全部送达。 */
     private static final String MSG_SENT = "SENT";
+    /** 消息状态：全部失败（含死信与取消）。 */
     private static final String MSG_FAILED = "FAILED";
+    /** 消息状态：已取消（不再分发）。 */
     private static final String MSG_CANCELLED = "CANCELLED";
     /** 投递状态。 */
+    /** 投递状态：分发中（CAS 抢占后的临时态）。 */
     private static final String DELIVERY_SENDING = "SENDING";
+    /** 投递状态：已送达（已入收件箱）。 */
     private static final String DELIVERY_SENT = "SENT";
+    /** 投递状态：失败（仍可自动/人工重试）。 */
     private static final String DELIVERY_FAILED = "FAILED";
+    /** 投递状态：死信（重试次数耗尽，仅人工重试可恢复）。 */
     private static final String DELIVERY_DEAD = "DEAD";
+    /** 投递状态：已取消（消息被取消）。 */
     private static final String DELIVERY_CANCELLED = "CANCELLED";
     /** 失败摘要最大长度。 */
     private static final int MAX_ERROR_LENGTH = 200;
@@ -233,14 +242,17 @@ public class NotificationDispatchService {
         return channel != null && CHANNEL_IN_APP.equals(channel.toUpperCase(Locale.ROOT));
     }
 
+    /** @return 通知消息 Mapper */
     private NotifyMessageMapper messageMapper() {
         return persistence.mapper(NotifyMessageMapper.class);
     }
 
+    /** @return 通知投递 Mapper */
     private NotifyDeliveryMapper deliveryMapper() {
         return persistence.mapper(NotifyDeliveryMapper.class);
     }
 
+    /** @return 收件箱 Mapper */
     private NotifyInboxMapper inboxMapper() {
         return persistence.mapper(NotifyInboxMapper.class);
     }

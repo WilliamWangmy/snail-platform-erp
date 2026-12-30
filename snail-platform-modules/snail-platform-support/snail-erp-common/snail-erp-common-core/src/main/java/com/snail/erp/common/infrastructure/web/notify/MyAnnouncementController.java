@@ -6,6 +6,7 @@ import com.snail.erp.common.api.notify.MyAnnouncementDetailDto;
 import com.snail.erp.common.api.notify.ReadResponse;
 import com.snail.erp.common.application.notify.AnnouncementApplicationService;
 import com.snail.platform.framework.core.response.ApiResponse;
+import com.snail.platform.framework.security.permission.NoPermissionRequired;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -16,9 +17,10 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * 当前用户公告接口（前缀 /api/v1/common/notify/my/announcements）。
  *
- * <p>仅返回当前租户已发布、在时间窗内且受众匹配的公告；用户身份只从安全上下文获取。</p>
+ * <p>仅返回当前租户已发布、在时间窗内且受众匹配的公告；用户身份只从安全上下文获取；属认证自助接口，无需功能权限（显式标注 {@link NoPermissionRequired}）。</p>
  */
 @RestController
+@NoPermissionRequired
 @RequestMapping("/api/v1/common/notify/my/announcements")
 public class MyAnnouncementController {
 

@@ -656,14 +656,17 @@ public class NotifyTemplateApplicationService {
                 version.version, version.createTime, version.updateTime);
     }
 
+    /** @return 模板头 Mapper */
     private NotifyTemplateMapper templateMapper() {
         return persistence.mapper(NotifyTemplateMapper.class);
     }
 
+    /** @return 模板版本 Mapper */
     private NotifyTemplateVersionMapper versionMapper() {
         return persistence.mapper(NotifyTemplateVersionMapper.class);
     }
 
+    /** @return 模板多语言 Mapper */
     private NotifyTemplateI18nMapper i18nMapper() {
         return persistence.mapper(NotifyTemplateI18nMapper.class);
     }

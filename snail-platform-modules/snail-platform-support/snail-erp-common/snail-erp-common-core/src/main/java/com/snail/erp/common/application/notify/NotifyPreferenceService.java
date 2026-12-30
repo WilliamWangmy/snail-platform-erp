@@ -158,6 +158,7 @@ public class NotifyPreferenceService {
         return result;
     }
 
+    /** @return 用户通知偏好 Mapper */
     private NotifyPreferenceMapper preferenceMapper() {
         return persistence.mapper(NotifyPreferenceMapper.class);
     }

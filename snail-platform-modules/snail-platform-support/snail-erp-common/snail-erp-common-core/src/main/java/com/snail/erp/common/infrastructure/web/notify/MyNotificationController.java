@@ -11,6 +11,7 @@ import com.snail.erp.common.api.notify.UpdatePreferencesRequest;
 import com.snail.erp.common.application.notify.NotificationInboxService;
 import com.snail.erp.common.application.notify.NotifyPreferenceService;
 import com.snail.platform.framework.core.response.ApiResponse;
+import com.snail.platform.framework.security.permission.NoPermissionRequired;
 import jakarta.validation.Valid;
 import java.util.List;
 import org.springframework.http.ResponseEntity;
@@ -27,9 +28,10 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * 当前用户站内信与偏好接口（前缀 /api/v1/common/notify/my）。
  *
- * <p>用户身份只从安全上下文获取，不接收前端传入的 userId；本控制器不加权限注解。</p>
+ * <p>用户身份只从安全上下文获取，不接收前端传入的 userId；属认证自助接口，无需功能权限（显式标注 {@link NoPermissionRequired}）。</p>
  */
 @RestController
+@NoPermissionRequired
 @RequestMapping("/api/v1/common/notify/my")
 public class MyNotificationController {
 

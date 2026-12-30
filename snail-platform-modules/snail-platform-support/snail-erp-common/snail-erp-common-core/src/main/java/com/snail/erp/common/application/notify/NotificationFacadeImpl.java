@@ -23,6 +23,14 @@ public class NotificationFacadeImpl implements NotificationFacade {
         this.applicationService = applicationService;
     }
 
+    /**
+     * 发送站内通知：校验模板生效版本 → 渲染快照 → 偏好过滤 → 幂等创建消息与投递计划。
+     *
+     * <p>同租户同通道同 dedupeKey 重复发送返回首次创建的消息，不重复入箱。</p>
+     *
+     * @param command 发送命令（模板编码、收件人、变量、幂等键）
+     * @return 每个收件人一条的消息结果；模板未生效或收件人超限时抛业务异常
+     */
     @Override
     public SendNotificationResult send(SendNotificationCommand command) {
         return applicationService.send(command);
