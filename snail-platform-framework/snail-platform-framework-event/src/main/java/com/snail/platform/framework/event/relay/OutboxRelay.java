@@ -144,6 +144,13 @@ public final class OutboxRelay implements AutoCloseable {
                 lastClaimError = null;
             } catch (RuntimeException | Error failure) {
                 lastClaimError = safeError(failure);
+                if (isOutboxTableMissing(failure)) {
+                    // 模块 Flyway 迁移尚未建出 outbox 表（全新库启动窗口），跳过该模块等下一轮，
+                    // 不抛错刷屏，也不中断其他模块的领取。
+                    LOGGER.warn("event relay skipped, module outbox tables not ready yet, moduleId={}, cause={}",
+                            resource.moduleId(), rootMessage(failure));
+                    continue;
+                }
                 throw failure;
             }
             if (claimed == null) {
@@ -385,6 +392,44 @@ public final class OutboxRelay implements AutoCloseable {
     private static String safeError(Throwable failure) {
         String name = failure.getClass().getSimpleName();
         return name.length() <= 128 ? name : name.substring(0, 128);
+    }
+
+    /**
+     * 判断领取失败是否因 outbox 表尚未创建。
+     *
+     * <p>全新数据库启动时，事件中继（SmartLifecycle）先于模块 Flyway 迁移开始轮询，
+     * 此阶段查询会抛出「Table 'xxx' doesn't exist」；属预期窗口，等待下一轮即可。</p>
+     *
+     * @param failure 领取阶段抛出的异常
+     * @return 沿 cause 链存在表不存在的报错时返回 true
+     */
+    private static boolean isOutboxTableMissing(Throwable failure) {
+        Throwable current = failure;
+        for (int depth = 0; current != null && depth < 64; depth++) {
+            String message = current.getMessage();
+            if (message != null && message.contains("doesn't exist")
+                    && (message.contains("Table ") || message.contains("table "))) {
+                return true;
+            }
+            current = current.getCause() == current ? null : current.getCause();
+        }
+        return false;
+    }
+
+    /** 取最深一层非空异常消息，用于 WARN 日志定位；超长截断。 */
+    private static String rootMessage(Throwable failure) {
+        Throwable current = failure;
+        String message = failure.getMessage();
+        for (int depth = 0; current != null && depth < 64; depth++) {
+            if (current.getMessage() != null) {
+                message = current.getMessage();
+            }
+            current = current.getCause() == current ? null : current.getCause();
+        }
+        if (message == null) {
+            return "unknown";
+        }
+        return message.length() <= 200 ? message : message.substring(0, 200) + "...";
     }
 
     /** 沿 cause 链查找指定类型，避免 CompletableFuture/CompletionException 包装遗漏 Error 或中断。 */

@@ -64,10 +64,12 @@ public final class OutboxRelayWorker implements SmartLifecycle {
             if (failure instanceof Error fatal) {
                 running = false;
                 stopPollingNow();
-                LOGGER.error("event relay round failed, type={}", failure.getClass().getSimpleName());
+                LOGGER.error("event relay round failed, type={}, message={}",
+                    failure.getClass().getSimpleName(), failure.getMessage());
                 throw fatal;
             }
-            LOGGER.error("event relay round failed, type={}", failure.getClass().getSimpleName());
+            LOGGER.error("event relay round failed, type={}, message={}",
+                    failure.getClass().getSimpleName(), failure.getMessage());
             if (relay.isPoisoned()) {
                 running = false;
                 ScheduledExecutorService current = scheduler;
