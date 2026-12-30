@@ -1,0 +1,158 @@
+# 审批工作流模块菜单清单（由 IamMenuBootstrapSeeder 启动期扫描 classpath 落库）
+# 层级规则：最多 3 级菜单（一级父菜单→二级分组→三级页面），BUTTON 挂在 MENU 下、不计层级
+# 权限码覆盖 snail-erp-approval 全部 @RequiresPermission（29 个）；页面路径与前端 Approval*View 对齐
+module: snail-erp-approval
+root:
+  code: approval-root
+  name: 审批中心
+  icon: AuditOutlined
+  path: /approval
+  sortOrder: 40
+  children:
+    # 二级分组：待办与申请
+    - code: approval-workbench
+      name: 待办与申请
+      menuType: DIRECTORY
+      path: /approval/workbench
+      sortOrder: 10
+      children:
+        - code: approvalTodo
+          name: 审批待办
+          menuType: MENU
+          path: /approval/todo
+          component: approval/task/index
+          permissionCode: approval:task:read
+          sortOrder: 10
+          buttons:
+            - { name: 签收, permissionCode: approval:task:claim, sortOrder: 10 }
+            - { name: 同意, permissionCode: approval:task:approve, sortOrder: 20 }
+            - { name: 驳回, permissionCode: approval:task:reject, sortOrder: 30 }
+            - { name: 转办, permissionCode: approval:task:transfer, sortOrder: 40 }
+            - { name: 委派, permissionCode: approval:task:delegate, sortOrder: 50 }
+            - { name: 加签, permissionCode: approval:task:add-sign, sortOrder: 60 }
+            - { name: 减签, permissionCode: approval:task:remove-sign, sortOrder: 70 }
+            - { name: 批量处理, permissionCode: approval:task:batch, sortOrder: 80 }
+        - code: approvalDone
+          name: 审批已办
+          menuType: MENU
+          path: /approval/done
+          component: approval/task/index
+          permissionCode: approval:task:read
+          sortOrder: 20
+        - code: approvalStarted
+          name: 我发起的
+          menuType: MENU
+          path: /approval/started
+          component: approval/instance/index
+          permissionCode: approval:instance:read
+          sortOrder: 30
+          buttons:
+            - { name: 发起审批, permissionCode: approval:instance:start, sortOrder: 10 }
+            - { name: 撤回申请, permissionCode: approval:instance:withdraw, sortOrder: 20 }
+            - { name: 催办通知, permissionCode: approval:instance:notify, sortOrder: 30 }
+        - code: approvalCc
+          name: 抄送我的
+          menuType: MENU
+          path: /approval/cc
+          component: approval/cc/index
+          permissionCode: approval:task:read
+          sortOrder: 40
+    # 二级分组：流程配置
+    - code: approval-design
+      name: 流程设计
+      menuType: DIRECTORY
+      path: /approval/design
+      sortOrder: 20
+      children:
+        - code: approvalModels
+          name: 流程模型
+          menuType: MENU
+          path: /approval/models
+          component: approval/model/index
+          permissionCode: approval:model:list
+          sortOrder: 10
+          buttons:
+            - { name: 查看模型, permissionCode: approval:model:read, sortOrder: 10 }
+            - { name: 新建模型, permissionCode: approval:model:create, sortOrder: 20 }
+            - { name: 编辑模型, permissionCode: approval:model:update, sortOrder: 30 }
+            - { name: 删除模型, permissionCode: approval:model:delete, sortOrder: 40 }
+            - { name: 发布模型, permissionCode: approval:model:publish, sortOrder: 50 }
+            - { name: 导入模型, permissionCode: approval:model:import, sortOrder: 60 }
+            - { name: 导出模型, permissionCode: approval:model:export, sortOrder: 70 }
+        - code: approvalTemplates
+          name: 审批模板
+          menuType: MENU
+          path: /approval/templates
+          component: approval/template/index
+          permissionCode: approval:template:list
+          sortOrder: 20
+          buttons:
+            - { name: 新建模板, permissionCode: approval:template:create, sortOrder: 10 }
+            - { name: 删除模板, permissionCode: approval:template:delete, sortOrder: 20 }
+    # 二级分组：消息与目录
+    - code: approval-messages
+      name: 消息与目录
+      menuType: DIRECTORY
+      path: /approval/messages
+      sortOrder: 30
+      children:
+        - code: approvalNotifications
+          name: 审批消息
+          menuType: MENU
+          path: /approval/notifications
+          component: approval/notification/index
+          permissionCode: approval:task:read
+          sortOrder: 10
+        - code: approval-directory
+          name: 审批目录
+          menuType: MENU
+          path: /approval/directory
+          component: approval/directory/index
+          permissionCode: approval:task:read
+          sortOrder: 20
+    # 二级分组：审批管理
+    - code: approvalAdmin
+      name: 审批管理
+      menuType: DIRECTORY
+      path: /approval/admin
+      sortOrder: 40
+      children:
+        - code: approval-admin-definition
+          name: 流程定义管理
+          menuType: MENU
+          path: /approval/admin/definitions
+          component: approval/admin/definition/index
+          permissionCode: approval:admin:definition
+          sortOrder: 10
+        - code: approval-admin-instance
+          name: 流程实例管理
+          menuType: MENU
+          path: /approval/admin/instances
+          component: approval/admin/instance/index
+          permissionCode: approval:admin:instance
+          sortOrder: 20
+          buttons:
+            - { name: 查看任务, permissionCode: approval:task:read, sortOrder: 10 }
+        - code: approval-admin-job
+          name: 定时任务
+          menuType: MENU
+          path: /approval/admin/jobs
+          component: approval/admin/job/index
+          permissionCode: approval:admin:job
+          sortOrder: 30
+        - code: approval-admin-audit
+          name: 审批审计
+          menuType: MENU
+          path: /approval/admin/audit
+          component: approval/admin/audit/index
+          permissionCode: approval:admin:audit
+          sortOrder: 40
+        - code: approval-admin-tenant-config
+          name: 租户审批配置
+          menuType: MENU
+          path: /approval/admin/tenant-config
+          component: approval/admin/tenantConfig/index
+          permissionCode: approval:admin:tenant-config
+          sortOrder: 50
+          buttons:
+            - { name: 查看任务, permissionCode: approval:task:read, sortOrder: 10 }
