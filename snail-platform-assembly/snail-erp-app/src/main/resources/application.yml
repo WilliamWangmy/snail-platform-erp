@@ -68,6 +68,61 @@ snail:
     mode: outbox-local
   gateway:
     provider: nginx
+  common:
+    id:
+      business-zone: Asia/Shanghai
+      default-step-size: 100
+      max-batch-size: 1000
+      prefetch-threshold-percent: 20
+      allocate-timeout-ms: 3000
+      preheat-rule-codes: []
+    file:
+      storage:
+        enabled: ${COMMON_FILE_STORAGE_ENABLED:false}
+        provider: s3
+        endpoint: ${COMMON_S3_ENDPOINT:}
+        region: ${COMMON_S3_REGION:}
+        bucket: ${COMMON_S3_BUCKET:}
+        access-key: ${COMMON_S3_ACCESS_KEY:}
+        secret-key: ${COMMON_S3_SECRET_KEY:}
+        path-style-access: ${COMMON_S3_PATH_STYLE_ACCESS:true}
+      max-size-bytes: 104857600
+      upload-url-ttl: 15m
+      download-url-ttl: 5m
+      init-expire: 24h
+      unbound-retention: 7d
+      delete-grace: 7d
+      cleanup-batch-size: 200
+      max-image-pixels: 100000000
+    notify:
+      default-locale: zh-CN
+      supported-locales:
+        - zh-CN
+        - en-US
+      max-recipients-per-request: 500
+      max-message-content-length: 32768
+      max-announcement-content-length: 262144
+      max-announcement-attachments: 10
+      max-link-length: 512
+      retention-days: 180
+      dispatch-batch-size: 200
+      dispatch-scan-interval: 30s
+      max-retry-attempts: 5
+      retry-backoff:
+        - 30s
+        - 2m
+        - 10m
+        - 30m
+        - 2h
+      announcement-scan-interval: 60s
+      allowed-link-schemes:
+        - https
+      allowed-link-hosts: []
+    scheduling:
+      enabled: ${COMMON_SCHEDULING_ENABLED:false}
+      tenant-ids: []
+      initial-delay: 30s
+      file-cleanup-interval: 1h
   data:
     tenant:
       enabled: true
@@ -86,7 +141,7 @@ snail:
       - zh-CN
       - en-US
     fallback-locale: zh-CN
-    message-basename: classpath:i18n/messages,classpath:i18n/iam/messages
+    message-basename: classpath:i18n/messages,classpath:i18n/iam/messages,classpath:i18n/common/messages
   iam:
     auth:
       authorization-uri: http://127.0.0.1:18081/authorize

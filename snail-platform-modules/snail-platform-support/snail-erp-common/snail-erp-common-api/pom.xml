@@ -11,4 +11,16 @@
     <artifactId>snail-erp-common-api</artifactId>
     <packaging>jar</packaging>
     <name>snail-erp-common-api</name>
+    <dependencies>
+        <!-- 对外错误码契约引用框架 ErrorCode 接口 -->
+        <dependency>
+            <groupId>com.snail</groupId>
+            <artifactId>snail-platform-framework-core</artifactId>
+        </dependency>
+        <!-- DTO 校验注解，供消费方与 common 控制器共同校验 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+    </dependencies>
 </project>

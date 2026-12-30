@@ -54,6 +54,8 @@
         <openpdf.version>2.0.3</openpdf.version>
         <zxing.version>3.5.3</zxing.version>
         <freemarker.version>2.3.34</freemarker.version>
+        <aws.sdk.version>2.31.6</aws.sdk.version>
+        <owasp.sanitizer.version>20240325.1</owasp.sanitizer.version>
         <bouncycastle.version>1.87</bouncycastle.version>
         <caffeine.version>3.2.0</caffeine.version>
         <redisson.version>4.9.0</redisson.version>
@@ -105,6 +107,15 @@
                 <groupId>com.baomidou</groupId>
                 <artifactId>mybatis-plus-bom</artifactId>
                 <version>${mybatis-plus.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+
+            <!-- AWS SDK v2 BOM：统一 S3 文件存储客户端及传递依赖版本 -->
+            <dependency>
+                <groupId>software.amazon.awssdk</groupId>
+                <artifactId>bom</artifactId>
+                <version>${aws.sdk.version}</version>
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
@@ -185,6 +196,13 @@
                 <groupId>org.freemarker</groupId>
                 <artifactId>freemarker</artifactId>
                 <version>${freemarker.version}</version>
+            </dependency>
+
+            <!-- OWASP Java HTML Sanitizer：公告富文本服务端白名单清洗 -->
+            <dependency>
+                <groupId>com.googlecode.owasp-java-html-sanitizer</groupId>
+                <artifactId>owasp-java-html-sanitizer</artifactId>
+                <version>${owasp.sanitizer.version}</version>
             </dependency>
 
             <!-- Bouncy Castle：密码学算法库（含国密 SM2/SM3/SM4） -->
