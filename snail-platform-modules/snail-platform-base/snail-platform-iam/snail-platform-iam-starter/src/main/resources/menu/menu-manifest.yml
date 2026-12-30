@@ -1,0 +1,102 @@
+# IAM 模块菜单清单（平台级主档，由 apply_menu_manifests.py 经 IAM API 落库）
+# 层级规则：最多 3 级菜单（一级父菜单→二级→三级），BUTTON 挂在 MENU 下、不计层级
+# 权限码必须已存在或在本清单被引用（Runner 先注册后建菜单）；component 为前端约定路由，页面后补
+module: snail-platform-iam
+root:
+  code: iam-root
+  name: 身份权限
+  icon: SafetyOutlined
+  path: /iam
+  sortOrder: 10
+  children:
+    # 二级分组：账号与认证
+    - code: iam-auth-group
+      name: 账号与认证
+      menuType: DIRECTORY
+      path: /iam/auth
+      sortOrder: 10
+      children:
+        - code: iam-account
+          name: 账号管理
+          menuType: MENU
+          path: /iam/accounts
+          component: iam/account/index
+          permissionCode: iam:account:view
+          sortOrder: 10
+          buttons:
+            - { name: 开户, permissionCode: iam:account:create, sortOrder: 10 }
+            - { name: 编辑账号, permissionCode: iam:account:update, sortOrder: 20 }
+            - { name: 重置密码, permissionCode: iam:credential:reset, sortOrder: 30 }
+        - code: iam-sso
+          name: 单点登录与会话
+          menuType: MENU
+          path: /iam/sso
+          component: iam/sso/index
+          permissionCode: iam:sso:view
+          sortOrder: 20
+          buttons:
+            - { name: 配置管理, permissionCode: iam:sso:manage, sortOrder: 10 }
+            - { name: 强制下线, permissionCode: iam:session:revoke, sortOrder: 20 }
+    # 二级分组：权限与授权
+    - code: iam-grant-group
+      name: 权限与授权
+      menuType: DIRECTORY
+      path: /iam/grants
+      sortOrder: 20
+      children:
+        - code: iam-role
+          name: 角色管理
+          menuType: MENU
+          path: /iam/roles
+          component: iam/role/index
+          permissionCode: iam:role:view
+          sortOrder: 10
+          buttons:
+            - { name: 新建角色, permissionCode: iam:role:create, sortOrder: 10 }
+            - { name: 编辑角色, permissionCode: iam:role:update, sortOrder: 20 }
+            - { name: 授权管理, permissionCode: iam:grant:manage, sortOrder: 30 }
+            - { name: 查看授权, permissionCode: iam:grant:view, sortOrder: 40 }
+        - code: iam-permission
+          name: 权限码目录
+          menuType: MENU
+          path: /iam/permissions
+          component: iam/permission/index
+          permissionCode: iam:permission:view
+          sortOrder: 20
+          buttons:
+            - { name: 注册权限码, permissionCode: iam:permission:register, sortOrder: 10 }
+        - code: iam-data-rule
+          name: 数据权限规则
+          menuType: MENU
+          path: /iam/data-rules
+          component: iam/dataRule/index
+          permissionCode: iam:data-rule:view
+          sortOrder: 30
+          buttons:
+            - { name: 维护规则, permissionCode: iam:data-rule:manage, sortOrder: 10 }
+    # 二级分组：系统配置与审计
+    - code: iam-system-group
+      name: 系统配置与审计
+      menuType: DIRECTORY
+      path: /iam/system
+      sortOrder: 30
+      children:
+        - code: iam-menu
+          name: 菜单管理
+          menuType: MENU
+          path: /iam/menus
+          component: iam/menu/index
+          permissionCode: iam:menu:view
+          sortOrder: 10
+          buttons:
+            - { name: 新建菜单, permissionCode: iam:menu:create, sortOrder: 10 }
+            - { name: 编辑菜单, permissionCode: iam:menu:update, sortOrder: 20 }
+            - { name: 删除菜单, permissionCode: iam:menu:delete, sortOrder: 30 }
+        - code: iam-audit
+          name: 审计日志
+          menuType: MENU
+          path: /iam/audit-logs
+          component: iam/audit/index
+          permissionCode: iam:audit:view
+          sortOrder: 20
+          buttons: []

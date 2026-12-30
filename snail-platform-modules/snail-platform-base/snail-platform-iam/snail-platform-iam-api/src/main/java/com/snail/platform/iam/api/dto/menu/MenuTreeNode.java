@@ -18,6 +18,7 @@ import java.util.List;
  * @param sortOrder 同级排序号
  * @param visible 是否菜单栏可见
  * @param status 状态
+ * @param version 乐观锁版本号，供管理端编辑提交 PATCH 使用
  * @param children 子节点，按 sort_order 升序
  */
 public record MenuTreeNode(
@@ -33,6 +34,7 @@ public record MenuTreeNode(
         int sortOrder,
         boolean visible,
         String status,
+        int version,
         List<MenuTreeNode> children) {
 
     /**
@@ -43,7 +45,7 @@ public record MenuTreeNode(
     public static MenuTreeNode emptyChildren(MenuView view) {
         return new MenuTreeNode(view.id(), view.code(), view.parentId(), view.name(), view.menuType(),
                 view.path(), view.component(), view.icon(), view.permissionCode(),
-                view.sortOrder(), view.visible(), view.status(), new ArrayList<>());
+                view.sortOrder(), view.visible(), view.status(), view.version(), new ArrayList<>());
     }
 
     /**

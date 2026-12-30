@@ -1,0 +1,59 @@
+# snail-erp-common 模块菜单清单（平台级主档，由 apply_menu_manifests.py 经 IAM API 落库）
+# 层级规则：最多 3 级菜单，BUTTON 挂在 MENU 下、不计层级；本模块二级扁平直挂页面
+module: snail-erp-common
+root:
+  code: common-root
+  name: 公共服务
+  icon: AppstoreOutlined
+  path: /common
+  sortOrder: 30
+  children:
+    - code: common-id-rule
+      name: 编号规则
+      menuType: MENU
+      path: /common/id-rules
+      component: common/idRule/index
+      permissionCode: common:id-rule:read
+      sortOrder: 10
+      buttons:
+        - { name: 规则维护, permissionCode: common:id-rule:write, sortOrder: 10 }
+    - code: common-announcement
+      name: 公告管理
+      menuType: MENU
+      path: /common/announcements
+      component: common/announcement/index
+      permissionCode: common:announcement:read
+      sortOrder: 20
+      buttons:
+        - { name: 新建/编辑公告, permissionCode: common:announcement:write, sortOrder: 10 }
+        - { name: 发布公告, permissionCode: common:announcement:publish, sortOrder: 20 }
+        - { name: 下线公告, permissionCode: common:announcement:withdraw, sortOrder: 30 }
+    - code: common-notify-template
+      name: 通知模板
+      menuType: MENU
+      path: /common/notify-templates
+      component: common/notifyTemplate/index
+      permissionCode: common:notify-template:read
+      sortOrder: 30
+      buttons:
+        - { name: 模板维护, permissionCode: common:notify-template:write, sortOrder: 10 }
+        - { name: 发布版本, permissionCode: common:notify-template:publish, sortOrder: 20 }
+    - code: common-notify-delivery
+      name: 投递管理
+      menuType: MENU
+      path: /common/notify-deliveries
+      component: common/notifyDelivery/index
+      permissionCode: common:notify-delivery:read
+      sortOrder: 40
+      buttons:
+        - { name: 重试投递, permissionCode: common:notify-delivery:retry, sortOrder: 10 }
+    - code: common-file
+      name: 文件中心
+      menuType: MENU
+      path: /common/files
+      component: common/file/index
+      permissionCode: common:file:read
+      sortOrder: 50
+      buttons:
+        - { name: 上传文件, permissionCode: common:file:upload, sortOrder: 10 }
+        - { name: 删除文件, permissionCode: common:file:delete, sortOrder: 20 }

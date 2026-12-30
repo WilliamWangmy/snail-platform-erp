@@ -1,0 +1,59 @@
+# HRM 模块菜单清单（平台级主档，由 apply_menu_manifests.py 经 IAM API 落库）
+# 层级规则：最多 3 级菜单，BUTTON 挂在 MENU 下、不计层级；本模块二级扁平直挂页面
+module: snail-platform-hrm
+root:
+  code: hrm-root
+  name: 组织人事
+  icon: TeamOutlined
+  path: /hrm
+  sortOrder: 20
+  children:
+    - code: hrm-org
+      name: 组织管理
+      menuType: MENU
+      path: /hrm/organizations
+      component: hrm/organization/index
+      permissionCode: hrm:org:view
+      sortOrder: 10
+      buttons:
+        - { name: 新建组织, permissionCode: hrm:org:create, sortOrder: 10 }
+        - { name: 编辑组织, permissionCode: hrm:org:update, sortOrder: 20 }
+        - { name: 调整上级, permissionCode: hrm:org:move, sortOrder: 30 }
+        - { name: 组织变更, permissionCode: hrm:org:change, sortOrder: 40 }
+    - code: hrm-position
+      name: 岗位管理
+      menuType: MENU
+      path: /hrm/positions
+      component: hrm/position/index
+      permissionCode: hrm:position:view
+      sortOrder: 20
+      buttons:
+        - { name: 新建岗位, permissionCode: hrm:position:create, sortOrder: 10 }
+        - { name: 编辑岗位, permissionCode: hrm:position:update, sortOrder: 20 }
+        - { name: 岗位变更, permissionCode: hrm:position:change, sortOrder: 30 }
+    - code: hrm-employee
+      name: 员工管理
+      menuType: MENU
+      path: /hrm/employees
+      component: hrm/employee/index
+      permissionCode: hrm:employee:view
+      sortOrder: 30
+      buttons:
+        - { name: 编辑员工, permissionCode: hrm:employee:update, sortOrder: 10 }
+    - code: hrm-change
+      name: 人事异动
+      menuType: MENU
+      path: /hrm/changes
+      component: hrm/change/index
+      permissionCode: hrm:change:view
+      sortOrder: 40
+      buttons:
+        - { name: 发起异动, permissionCode: hrm:change:create, sortOrder: 10 }
+    - code: hrm-report
+      name: 人事报表
+      menuType: MENU
+      path: /hrm/reports
+      component: hrm/report/index
+      permissionCode: hrm:report:view
+      sortOrder: 50
+      buttons: []
