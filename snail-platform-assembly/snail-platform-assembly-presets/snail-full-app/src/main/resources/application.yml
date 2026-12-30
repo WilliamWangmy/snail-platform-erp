@@ -157,6 +157,11 @@ snail:
       hmac-key: ${HRM_CRYPTO_HMAC_KEY:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}
       key-version: 1
   iam:
+    bootstrap:
+      # 启动种子：首次启动自动建默认租户/PLATFORM_ADMIN/admin 账号，生产须用环境变量覆盖初始密码
+      admin-password: ${SNAIL_IAM_BOOTSTRAP_ADMIN_PASSWORD:Admin@123456!}
+      # 默认法人组织 ID（HRM 启动种子创建，须与 snail.hrm.bootstrap.tenant-id 对应）
+      default-legal-entity-id: ${SNAIL_IAM_BOOTSTRAP_LEGAL_ENTITY_ID:1}
     auth:
       authorization-uri: http://127.0.0.1:18081/authorize
       token-uri: http://127.0.0.1:18081/token

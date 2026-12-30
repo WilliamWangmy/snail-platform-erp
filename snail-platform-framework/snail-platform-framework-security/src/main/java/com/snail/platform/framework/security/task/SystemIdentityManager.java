@@ -82,6 +82,16 @@ public final class SystemIdentityManager {
     }
 
     /**
+     * 判断系统主体是否配置了全局范围（all-tenants）；仅全局范围允许调用 {@link #openGlobal()}。
+     *
+     * @return 允许返回 true
+     */
+    public boolean isGlobalScopeAllowed() {
+        SnailSecurityProperties.SystemPrincipalProperties config = properties.getSystemPrincipal();
+        return config != null && config.isAllTenants();
+    }
+
+    /**
      * 打开系统主体的全局作用域；仅全局范围配置（all-tenants）允许调用，
      * 受保护租户数据访问仍必须由数据层受控入口显式绑定租户。
      *

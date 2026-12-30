@@ -17,7 +17,7 @@ spring:
     enabled: false
   # 本地开发默认数据源：拿到项目后只需按自己的环境修改以下三项（或用环境变量覆盖）。
   datasource:
-    url: ${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:3306/snail_platform_hrm?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false}
+    url: ${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:3306/snail_platform_iam?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false}
     username: ${SPRING_DATASOURCE_USERNAME:root}
     password: ${SPRING_DATASOURCE_PASSWORD:Snail@123456}
 snail:
@@ -65,6 +65,8 @@ snail:
       - snail-platform-mdm
       - snail-platform-ipaas
       - snail-platform-data
+      - snail-erp-common
+      - snail-erp-approval
   event:
     mode: outbox-local
     modules:

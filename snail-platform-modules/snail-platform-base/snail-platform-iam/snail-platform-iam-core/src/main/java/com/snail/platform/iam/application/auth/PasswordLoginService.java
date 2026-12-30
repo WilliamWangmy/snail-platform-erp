@@ -323,6 +323,9 @@ public class PasswordLoginService {
     /**
      * 解析令牌法人 ID：优先主法人绑定，缺省回退租户默认法人。
      *
+     * <p>JWT 契约要求 legal_entity_id 为正整数，均缺失时不得签发无效令牌；
+     * 全新环境由 HRM/IAM 启动种子补齐默认法人组织与租户默认法人后即可正常登录。</p>
+     *
      * @param account 目标账号
      * @param tenant 目标租户
      * @return 法人 ID；均缺失时抛签发错误

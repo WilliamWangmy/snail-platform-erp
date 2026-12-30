@@ -10,6 +10,8 @@ public class IamProperties {
 
     /** 密码策略配置组。 */
     private final Password password = new Password();
+    /** 启动种子配置组。 */
+    private final Bootstrap bootstrap = new Bootstrap();
     /** 权限组装配置组。 */
     private final Permission permission = new Permission();
     /** 认证协同配置组。 */
@@ -26,6 +28,15 @@ public class IamProperties {
      */
     public Password getPassword() {
         return password;
+    }
+
+    /**
+     * 获取启动种子配置组。
+     *
+     * @return 启动种子配置
+     */
+    public Bootstrap getBootstrap() {
+        return bootstrap;
     }
 
     /**
@@ -215,6 +226,152 @@ public class IamProperties {
 
         public void setHmacKey(String hmacKey) {
             this.hmacKey = hmacKey;
+        }
+    }
+
+    /**
+     * 启动种子配置：全新环境首次启动时自动补齐默认租户、平台超级管理员角色与 admin 账号，
+     * 保证开箱可登录。全部条目幂等补缺（存在即跳过），不覆盖既有数据；
+     * 生产环境应通过环境变量覆盖初始密码并尽快改密。
+     */
+    public static class Bootstrap {
+
+        /** 启动种子总开关；false 时跳过全部补缺动作。 */
+        private boolean enabled = true;
+        /** 默认租户编码；不存在时自动创建并开启本地密码登录。 */
+        private String tenantCode = "default";
+        /** 默认租户显示名。 */
+        private String tenantName = "平台默认租户";
+        /** 超级管理员登录名；租户内不存在时自动开户。 */
+        private String adminUsername = "admin";
+        /** 超级管理员显示名。 */
+        private String adminDisplayName = "系统管理员";
+        /** 超级管理员初始密码（须满足密码策略：长度≥12 且至少三类字符）；生产经环境变量注入。 */
+        private String adminPassword = "Admin@123456!";
+        /** 超级管理员角色编码；租户内不存在时自动创建并授予全部已注册权限码。 */
+        private String adminRoleCode = "PLATFORM_ADMIN";
+        /**
+         * 默认法人组织 ID（HRM LEGAL_ENTITY 的逻辑引用）。
+         * JWT 契约要求 legal_entity_id 为正整数，故首次引导默认租户时须绑定一个法人组织；
+         * 实际法人主数据由 HRM 启动种子创建，部署时若 ID 不同须同步覆盖本配置。
+         */
+        private Long defaultLegalEntityId = 1L;
+        /** 启动期是否扫描 classpath 菜单清单并补缺菜单与权限码。 */
+        private boolean menuEnabled = true;
+        /**
+         * 允许生效的模块 ID 白名单（逗号分隔，支持完整 ID 或 -/./后缀，如 iam,hrm,common）；
+         * 为空表示应用 classpath 上全部已部署模块的菜单清单。
+         */
+        private String menuModules = "";
+        /** 是否把清单菜单合并授权给超级管理员角色。 */
+        private boolean menuGrantAdminRole = true;
+
+        /**
+         * 判断模块是否命中菜单清单白名单；白名单为空时全部放行。
+         *
+         * @param module 清单声明的模块 ID
+         * @return true 表示该模块清单应被应用
+         */
+        public boolean matchesMenuModule(String module) {
+            if (menuModules == null || menuModules.isBlank()) {
+                return true;
+            }
+            for (String key : menuModules.split(",")) {
+                String k = key.trim();
+                if (!k.isEmpty() && (module.equals(k) || module.endsWith("-" + k)
+                        || module.endsWith("." + k))) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public boolean isEnabled() {
+            return enabled;
+        }
+
+        public void setEnabled(boolean enabled) {
+            this.enabled = enabled;
+        }
+
+        public String getTenantCode() {
+            return tenantCode;
+        }
+
+        public void setTenantCode(String tenantCode) {
+            this.tenantCode = tenantCode;
+        }
+
+        public String getTenantName() {
+            return tenantName;
+        }
+
+        public void setTenantName(String tenantName) {
+            this.tenantName = tenantName;
+        }
+
+        public String getAdminUsername() {
+            return adminUsername;
+        }
+
+        public void setAdminUsername(String adminUsername) {
+            this.adminUsername = adminUsername;
+        }
+
+        public String getAdminDisplayName() {
+            return adminDisplayName;
+        }
+
+        public void setAdminDisplayName(String adminDisplayName) {
+            this.adminDisplayName = adminDisplayName;
+        }
+
+        public String getAdminPassword() {
+            return adminPassword;
+        }
+
+        public void setAdminPassword(String adminPassword) {
+            this.adminPassword = adminPassword;
+        }
+
+        public String getAdminRoleCode() {
+            return adminRoleCode;
+        }
+
+        public void setAdminRoleCode(String adminRoleCode) {
+            this.adminRoleCode = adminRoleCode;
+        }
+
+        public Long getDefaultLegalEntityId() {
+            return defaultLegalEntityId;
+        }
+
+        public void setDefaultLegalEntityId(Long defaultLegalEntityId) {
+            this.defaultLegalEntityId = defaultLegalEntityId;
+        }
+
+        public boolean isMenuEnabled() {
+            return menuEnabled;
+        }
+
+        public void setMenuEnabled(boolean menuEnabled) {
+            this.menuEnabled = menuEnabled;
+        }
+
+        public String getMenuModules() {
+            return menuModules;
+        }
+
+        public void setMenuModules(String menuModules) {
+            this.menuModules = menuModules;
+        }
+
+        public boolean isMenuGrantAdminRole() {
+            return menuGrantAdminRole;
+        }
+
+        public void setMenuGrantAdminRole(boolean menuGrantAdminRole) {
+            this.menuGrantAdminRole = menuGrantAdminRole;
         }
     }
 

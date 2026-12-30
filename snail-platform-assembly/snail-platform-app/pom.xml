@@ -49,6 +49,14 @@
             <artifactId>snail-platform-data-starter</artifactId>
         </dependency>
         <dependency>
+            <groupId>com.snail</groupId>
+            <artifactId>snail-erp-common-starter</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.snail</groupId>
+            <artifactId>snail-erp-approval-starter</artifactId>
+        </dependency>
+        <dependency>
             <groupId>com.mysql</groupId>
             <artifactId>mysql-connector-j</artifactId>
             <scope>runtime</scope>

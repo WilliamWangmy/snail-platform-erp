@@ -21,6 +21,9 @@ public class HrmProperties implements InitializingBean {
     /** 敏感资料加密与 HMAC 密钥配置，仅由部署秘密管理/环境变量注入。 */
     private Crypto crypto = new Crypto();
 
+    /** 启动种子配置：全新环境补齐默认法人组织，供 IAM 令牌签发 legal_entity_id。 */
+    private Bootstrap bootstrap = new Bootstrap();
+
     public String getBusinessZone() {
         return businessZone;
     }
@@ -43,6 +46,14 @@ public class HrmProperties implements InitializingBean {
 
     public void setCrypto(Crypto crypto) {
         this.crypto = crypto;
+    }
+
+    public Bootstrap getBootstrap() {
+        return bootstrap;
+    }
+
+    public void setBootstrap(Bootstrap bootstrap) {
+        this.bootstrap = bootstrap;
     }
 
     /**
@@ -76,6 +87,46 @@ public class HrmProperties implements InitializingBean {
         }
         if (crypto == null) {
             crypto = new Crypto();
+        }
+        if (bootstrap == null) {
+            bootstrap = new Bootstrap();
+        }
+    }
+
+    /**
+     * HRM 启动种子配置；默认值与 IAM 引导租户的默认法人 ID（1）对齐。
+     */
+    public static class Bootstrap {
+
+        /** 启动种子总开关；false 时跳过默认法人补缺。 */
+        private boolean enabled = true;
+        /** 默认法人所属租户 ID，与 IAM 默认租户 ID 逻辑对应。 */
+        private long tenantId = 1L;
+        /** 默认法人组织编码，租户内唯一。 */
+        private String legalEntityCode = "DEFAULT_LEGAL_ENTITY";
+
+        public boolean isEnabled() {
+            return enabled;
+        }
+
+        public void setEnabled(boolean enabled) {
+            this.enabled = enabled;
+        }
+
+        public long getTenantId() {
+            return tenantId;
+        }
+
+        public void setTenantId(long tenantId) {
+            this.tenantId = tenantId;
+        }
+
+        public String getLegalEntityCode() {
+            return legalEntityCode;
+        }
+
+        public void setLegalEntityCode(String legalEntityCode) {
+            this.legalEntityCode = legalEntityCode;
         }
     }
 
