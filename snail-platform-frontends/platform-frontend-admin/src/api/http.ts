@@ -65,4 +65,7 @@ export const api = {
   patch<T>(url: string, data?: unknown) {
     return unwrap<T>(http.patch<ApiResponse<T>>(url, data));
   },
+  delete<T>(url: string) {
+    return unwrap<T>(http.delete<ApiResponse<T>>(url));
+  },
 };

@@ -8,6 +8,14 @@ const OrgView = () => import('@/views/hrm/OrgView.vue');
 const EmployeeView = () => import('@/views/hrm/EmployeeView.vue');
 const RoleView = () => import('@/views/iam/RoleView.vue');
 const AccountView = () => import('@/views/iam/AccountView.vue');
+const ApprovalTaskView = () => import('@/views/approval/ApprovalTaskView.vue');
+const ApprovalStartedView = () => import('@/views/approval/ApprovalStartedView.vue');
+const ApprovalCcView = () => import('@/views/approval/ApprovalCcView.vue');
+const ApprovalNotificationView = () => import('@/views/approval/ApprovalNotificationView.vue');
+const ApprovalModelView = () => import('@/views/approval/ApprovalModelView.vue');
+const ApprovalDesignerPage = () => import('@/views/approval/designer/DesignerPage.vue');
+const ApprovalInstanceDetailView = () => import('@/views/approval/ApprovalInstanceDetailView.vue');
+const ApprovalAdminView = () => import('@/views/approval/ApprovalAdminView.vue');
 const ChangePasswordView = () => import('@/views/login/ChangePasswordView.vue');
 const ForbiddenView = () => import('@/views/error/ForbiddenView.vue');
 const NotFoundView = () => import('@/views/error/NotFoundView.vue');
@@ -31,6 +39,15 @@ const staticRoutes: RouteRecordRaw[] = [
       { path: 'hrm/employee', name: 'hrm-employee', component: EmployeeView, meta: { menuKey: 'employee', titleKey: 'menu.employee', icon: 'User', permission: 'hrm:employee:view' } },
       { path: 'iam/role', name: 'iam-role', component: RoleView, meta: { menuKey: 'role', titleKey: 'menu.role', icon: 'Stamp', permission: 'iam:role:view' } },
       { path: 'iam/account', name: 'iam-account', component: AccountView, meta: { menuKey: 'account', titleKey: 'menu.account', icon: 'Key', permission: 'iam:account:view' } },
+      { path: 'approval/todo', name: 'approval-todo', component: ApprovalTaskView, meta: { menuKey: 'approvalTodo', titleKey: 'menu.approvalTodo', icon: 'Finished', permission: 'erp:approval:task:read' } },
+      { path: 'approval/done', name: 'approval-done', component: ApprovalTaskView, meta: { menuKey: 'approvalDone', titleKey: 'menu.approvalDone', icon: 'CircleCheck', permission: 'erp:approval:task:read' } },
+      { path: 'approval/started', name: 'approval-started', component: ApprovalStartedView, meta: { menuKey: 'approvalStarted', titleKey: 'menu.approvalStarted', icon: 'Promotion', permission: 'erp:approval:instance:read' } },
+      { path: 'approval/cc', name: 'approval-cc', component: ApprovalCcView, meta: { menuKey: 'approvalCc', titleKey: 'menu.approvalCc', icon: 'Document' } },
+      { path: 'approval/notifications', name: 'approval-notifications', component: ApprovalNotificationView, meta: { menuKey: 'approvalNotifications', titleKey: 'menu.approvalNotifications', icon: 'Bell' } },
+      { path: 'approval/models', name: 'approval-models', component: ApprovalModelView, meta: { menuKey: 'approvalModels', titleKey: 'menu.approvalModels', icon: 'Share', permission: 'erp:approval:model:list' } },
+      { path: 'approval/designer/:modelId?', name: 'approval-designer', component: ApprovalDesignerPage, meta: { titleKey: 'menu.approvalDesigner', permission: 'erp:approval:model:list' } },
+      { path: 'approval/instances/:id', name: 'approval-instance-detail', component: ApprovalInstanceDetailView, meta: { titleKey: 'menu.approvalInstanceDetail', permission: 'erp:approval:instance:read' } },
+      { path: 'approval/admin', name: 'approval-admin', component: ApprovalAdminView, meta: { menuKey: 'approvalAdmin', titleKey: 'menu.approvalAdmin', icon: 'Setting' } },
     ],
   },
   { path: '/:pathMatch(.*)*', redirect: '/404' },
