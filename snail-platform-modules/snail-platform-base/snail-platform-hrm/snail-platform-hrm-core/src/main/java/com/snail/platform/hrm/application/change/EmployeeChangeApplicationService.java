@@ -17,6 +17,21 @@ import com.snail.platform.hrm.api.enums.organization.OrganizationType;
 import com.snail.platform.hrm.api.error.HrmErrorCode;
 import com.snail.platform.hrm.api.event.employee.EmployeeMovementPayload;
 import com.snail.platform.hrm.api.event.HrmEventTypes;
+import com.snail.platform.hrm.application.common.HrmPersistenceErrors;
+import com.snail.platform.hrm.application.domain.AssignmentData;
+import com.snail.platform.hrm.application.domain.EmployeeChangeData;
+import com.snail.platform.hrm.application.domain.EmployeeData;
+import com.snail.platform.hrm.application.domain.EmployeeProfileData;
+import com.snail.platform.hrm.application.domain.EmploymentData;
+import com.snail.platform.hrm.application.domain.OrganizationData;
+import com.snail.platform.hrm.application.domain.PositionData;
+import com.snail.platform.hrm.application.repository.AssignmentRepository;
+import com.snail.platform.hrm.application.repository.EmployeeChangeRepository;
+import com.snail.platform.hrm.application.repository.EmployeeProfileRepository;
+import com.snail.platform.hrm.application.repository.EmployeeRepository;
+import com.snail.platform.hrm.application.repository.EmploymentRepository;
+import com.snail.platform.hrm.application.repository.OrganizationRepository;
+import com.snail.platform.hrm.application.repository.PositionRepository;
 import com.snail.platform.hrm.config.BusinessDateProvider;
 import com.snail.platform.hrm.config.HrmAuditContext;
 import com.snail.platform.hrm.config.HrmTenantContext;
@@ -26,22 +41,6 @@ import com.snail.platform.hrm.domain.employee.EmploymentPolicy;
 import com.snail.platform.hrm.domain.common.HrmInputPolicy;
 import com.snail.platform.hrm.domain.employee.ProfileInputPolicy;
 import com.snail.platform.hrm.infrastructure.event.HrmEventPublisher;
-import com.snail.platform.hrm.infrastructure.persistence.HrmPersistence;
-import com.snail.platform.hrm.infrastructure.persistence.HrmPersistenceErrors;
-import com.snail.platform.hrm.infrastructure.persistence.mapper.employee.AssignmentMapper;
-import com.snail.platform.hrm.infrastructure.persistence.mapper.change.EmployeeChangeMapper;
-import com.snail.platform.hrm.infrastructure.persistence.mapper.employee.EmployeeMapper;
-import com.snail.platform.hrm.infrastructure.persistence.mapper.employee.EmployeeProfileMapper;
-import com.snail.platform.hrm.infrastructure.persistence.mapper.employee.EmploymentMapper;
-import com.snail.platform.hrm.infrastructure.persistence.mapper.organization.OrganizationMapper;
-import com.snail.platform.hrm.infrastructure.persistence.mapper.position.PositionMapper;
-import com.snail.platform.hrm.infrastructure.persistence.po.employee.AssignmentPo;
-import com.snail.platform.hrm.infrastructure.persistence.po.change.EmployeeChangePo;
-import com.snail.platform.hrm.infrastructure.persistence.po.employee.EmployeePo;
-import com.snail.platform.hrm.infrastructure.persistence.po.employee.EmployeeProfilePo;
-import com.snail.platform.hrm.infrastructure.persistence.po.employee.EmploymentPo;
-import com.snail.platform.hrm.infrastructure.persistence.po.organization.OrganizationPo;
-import com.snail.platform.hrm.infrastructure.persistence.po.position.PositionPo;
 import com.snail.platform.hrm.infrastructure.security.HrmCryptoService;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -68,8 +67,20 @@ public class EmployeeChangeApplicationService {
     /** 幂等键并发插入冲突后的最大尝试次数。 */
     private static final int MAX_DUPLICATE_ATTEMPTS = 3;
 
-    /** HRM Mapper 获取入口。 */
-    private final HrmPersistence persistence;
+    /** 员工主档仓库。 */
+    private final EmployeeRepository employeeRepo;
+    /** 雇佣关系仓库。 */
+    private final EmploymentRepository employmentRepo;
+    /** 任职关系仓库。 */
+    private final AssignmentRepository assignmentRepo;
+    /** 员工敏感资料仓库。 */
+    private final EmployeeProfileRepository profileRepo;
+    /** 异动流水仓库。 */
+    private final EmployeeChangeRepository changeRepo;
+    /** 组织主数据仓库，用于目标组织加锁与校验。 */
+    private final OrganizationRepository organizationRepo;
+    /** 岗位主数据仓库，用于目标岗位加锁与校验。 */
+    private final PositionRepository positionRepo;
     /** HRM 模块事务入口。 */
     private final HrmTransactions transactions;
     /** 可信租户上下文。 */
@@ -88,7 +99,13 @@ public class EmployeeChangeApplicationService {
     /**
      * 创建异动应用服务。
      *
-     * @param persistence Mapper 入口
+     * @param employeeRepo 员工主档仓库
+     * @param employmentRepo 雇佣关系仓库
+     * @param assignmentRepo 任职关系仓库
+     * @param profileRepo 员工敏感资料仓库
+     * @param changeRepo 异动流水仓库
+     * @param organizationRepo 组织主数据仓库
+     * @param positionRepo 岗位主数据仓库
      * @param transactions 模块事务入口
      * @param tenantContext 可信租户上下文
      * @param audit 可信审计上下文
@@ -97,12 +114,21 @@ public class EmployeeChangeApplicationService {
      * @param crypto 证件号加解密组件
      * @param permissionCheckers 功能权限检查器
      */
-    public EmployeeChangeApplicationService(HrmPersistence persistence, HrmTransactions transactions,
-                                            HrmTenantContext tenantContext, HrmAuditContext audit,
-                                            BusinessDateProvider dates, HrmEventPublisher events,
+    public EmployeeChangeApplicationService(EmployeeRepository employeeRepo, EmploymentRepository employmentRepo,
+                                            AssignmentRepository assignmentRepo,
+                                            EmployeeProfileRepository profileRepo, EmployeeChangeRepository changeRepo,
+                                            OrganizationRepository organizationRepo, PositionRepository positionRepo,
+                                            HrmTransactions transactions, HrmTenantContext tenantContext,
+                                            HrmAuditContext audit, BusinessDateProvider dates, HrmEventPublisher events,
                                             HrmCryptoService crypto,
                                             ObjectProvider<PermissionChecker> permissionCheckers) {
-        this.persistence = persistence;
+        this.employeeRepo = employeeRepo;
+        this.employmentRepo = employmentRepo;
+        this.assignmentRepo = assignmentRepo;
+        this.profileRepo = profileRepo;
+        this.changeRepo = changeRepo;
+        this.organizationRepo = organizationRepo;
+        this.positionRepo = positionRepo;
         this.transactions = transactions;
         this.tenantContext = tenantContext;
         this.audit = audit;
@@ -196,14 +222,12 @@ public class EmployeeChangeApplicationService {
      */
     private EmployeeChangeResult doOnboard(String requestId, OnboardRequest request) {
         long tenantId = tenantContext.requireTenantId();
-        EmployeeChangeMapper changeMapper = persistence.mapper(EmployeeChangeMapper.class);
         // 幂等优先：同 requestId 已成功时校验请求意图，一致则返回首次结果，不一致则报幂等冲突。
-        EmployeeChangePo existing = changeMapper.selectByRequestId(tenantId, requestId);
+        EmployeeChangeData existing = changeRepo.findByRequestId(tenantId, requestId);
         if (existing != null) {
             return replay(tenantId, existing, ChangeType.ONBOARD, false,
                     (employee, ctx) -> matchesOnboard(employee, ctx, request));
         }
-        EmployeeMapper employeeMapper = persistence.mapper(EmployeeMapper.class);
         LocalDate today = dates.today();
         // 入职即时生效：请求生效日必须等于服务端业务日。
         require(today.equals(request.effectiveDate()), HrmErrorCode.CHANGE_INVALID_DATE);
@@ -218,7 +242,7 @@ public class EmployeeChangeApplicationService {
             requireProfileUpdatePermission();
             profile = ProfileInputPolicy.normalize(request.profile());
         }
-        if (employeeMapper.selectByEmployeeNo(tenantId, employeeNo) != null) {
+        if (employeeRepo.findByEmployeeNo(tenantId, employeeNo) != null) {
             throw new BizException(HrmErrorCode.EMPLOYEE_NO_EXISTS);
         }
         // 组织按 ID 升序、岗位随后加锁，避免并发停用与新建引用交错。
@@ -226,12 +250,12 @@ public class EmployeeChangeApplicationService {
         validateManager(tenantId, request.reportToAssignmentId(), today, null);
 
         // 写入员工自然人主档；唯一键冲突同样映射为工号已存在。
-        EmployeePo employee = new EmployeePo();
+        EmployeeData employee = new EmployeeData();
         employee.setTenantId(tenantId);
         employee.setEmployeeNo(employeeNo);
         employee.setName(name);
         try {
-            employeeMapper.insert(employee);
+            employee = employeeRepo.insert(employee);
         } catch (DuplicateKeyException ex) {
             throw new BizException(HrmErrorCode.EMPLOYEE_NO_EXISTS);
         }
@@ -240,17 +264,17 @@ public class EmployeeChangeApplicationService {
         }
         // 按试用期结束日决定初始雇佣状态，并创建雇佣与主任职。
         EmploymentStatus initialStatus = EmploymentPolicy.initialStatus(request.probationEndDate());
-        EmploymentPo employment = newEmployment(tenantId, employee.getId(), request.legalEntityId(),
+        EmploymentData employment = newEmployment(tenantId, employee.getId(), request.legalEntityId(),
                 request.employmentType(), initialStatus, request.probationEndDate(), today);
-        persistence.mapper(EmploymentMapper.class).insert(employment);
-        AssignmentPo assignment = newAssignment(tenantId, employee.getId(), employment.getId(),
+        employment = employmentRepo.insert(employment);
+        AssignmentData assignment = newAssignment(tenantId, employee.getId(), employment.getId(),
                 request.orgId(), request.positionId(), request.reportToAssignmentId(), today);
-        persistence.mapper(AssignmentMapper.class).insert(assignment);
+        assignment = assignmentRepo.insert(assignment);
 
         // 追加只追加的异动流水（requestId 唯一键保证幂等），随后发布事件。
-        EmployeeChangePo change = newChange(tenantId, employee.getId(), ChangeType.ONBOARD, today, requestId,
+        EmployeeChangeData change = newChange(tenantId, employee.getId(), ChangeType.ONBOARD, today, requestId,
                 null, employment.getId(), null, assignment.getId(), initialStatus, reason, remark);
-        insertChangeOrThrowDuplicate(change);
+        change = insertChangeOrThrowDuplicate(change);
         Instant occurredAt = occurrenceInstant(change);
         publishMovement(HrmEventTypes.EMPLOYEE_ONBOARDED, tenantId, employee, change, false,
                 request.employmentType(), request.legalEntityId(), request.orgId(), request.positionId(),
@@ -270,10 +294,9 @@ public class EmployeeChangeApplicationService {
      */
     private EmployeeChangeResult doRehire(String requestId, RehireRequest request) {
         long tenantId = tenantContext.requireTenantId();
-        EmployeePo employee = lockEmployeeOrConflict(tenantId, request.employeeId(), requestId);
-        EmployeeChangeMapper changeMapper = persistence.mapper(EmployeeChangeMapper.class);
+        EmployeeData employee = lockEmployeeOrConflict(tenantId, request.employeeId(), requestId);
         // 幂等优先：已成功流水按 requestId 重放，并与再次入职接口意图比对。
-        EmployeeChangePo existing = changeMapper.selectByRequestId(tenantId, requestId);
+        EmployeeChangeData existing = changeRepo.findByRequestId(tenantId, requestId);
         if (existing != null) {
             return replay(tenantId, existing, ChangeType.ONBOARD, true,
                     (replayedEmployee, ctx) -> matchesRehire(replayedEmployee, ctx, request));
@@ -283,21 +306,19 @@ public class EmployeeChangeApplicationService {
         String reason = HrmInputPolicy.normalizeReasonCode(request.reasonCode());
         String remark = HrmInputPolicy.normalizeRemark(request.remark());
         EmploymentPolicy.validateProbationEndDate(today, request.probationEndDate());
-        EmploymentMapper employmentMapper = persistence.mapper(EmploymentMapper.class);
-        AssignmentMapper assignmentMapper = persistence.mapper(AssignmentMapper.class);
         // 锁员工全部雇佣与任职，确认历史记录均已结束才允许再次入职。
-        List<EmploymentPo> employments = employmentMapper.selectByEmployeeIdForUpdate(tenantId, employee.getId());
-        List<AssignmentPo> assignments = assignmentMapper.selectByEmployeeIdForUpdate(tenantId, employee.getId());
+        List<EmploymentData> employments = employmentRepo.lockByEmployeeId(tenantId, employee.getId());
+        List<AssignmentData> assignments = assignmentRepo.lockByEmployeeId(tenantId, employee.getId());
         if (employments.isEmpty()) {
             throw new BizException(HrmErrorCode.EMPLOYEE_NOT_REHIRABLE);
         }
-        for (EmploymentPo item : employments) {
+        for (EmploymentData item : employments) {
             if (item.getEndDate() == null
                     || !EmploymentStatus.LEFT.name().equals(item.getEmploymentStatus())) {
                 throw new BizException(HrmErrorCode.EMPLOYEE_NOT_REHIRABLE);
             }
         }
-        for (AssignmentPo item : assignments) {
+        for (AssignmentData item : assignments) {
             if (item.getValidTo() == null) {
                 throw new BizException(HrmErrorCode.EMPLOYEE_NOT_REHIRABLE);
             }
@@ -308,16 +329,16 @@ public class EmployeeChangeApplicationService {
 
         // 新建雇佣与主任职，并追加异动流水、发布 rehired 事件。
         EmploymentStatus initialStatus = EmploymentPolicy.initialStatus(request.probationEndDate());
-        EmploymentPo employment = newEmployment(tenantId, employee.getId(), request.legalEntityId(),
+        EmploymentData employment = newEmployment(tenantId, employee.getId(), request.legalEntityId(),
                 request.employmentType(), initialStatus, request.probationEndDate(), today);
-        employmentMapper.insert(employment);
-        AssignmentPo assignment = newAssignment(tenantId, employee.getId(), employment.getId(),
+        employment = employmentRepo.insert(employment);
+        AssignmentData assignment = newAssignment(tenantId, employee.getId(), employment.getId(),
                 request.orgId(), request.positionId(), request.reportToAssignmentId(), today);
-        assignmentMapper.insert(assignment);
+        assignment = assignmentRepo.insert(assignment);
 
-        EmployeeChangePo change = newChange(tenantId, employee.getId(), ChangeType.ONBOARD, today, requestId,
+        EmployeeChangeData change = newChange(tenantId, employee.getId(), ChangeType.ONBOARD, today, requestId,
                 null, employment.getId(), null, assignment.getId(), initialStatus, reason, remark);
-        insertChangeOrThrowDuplicate(change);
+        change = insertChangeOrThrowDuplicate(change);
         Instant occurredAt = occurrenceInstant(change);
         publishMovement(HrmEventTypes.EMPLOYEE_REHIRED, tenantId, employee, change, true,
                 request.employmentType(), request.legalEntityId(), request.orgId(), request.positionId(),
@@ -334,10 +355,9 @@ public class EmployeeChangeApplicationService {
      */
     private EmployeeChangeResult doRegularize(String requestId, RegularizeRequest request) {
         long tenantId = tenantContext.requireTenantId();
-        EmployeePo employee = lockEmployeeOrConflict(tenantId, request.employeeId(), requestId);
-        EmployeeChangeMapper changeMapper = persistence.mapper(EmployeeChangeMapper.class);
+        EmployeeData employee = lockEmployeeOrConflict(tenantId, request.employeeId(), requestId);
         // 幂等优先：已成功流水按 requestId 重放，并校验员工与生效日一致。
-        EmployeeChangePo existing = changeMapper.selectByRequestId(tenantId, requestId);
+        EmployeeChangeData existing = changeRepo.findByRequestId(tenantId, requestId);
         if (existing != null) {
             return replay(tenantId, existing, ChangeType.REGULARIZE, false,
                     (replayedEmployee, ctx) -> matchesRegularize(ctx, request));
@@ -346,34 +366,32 @@ public class EmployeeChangeApplicationService {
         require(today.equals(request.effectiveDate()), HrmErrorCode.CHANGE_INVALID_DATE);
         String reason = HrmInputPolicy.normalizeReasonCode(request.reasonCode());
         String remark = HrmInputPolicy.normalizeRemark(request.remark());
-        EmploymentMapper employmentMapper = persistence.mapper(EmploymentMapper.class);
-        AssignmentMapper assignmentMapper = persistence.mapper(AssignmentMapper.class);
         // 锁该员工全部雇佣与任职，只允许当前唯一未结束雇佣处于试用状态时转正。
-        List<EmploymentPo> employments = employmentMapper.selectByEmployeeIdForUpdate(tenantId, employee.getId());
-        List<AssignmentPo> assignments = assignmentMapper.selectByEmployeeIdForUpdate(tenantId, employee.getId());
-        EmploymentPo employment = requireOpenEmployment(employments);
+        List<EmploymentData> employments = employmentRepo.lockByEmployeeId(tenantId, employee.getId());
+        List<AssignmentData> assignments = assignmentRepo.lockByEmployeeId(tenantId, employee.getId());
+        EmploymentData employment = requireOpenEmployment(employments);
         EmploymentStatus currentStatus = EmploymentStatus.valueOf(employment.getEmploymentStatus());
         if (!EmploymentPolicy.canRegularize(currentStatus)) {
             throw new BizException(HrmErrorCode.EMPLOYMENT_INVALID_STATE);
         }
-        AssignmentPo primary = requireCurrentPrimaryAssignment(assignments, employment.getId(), today);
+        AssignmentData primary = requireCurrentPrimaryAssignment(assignments, employment.getId(), today);
         rejectSameDayChange(tenantId, employee.getId(), List.of(today));
 
         // 显式传入可信操作者、更新时间与原版本号完成乐观锁更新。
         long actorId = audit.requireActorId();
         Instant now = audit.now();
-        int updated = employmentMapper.updateStatusAndEndDate(tenantId, employment.getId(),
-                versionOf(employment), EmploymentStatus.ACTIVE.name(), null, actorId, now, null);
+        int updated = employmentRepo.updateStatusAndEndDate(tenantId, employment.getId(),
+                versionOf(employment), EmploymentStatus.ACTIVE.name(), null, actorId, now);
         if (updated != 1) {
             throw new BizException(HrmErrorCode.PERSISTENCE_CONCURRENT_CONFLICT);
         }
         // 追加转正流水（保留原试用结束日），并按目标雇佣发布 regularized 事件。
-        EmployeeChangePo change = newChange(tenantId, employee.getId(), ChangeType.REGULARIZE, today, requestId,
+        EmployeeChangeData change = newChange(tenantId, employee.getId(), ChangeType.REGULARIZE, today, requestId,
                 employment.getId(), employment.getId(), primary.getId(), primary.getId(),
                 EmploymentStatus.PROBATION, reason, remark);
         change.setFromStatus(EmploymentStatus.PROBATION.name());
         change.setToStatus(EmploymentStatus.ACTIVE.name());
-        insertChangeOrThrowDuplicate(change);
+        change = insertChangeOrThrowDuplicate(change);
         Instant occurredAt = occurrenceInstant(change);
         publishMovement(HrmEventTypes.EMPLOYEE_REGULARIZED, tenantId, employee, change, false,
                 EmploymentType.valueOf(employment.getEmploymentType()), employment.getLegalEntityId(),
@@ -394,10 +412,9 @@ public class EmployeeChangeApplicationService {
      */
     private EmployeeChangeResult doTransfer(String requestId, TransferRequest request) {
         long tenantId = tenantContext.requireTenantId();
-        EmployeePo employee = lockEmployeeOrConflict(tenantId, request.getEmployeeId(), requestId);
-        EmployeeChangeMapper changeMapper = persistence.mapper(EmployeeChangeMapper.class);
+        EmployeeData employee = lockEmployeeOrConflict(tenantId, request.getEmployeeId(), requestId);
         // 幂等优先：已成功流水按 requestId 重放，并校验调动目标与汇报经理一致。
-        EmployeeChangePo existing = changeMapper.selectByRequestId(tenantId, requestId);
+        EmployeeChangeData existing = changeRepo.findByRequestId(tenantId, requestId);
         if (existing != null) {
             return replay(tenantId, existing, ChangeType.TRANSFER, false,
                     (replayedEmployee, ctx) -> matchesTransfer(replayedEmployee, ctx, request));
@@ -406,17 +423,15 @@ public class EmployeeChangeApplicationService {
         require(today.equals(request.getEffectiveDate()), HrmErrorCode.CHANGE_INVALID_DATE);
         String reason = HrmInputPolicy.normalizeReasonCode(request.getReasonCode());
         String remark = HrmInputPolicy.normalizeRemark(request.getRemark());
-        EmploymentMapper employmentMapper = persistence.mapper(EmploymentMapper.class);
-        AssignmentMapper assignmentMapper = persistence.mapper(AssignmentMapper.class);
         // 锁该员工全部雇佣与任职，要求存在唯一未结束可调动雇佣及当前主任职。
-        List<EmploymentPo> employments = employmentMapper.selectByEmployeeIdForUpdate(tenantId, employee.getId());
-        List<AssignmentPo> assignments = assignmentMapper.selectByEmployeeIdForUpdate(tenantId, employee.getId());
-        EmploymentPo employment = requireOpenEmployment(employments);
+        List<EmploymentData> employments = employmentRepo.lockByEmployeeId(tenantId, employee.getId());
+        List<AssignmentData> assignments = assignmentRepo.lockByEmployeeId(tenantId, employee.getId());
+        EmploymentData employment = requireOpenEmployment(employments);
         EmploymentStatus currentStatus = EmploymentStatus.valueOf(employment.getEmploymentStatus());
         if (!EmploymentPolicy.canTransfer(currentStatus)) {
             throw new BizException(HrmErrorCode.EMPLOYMENT_INVALID_STATE);
         }
-        AssignmentPo oldAssignment = requireCurrentPrimaryAssignment(assignments, employment.getId(), today);
+        AssignmentData oldAssignment = requireCurrentPrimaryAssignment(assignments, employment.getId(), today);
         boolean sameLegalEntity = request.getTargetLegalEntityId().equals(employment.getLegalEntityId());
         // 目标与原任职完全一致时无实际异动；当日新建的任职不可当日调动，跨法人还要求原雇佣已开始。
         if (sameLegalEntity && oldAssignment.getOrgId().equals(request.getTargetOrgId())
@@ -434,7 +449,7 @@ public class EmployeeChangeApplicationService {
         validateAndLockTarget(tenantId, request.getTargetLegalEntityId(), request.getTargetOrgId(),
                 request.getTargetPositionId());
         validateManager(tenantId, request.getReportToAssignmentId(), today, oldAssignment.getId());
-        if (assignmentMapper.countOpenReportees(tenantId, oldAssignment.getId()) > 0) {
+        if (assignmentRepo.countOpenReportees(tenantId, oldAssignment.getId()) > 0) {
             throw new BizException(HrmErrorCode.ASSIGNMENT_HAS_REPORTEES);
         }
         rejectSameDayChange(tenantId, employee.getId(), List.of(today));
@@ -442,40 +457,40 @@ public class EmployeeChangeApplicationService {
         // 关闭旧主任职（半开区间在今日终止），跨法人时同步结束旧雇佣并新建目标法人雇佣。
         long actorId = audit.requireActorId();
         Instant now = audit.now();
-        int closed = assignmentMapper.updateClose(tenantId, oldAssignment.getId(),
-                versionOf(oldAssignment), today, actorId, now, null);
+        int closed = assignmentRepo.updateClose(tenantId, oldAssignment.getId(),
+                versionOf(oldAssignment), today, actorId, now);
         if (closed != 1) {
             throw new BizException(HrmErrorCode.PERSISTENCE_CONCURRENT_CONFLICT);
         }
         Long toEmploymentId = employment.getId();
         if (!sameLegalEntity) {
-            int ended = employmentMapper.updateStatusAndEndDate(tenantId, employment.getId(),
-                    versionOf(employment), EmploymentStatus.LEFT.name(), today, actorId, now, null);
+            int ended = employmentRepo.updateStatusAndEndDate(tenantId, employment.getId(),
+                    versionOf(employment), EmploymentStatus.LEFT.name(), today, actorId, now);
             if (ended != 1) {
                 throw new BizException(HrmErrorCode.PERSISTENCE_CONCURRENT_CONFLICT);
             }
-            EmploymentPo newEmployment = newEmployment(tenantId, employee.getId(),
+            EmploymentData newEmployment = newEmployment(tenantId, employee.getId(),
                     request.getTargetLegalEntityId(), EmploymentType.valueOf(employment.getEmploymentType()),
                     EmploymentStatus.ACTIVE, null, today);
-            employmentMapper.insert(newEmployment);
+            newEmployment = employmentRepo.insert(newEmployment);
             toEmploymentId = newEmployment.getId();
         }
         // 新建目标主任职，并复核同一员工在今日仅有一个有效主任职。
-        AssignmentPo newAssignment = newAssignment(tenantId, employee.getId(), toEmploymentId,
+        AssignmentData newAssignment = newAssignment(tenantId, employee.getId(), toEmploymentId,
                 request.getTargetOrgId(), request.getTargetPositionId(), request.getReportToAssignmentId(), today);
-        assignmentMapper.insert(newAssignment);
-        int validPrimaryCount = assignmentMapper.countValidPrimary(tenantId, employee.getId(), today);
+        newAssignment = assignmentRepo.insert(newAssignment);
+        int validPrimaryCount = assignmentRepo.countValidPrimary(tenantId, employee.getId(), today);
         if (validPrimaryCount != 1) {
             throw new BizException(HrmErrorCode.CHANGE_NOT_ALLOWED);
         }
 
         // 追加调动流水；事件负载按同法人保留原法人、跨法人取目标法人。
-        EmployeeChangePo change = newChange(tenantId, employee.getId(), ChangeType.TRANSFER, today, requestId,
+        EmployeeChangeData change = newChange(tenantId, employee.getId(), ChangeType.TRANSFER, today, requestId,
                 employment.getId(), toEmploymentId, oldAssignment.getId(), newAssignment.getId(),
                 EmploymentStatus.ACTIVE, reason, remark);
         change.setFromStatus(EmploymentStatus.ACTIVE.name());
         change.setToStatus(EmploymentStatus.ACTIVE.name());
-        insertChangeOrThrowDuplicate(change);
+        change = insertChangeOrThrowDuplicate(change);
         Instant occurredAt = occurrenceInstant(change);
         Long payloadLegalEntity = sameLegalEntity ? employment.getLegalEntityId() : request.getTargetLegalEntityId();
         publishMovement(HrmEventTypes.EMPLOYEE_TRANSFERRED, tenantId, employee, change, false,
@@ -497,10 +512,9 @@ public class EmployeeChangeApplicationService {
      */
     private EmployeeChangeResult doOffboard(String requestId, OffboardRequest request) {
         long tenantId = tenantContext.requireTenantId();
-        EmployeePo employee = lockEmployeeOrConflict(tenantId, request.employeeId(), requestId);
-        EmployeeChangeMapper changeMapper = persistence.mapper(EmployeeChangeMapper.class);
+        EmployeeData employee = lockEmployeeOrConflict(tenantId, request.employeeId(), requestId);
         // 幂等优先：已成功流水按 requestId 重放，并校验员工及最后工作日一致。
-        EmployeeChangePo existing = changeMapper.selectByRequestId(tenantId, requestId);
+        EmployeeChangeData existing = changeRepo.findByRequestId(tenantId, requestId);
         if (existing != null) {
             return replay(tenantId, existing, ChangeType.OFFBOARD, false,
                     (replayedEmployee, ctx) -> matchesOffboard(ctx, request));
@@ -512,25 +526,23 @@ public class EmployeeChangeApplicationService {
         LocalDate endDate = lastWorkingDate.plusDays(1);
         String reason = HrmInputPolicy.normalizeReasonCode(request.reasonCode());
         String remark = HrmInputPolicy.normalizeRemark(request.remark());
-        EmploymentMapper employmentMapper = persistence.mapper(EmploymentMapper.class);
-        AssignmentMapper assignmentMapper = persistence.mapper(AssignmentMapper.class);
         // 锁员工全部雇佣与任职，要求存在唯一未结束可离职雇佣及当前主任职。
-        List<EmploymentPo> employments = employmentMapper.selectByEmployeeIdForUpdate(tenantId, employee.getId());
-        List<AssignmentPo> assignments = assignmentMapper.selectByEmployeeIdForUpdate(tenantId, employee.getId());
-        EmploymentPo employment = requireOpenEmployment(employments);
+        List<EmploymentData> employments = employmentRepo.lockByEmployeeId(tenantId, employee.getId());
+        List<AssignmentData> assignments = assignmentRepo.lockByEmployeeId(tenantId, employee.getId());
+        EmploymentData employment = requireOpenEmployment(employments);
         EmploymentStatus currentStatus = EmploymentStatus.valueOf(employment.getEmploymentStatus());
         if (!EmploymentPolicy.canOffboard(currentStatus)) {
             throw new BizException(HrmErrorCode.EMPLOYMENT_INVALID_STATE);
         }
-        AssignmentPo primary = requireCurrentPrimaryAssignment(assignments, employment.getId(), today);
+        AssignmentData primary = requireCurrentPrimaryAssignment(assignments, employment.getId(), today);
         // 收集全部未结束任职；任职开始日不得晚于最后工作日，且其下不能有未关闭下属。
-        List<AssignmentPo> openAssignments = new ArrayList<>();
-        for (AssignmentPo assignment : assignments) {
+        List<AssignmentData> openAssignments = new ArrayList<>();
+        for (AssignmentData assignment : assignments) {
             if (assignment.getValidTo() == null) {
                 if (assignment.getValidFrom().isAfter(lastWorkingDate) || !endDate.isAfter(assignment.getValidFrom())) {
                     throw new BizException(HrmErrorCode.CHANGE_INVALID_DATE);
                 }
-                if (assignmentMapper.countOpenReportees(tenantId, assignment.getId()) > 0) {
+                if (assignmentRepo.countOpenReportees(tenantId, assignment.getId()) > 0) {
                     throw new BizException(HrmErrorCode.ASSIGNMENT_HAS_REPORTEES);
                 }
                 openAssignments.add(assignment);
@@ -541,24 +553,24 @@ public class EmployeeChangeApplicationService {
         // 以次日为结束日逐个关闭任职并结束雇佣，均以原版本号执行乐观锁更新。
         long actorId = audit.requireActorId();
         Instant now = audit.now();
-        for (AssignmentPo assignment : openAssignments) {
-            int closed = assignmentMapper.updateClose(tenantId, assignment.getId(),
-                    versionOf(assignment), endDate, actorId, now, null);
+        for (AssignmentData assignment : openAssignments) {
+            int closed = assignmentRepo.updateClose(tenantId, assignment.getId(),
+                    versionOf(assignment), endDate, actorId, now);
             if (closed != 1) {
                 throw new BizException(HrmErrorCode.PERSISTENCE_CONCURRENT_CONFLICT);
             }
         }
-        int ended = employmentMapper.updateStatusAndEndDate(tenantId, employment.getId(),
-                versionOf(employment), EmploymentStatus.LEFT.name(), endDate, actorId, now, null);
+        int ended = employmentRepo.updateStatusAndEndDate(tenantId, employment.getId(),
+                versionOf(employment), EmploymentStatus.LEFT.name(), endDate, actorId, now);
         if (ended != 1) {
             throw new BizException(HrmErrorCode.PERSISTENCE_CONCURRENT_CONFLICT);
         }
         // 追加离职流水（生效日为次日），事件负载不带目标组织/岗位/经理。
-        EmployeeChangePo change = newChange(tenantId, employee.getId(), ChangeType.OFFBOARD, endDate, requestId,
+        EmployeeChangeData change = newChange(tenantId, employee.getId(), ChangeType.OFFBOARD, endDate, requestId,
                 employment.getId(), employment.getId(), primary.getId(), null, currentStatus, reason, remark);
         change.setFromStatus(currentStatus.name());
         change.setToStatus(EmploymentStatus.LEFT.name());
-        insertChangeOrThrowDuplicate(change);
+        change = insertChangeOrThrowDuplicate(change);
         Instant occurredAt = occurrenceInstant(change);
         publishMovement(HrmEventTypes.EMPLOYEE_OFFBOARDED, tenantId, employee, change, false,
                 EmploymentType.valueOf(employment.getEmploymentType()), employment.getLegalEntityId(),
@@ -576,18 +588,18 @@ public class EmployeeChangeApplicationService {
      * @param matcher 业务意图比对器
      * @return 首次成功结果（replayed=true）
      */
-    private EmployeeChangeResult replay(long tenantId, EmployeeChangePo change, ChangeType expectedType,
+    private EmployeeChangeResult replay(long tenantId, EmployeeChangeData change, ChangeType expectedType,
                                         boolean endpointRehire,
-                                        BiPredicate<EmployeePo, ReplayContext> matcher) {
+                                        BiPredicate<EmployeeData, ReplayContext> matcher) {
         if (!expectedType.name().equals(change.getChangeType())) {
             throw idempotencyConflict();
         }
-        EmployeePo employee = persistence.mapper(EmployeeMapper.class).selectCurrentById(tenantId, change.getEmployeeId());
+        EmployeeData employee = employeeRepo.findById(tenantId, change.getEmployeeId());
         if (employee == null) {
             throw new BizException(HrmErrorCode.EMPLOYEE_NOT_FOUND);
         }
         if (expectedType == ChangeType.ONBOARD) {
-            boolean storedRehire = persistence.mapper(EmploymentMapper.class)
+            boolean storedRehire = employmentRepo
                     .countPriorEmployments(tenantId, employee.getId(), change.getToEmploymentId()) > 0;
             if (storedRehire != endpointRehire) {
                 throw idempotencyConflict();
@@ -595,11 +607,10 @@ public class EmployeeChangeApplicationService {
         } else if (endpointRehire) {
             throw idempotencyConflict();
         }
-        EmploymentPo toEmployment = change.getToEmploymentId() == null ? null
-                : persistence.mapper(EmploymentMapper.class).selectCurrentById(tenantId, change.getToEmploymentId());
-        AssignmentPo toAssignment = change.getToPrimaryAssignmentId() == null ? null
-                : persistence.mapper(AssignmentMapper.class)
-                .selectCurrentById(tenantId, change.getToPrimaryAssignmentId());
+        EmploymentData toEmployment = change.getToEmploymentId() == null ? null
+                : employmentRepo.findById(tenantId, change.getToEmploymentId());
+        AssignmentData toAssignment = change.getToPrimaryAssignmentId() == null ? null
+                : assignmentRepo.findById(tenantId, change.getToPrimaryAssignmentId());
         ReplayContext context = new ReplayContext(change, employee, toEmployment, toAssignment);
         if (!matcher.test(employee, context)) {
             throw idempotencyConflict();
@@ -615,11 +626,10 @@ public class EmployeeChangeApplicationService {
      * @param requestId 幂等键请求 ID
      * @return 已加锁的员工主档
      */
-    private EmployeePo lockEmployeeOrConflict(long tenantId, Long employeeId, String requestId) {
-        EmployeePo locked = persistence.mapper(EmployeeMapper.class)
-                .selectCurrentByIdForUpdate(tenantId, employeeId);
+    private EmployeeData lockEmployeeOrConflict(long tenantId, Long employeeId, String requestId) {
+        EmployeeData locked = employeeRepo.lockById(tenantId, employeeId);
         if (locked == null) {
-            if (persistence.mapper(EmployeeChangeMapper.class).selectByRequestId(tenantId, requestId) != null) {
+            if (changeRepo.findByRequestId(tenantId, requestId) != null) {
                 throw idempotencyConflict();
             }
             throw new BizException(HrmErrorCode.EMPLOYEE_NOT_FOUND);
@@ -635,7 +645,7 @@ public class EmployeeChangeApplicationService {
      * @param request 本次入职请求
      * @return 意图一致返回 true，否则返回 false
      */
-    private boolean matchesOnboard(EmployeePo employee, ReplayContext ctx, OnboardRequest request) {
+    private boolean matchesOnboard(EmployeeData employee, ReplayContext ctx, OnboardRequest request) {
         if (ctx.toEmployment() == null || ctx.toAssignment() == null
                 || !Objects.equals(ctx.change().getEffectiveDate(), request.effectiveDate())
                 || request.legalEntityId() == null || request.orgId() == null || request.positionId() == null
@@ -665,7 +675,7 @@ public class EmployeeChangeApplicationService {
      * @param request 本次再次入职请求
      * @return 意图一致返回 true，否则返回 false
      */
-    private boolean matchesRehire(EmployeePo employee, ReplayContext ctx, RehireRequest request) {
+    private boolean matchesRehire(EmployeeData employee, ReplayContext ctx, RehireRequest request) {
         if (ctx.toEmployment() == null || ctx.toAssignment() == null
                 || request.employeeId() == null || !request.employeeId().equals(employee.getId())
                 || !request.employeeId().equals(ctx.change().getEmployeeId())
@@ -703,7 +713,7 @@ public class EmployeeChangeApplicationService {
      * @param request 本次调动请求
      * @return 意图一致返回 true，否则返回 false
      */
-    private boolean matchesTransfer(EmployeePo employee, ReplayContext ctx, TransferRequest request) {
+    private boolean matchesTransfer(EmployeeData employee, ReplayContext ctx, TransferRequest request) {
         if (ctx.toEmployment() == null || ctx.toAssignment() == null
                 || request.getEmployeeId() == null || !request.getEmployeeId().equals(employee.getId())
                 || !request.getEmployeeId().equals(ctx.change().getEmployeeId())
@@ -742,18 +752,17 @@ public class EmployeeChangeApplicationService {
      * @param positionId 目标岗位 ID
      */
     private void validateAndLockTarget(long tenantId, Long legalEntityId, Long orgId, Long positionId) {
-        OrganizationMapper orgMapper = persistence.mapper(OrganizationMapper.class);
         List<Long> orgIds = java.util.stream.Stream.of(legalEntityId, orgId)
                 .filter(Objects::nonNull).distinct().sorted().toList();
         if (orgIds.isEmpty()) {
             throw new BizException(HrmErrorCode.REQUEST_INVALID);
         }
-        List<OrganizationPo> orgs = orgMapper.selectCurrentByIdsForUpdate(tenantId, orgIds);
-        Map<Long, OrganizationPo> orgById = new java.util.LinkedHashMap<>();
-        for (OrganizationPo org : orgs) {
+        List<OrganizationData> orgs = organizationRepo.lockByIds(tenantId, orgIds);
+        Map<Long, OrganizationData> orgById = new java.util.LinkedHashMap<>();
+        for (OrganizationData org : orgs) {
             orgById.put(org.getId(), org);
         }
-        OrganizationPo legalEntity = orgById.get(legalEntityId);
+        OrganizationData legalEntity = orgById.get(legalEntityId);
         if (legalEntity == null) {
             throw new BizException(HrmErrorCode.ORGANIZATION_NOT_FOUND);
         }
@@ -761,15 +770,14 @@ public class EmployeeChangeApplicationService {
                 || !OrganizationType.LEGAL_ENTITY.name().equals(legalEntity.getOrgType())) {
             throw new BizException(HrmErrorCode.CHANGE_NOT_ALLOWED);
         }
-        OrganizationPo org = orgById.get(orgId);
+        OrganizationData org = orgById.get(orgId);
         if (org == null) {
             throw new BizException(HrmErrorCode.ORGANIZATION_NOT_FOUND);
         }
         if (!EnableStatus.ENABLED.name().equals(org.getStatus())) {
             throw new BizException(HrmErrorCode.CHANGE_NOT_ALLOWED);
         }
-        PositionPo position = persistence.mapper(PositionMapper.class)
-                .selectCurrentByIdForUpdate(tenantId, positionId);
+        PositionData position = positionRepo.lockById(tenantId, positionId);
         if (position == null) {
             throw new BizException(HrmErrorCode.POSITION_NOT_FOUND);
         }
@@ -797,18 +805,15 @@ public class EmployeeChangeApplicationService {
         if (closingAssignmentId != null && closingAssignmentId.equals(reportToAssignmentId)) {
             throw new BizException(HrmErrorCode.ASSIGNMENT_MANAGER_CYCLE);
         }
-        AssignmentMapper assignmentMapper = persistence.mapper(AssignmentMapper.class);
-        AssignmentPo manager = assignmentMapper.selectCurrentById(tenantId, reportToAssignmentId);
+        AssignmentData manager = assignmentRepo.findById(tenantId, reportToAssignmentId);
         if (manager == null) {
             throw new BizException(HrmErrorCode.ASSIGNMENT_NOT_FOUND);
         }
         if (manager.getValidTo() != null || manager.getValidFrom().isAfter(effectiveDate)) {
             throw new BizException(HrmErrorCode.ASSIGNMENT_MANAGER_INVALID);
         }
-        EmployeePo managerEmployee = persistence.mapper(EmployeeMapper.class)
-                .selectCurrentById(tenantId, manager.getEmployeeId());
-        EmploymentPo managerEmployment = persistence.mapper(EmploymentMapper.class)
-                .selectCurrentById(tenantId, manager.getEmploymentId());
+        EmployeeData managerEmployee = employeeRepo.findById(tenantId, manager.getEmployeeId());
+        EmploymentData managerEmployment = employmentRepo.findById(tenantId, manager.getEmploymentId());
         if (managerEmployee == null || managerEmployment == null
                 || !manager.getEmployeeId().equals(managerEmployment.getEmployeeId())
                 || !AssignmentPolicy.isEffective(managerEmployment.getStartDate(), managerEmployment.getEndDate(),
@@ -825,7 +830,7 @@ public class EmployeeChangeApplicationService {
             if (!visited.add(current)) {
                 throw new BizException(HrmErrorCode.ASSIGNMENT_MANAGER_CYCLE);
             }
-            AssignmentPo node = assignmentMapper.selectCurrentById(tenantId, current);
+            AssignmentData node = assignmentRepo.findById(tenantId, current);
             if (node == null) {
                 break;
             }
@@ -839,9 +844,9 @@ public class EmployeeChangeApplicationService {
      * @param employments 已加锁的员工全部雇佣
      * @return 唯一未结束雇佣
      */
-    private EmploymentPo requireOpenEmployment(List<EmploymentPo> employments) {
-        List<EmploymentPo> open = new ArrayList<>();
-        for (EmploymentPo employment : employments) {
+    private EmploymentData requireOpenEmployment(List<EmploymentData> employments) {
+        List<EmploymentData> open = new ArrayList<>();
+        for (EmploymentData employment : employments) {
             if (employment.getEndDate() == null) {
                 open.add(employment);
             }
@@ -863,10 +868,10 @@ public class EmployeeChangeApplicationService {
      * @param asOf 基准日
      * @return 唯一有效主任职
      */
-    private AssignmentPo requireCurrentPrimaryAssignment(List<AssignmentPo> assignments, Long employmentId,
+    private AssignmentData requireCurrentPrimaryAssignment(List<AssignmentData> assignments, Long employmentId,
                                                          LocalDate asOf) {
-        List<AssignmentPo> valid = new ArrayList<>();
-        for (AssignmentPo assignment : assignments) {
+        List<AssignmentData> valid = new ArrayList<>();
+        for (AssignmentData assignment : assignments) {
             if (Boolean.TRUE.equals(assignment.getIsPrimary())
                     && employmentId.equals(assignment.getEmploymentId())
                     && assignment.getValidTo() == null
@@ -888,9 +893,8 @@ public class EmployeeChangeApplicationService {
      * @param dates 需要检查的日期列表
      */
     private void rejectSameDayChange(long tenantId, long employeeId, List<LocalDate> dates) {
-        EmployeeChangeMapper changeMapper = persistence.mapper(EmployeeChangeMapper.class);
         for (LocalDate date : dates) {
-            if (changeMapper.countByEmployeeAndEffectiveDate(tenantId, employeeId, date) > 0) {
+            if (changeRepo.countByEmployeeAndEffectiveDate(tenantId, employeeId, date) > 0) {
                 throw new BizException(HrmErrorCode.CHANGE_SAME_DAY_CONFLICT);
             }
         }
@@ -904,7 +908,7 @@ public class EmployeeChangeApplicationService {
      * @param profile 规范化后的敏感资料
      */
     private void insertProfile(long tenantId, long employeeId, ProfileInputPolicy.NormalizedProfile profile) {
-        EmployeeProfilePo po = new EmployeeProfilePo();
+        EmployeeProfileData po = new EmployeeProfileData();
         po.setTenantId(tenantId);
         po.setEmployeeId(employeeId);
         po.setGenderCode(profile.genderCode());
@@ -918,7 +922,7 @@ public class EmployeeChangeApplicationService {
             po.setIdNoHash(encrypted.hash());
         }
         try {
-            persistence.mapper(EmployeeProfileMapper.class).insert(po);
+            profileRepo.insert(po);
         } catch (DuplicateKeyException ex) {
             throw new BizException(HrmErrorCode.PERSISTENCE_CONCURRENT_CONFLICT);
         }
@@ -936,10 +940,10 @@ public class EmployeeChangeApplicationService {
      * @param startDate 雇佣开始日
      * @return 未入库的雇佣持久化对象
      */
-    private EmploymentPo newEmployment(long tenantId, Long employeeId, Long legalEntityId,
+    private EmploymentData newEmployment(long tenantId, Long employeeId, Long legalEntityId,
                                        EmploymentType employmentType, EmploymentStatus status,
                                        LocalDate probationEndDate, LocalDate startDate) {
-        EmploymentPo po = new EmploymentPo();
+        EmploymentData po = new EmploymentData();
         po.setTenantId(tenantId);
         po.setEmployeeId(employeeId);
         po.setLegalEntityId(legalEntityId);
@@ -962,9 +966,9 @@ public class EmployeeChangeApplicationService {
      * @param validFrom 任职生效日
      * @return 未入库的主任职持久化对象
      */
-    private AssignmentPo newAssignment(long tenantId, Long employeeId, Long employmentId, Long orgId,
+    private AssignmentData newAssignment(long tenantId, Long employeeId, Long employmentId, Long orgId,
                                        Long positionId, Long reportToAssignmentId, LocalDate validFrom) {
-        AssignmentPo po = new AssignmentPo();
+        AssignmentData po = new AssignmentData();
         po.setTenantId(tenantId);
         po.setEmployeeId(employeeId);
         po.setEmploymentId(employmentId);
@@ -993,11 +997,11 @@ public class EmployeeChangeApplicationService {
      * @param remark 备注，可空
      * @return 未入库的异动流水持久化对象
      */
-    private EmployeeChangePo newChange(long tenantId, Long employeeId, ChangeType type, LocalDate effectiveDate,
+    private EmployeeChangeData newChange(long tenantId, Long employeeId, ChangeType type, LocalDate effectiveDate,
                                        String requestId, Long fromEmploymentId, Long toEmploymentId,
                                        Long fromAssignmentId, Long toAssignmentId, EmploymentStatus toStatus,
                                        String reasonCode, String remark) {
-        EmployeeChangePo po = new EmployeeChangePo();
+        EmployeeChangeData po = new EmployeeChangeData();
         po.setTenantId(tenantId);
         po.setEmployeeId(employeeId);
         po.setChangeType(type.name());
@@ -1020,9 +1024,9 @@ public class EmployeeChangeApplicationService {
      *
      * @param change 异动流水持久化对象
      */
-    private void insertChangeOrThrowDuplicate(EmployeeChangePo change) {
+    private EmployeeChangeData insertChangeOrThrowDuplicate(EmployeeChangeData change) {
         try {
-            persistence.mapper(EmployeeChangeMapper.class).insert(change);
+            return changeRepo.insert(change);
         } catch (DuplicateKeyException ex) {
             throw new ChangeRequestDuplicateException();
         }
@@ -1034,7 +1038,7 @@ public class EmployeeChangeApplicationService {
      * @param change 已插入的异动流水
      * @return 事件发生时刻
      */
-    private Instant occurrenceInstant(EmployeeChangePo change) {
+    private Instant occurrenceInstant(EmployeeChangeData change) {
         return change.getCreateTime() == null ? audit.now() : change.getCreateTime();
     }
 
@@ -1053,7 +1057,7 @@ public class EmployeeChangeApplicationService {
      * @param reportToAssignmentId 目标汇报经理任职 ID，可空
      * @param occurredAt 事件发生时刻
      */
-    private void publishMovement(String eventType, long tenantId, EmployeePo employee, EmployeeChangePo change,
+    private void publishMovement(String eventType, long tenantId, EmployeeData employee, EmployeeChangeData change,
                                  boolean rehire, EmploymentType employmentType, Long legalEntityId,
                                  Long orgId, Long positionId, Long reportToAssignmentId, Instant occurredAt) {
         EmployeeMovementPayload payload = new EmployeeMovementPayload(
@@ -1076,7 +1080,7 @@ public class EmployeeChangeApplicationService {
      * @param replayed 是否幂等重放结果
      * @return 异动接口结果
      */
-    private EmployeeChangeResult buildResult(EmployeeChangePo change, EmployeePo employee, boolean rehire,
+    private EmployeeChangeResult buildResult(EmployeeChangeData change, EmployeeData employee, boolean rehire,
                                              boolean replayed) {
         return new EmployeeChangeResult(change.getId(), ChangeType.valueOf(change.getChangeType()), rehire,
                 change.getEmployeeId(), employee.getEmployeeNo(), change.getEffectiveDate(),
@@ -1129,7 +1133,7 @@ public class EmployeeChangeApplicationService {
      * @param po 雇佣持久化对象
      * @return 版本号
      */
-    private static int versionOf(EmploymentPo po) {
+    private static int versionOf(EmploymentData po) {
         return po.getVersion() == null ? 0 : po.getVersion();
     }
 
@@ -1139,7 +1143,7 @@ public class EmployeeChangeApplicationService {
      * @param po 任职持久化对象
      * @return 版本号
      */
-    private static int versionOf(AssignmentPo po) {
+    private static int versionOf(AssignmentData po) {
         return po.getVersion() == null ? 0 : po.getVersion();
     }
 
@@ -1183,8 +1187,8 @@ public class EmployeeChangeApplicationService {
      * @param toEmployment 目标雇佣
      * @param toAssignment 目标任职
      */
-    private record ReplayContext(EmployeeChangePo change, EmployeePo employee, EmploymentPo toEmployment,
-                                 AssignmentPo toAssignment) {
+    private record ReplayContext(EmployeeChangeData change, EmployeeData employee, EmploymentData toEmployment,
+                                 AssignmentData toAssignment) {
     }
 
     /**

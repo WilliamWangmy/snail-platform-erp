@@ -4,7 +4,12 @@ import com.snail.platform.framework.core.error.BizException;
 import com.snail.platform.framework.core.query.PageLimits;
 import com.snail.platform.framework.core.query.PageQuery;
 import com.snail.platform.framework.core.response.PageResult;
-import com.snail.platform.framework.data.mybatis.PageAssembler;
+import com.snail.platform.hrm.application.common.HrmPages;
+import com.snail.platform.hrm.application.common.HrmPersistenceErrors;
+import com.snail.platform.hrm.application.domain.OrgHeadcountResult;
+import com.snail.platform.hrm.application.domain.OrganizationData;
+import com.snail.platform.hrm.application.repository.AssignmentRepository;
+import com.snail.platform.hrm.application.repository.OrganizationRepository;
 import com.snail.platform.hrm.api.dto.report.OrgHeadcount;
 import com.snail.platform.hrm.api.dto.report.ProbationDueQuery;
 import com.snail.platform.hrm.api.dto.report.ProbationDueRow;
@@ -18,18 +23,8 @@ import com.snail.platform.hrm.config.BusinessDateProvider;
 import com.snail.platform.hrm.config.HrmTenantContext;
 import com.snail.platform.hrm.config.HrmTransactions;
 import com.snail.platform.hrm.domain.organization.OrganizationTreePolicy;
-import com.snail.platform.hrm.infrastructure.persistence.HrmPersistence;
-import com.snail.platform.hrm.infrastructure.persistence.HrmPersistenceErrors;
-import com.snail.platform.hrm.infrastructure.persistence.mapper.employee.AssignmentMapper;
-import com.snail.platform.hrm.infrastructure.persistence.mapper.organization.OrganizationMapper;
-import com.snail.platform.hrm.infrastructure.persistence.po.organization.OrganizationPo;
-import com.snail.platform.hrm.infrastructure.persistence.row.report.OrgHeadcountData;
-import com.snail.platform.hrm.infrastructure.persistence.row.report.ProbationDueRowData;
-import com.snail.platform.hrm.infrastructure.persistence.row.report.RosterRowData;
-import com.snail.platform.hrm.infrastructure.persistence.row.report.SubordinateRowData;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -44,8 +39,10 @@ public class ReportApplicationService {
     /** 试用期到期查询单次允许的最大跨度天数（闭区间差值上限）。 */
     private static final long MAX_PROBATION_QUERY_SPAN_DAYS = 366L;
 
-    /** HRM Mapper 获取入口。 */
-    private final HrmPersistence persistence;
+    /** 任职与报表仓库。 */
+    private final AssignmentRepository assignments;
+    /** 组织主数据仓库。 */
+    private final OrganizationRepository organizations;
     /** HRM 模块事务入口。 */
     private final HrmTransactions transactions;
     /** 可信租户上下文。 */
@@ -56,14 +53,17 @@ public class ReportApplicationService {
     /**
      * 创建报表应用服务。
      *
-     * @param persistence Mapper 入口
+     * @param assignments 任职与报表仓库
+     * @param organizations 组织主数据仓库
      * @param transactions 模块事务入口
      * @param tenantContext 可信租户上下文
      * @param dates 业务日期提供者
      */
-    public ReportApplicationService(HrmPersistence persistence, HrmTransactions transactions,
-                                    HrmTenantContext tenantContext, BusinessDateProvider dates) {
-        this.persistence = persistence;
+    public ReportApplicationService(AssignmentRepository assignments, OrganizationRepository organizations,
+                                    HrmTransactions transactions, HrmTenantContext tenantContext,
+                                    BusinessDateProvider dates) {
+        this.assignments = assignments;
+        this.organizations = organizations;
         this.transactions = transactions;
         this.tenantContext = tenantContext;
         this.dates = dates;
@@ -89,13 +89,11 @@ public class ReportApplicationService {
             if (query.orgId() != null && orgIds.isEmpty()) {
                 return emptyPage(query);
             }
-            AssignmentMapper mapper = persistence.mapper(AssignmentMapper.class);
-            var page = PageAssembler.<RosterRowData>toPage(query);
-            var result = mapper.selectRosterPage(page, tenantId, asOf, orgIds, includeProbation);
-            return PageAssembler.toResult(result, query, row -> new RosterRow(
-                    row.getEmployeeId(), row.getEmployeeNo(), row.getEmployeeName(), row.getEmploymentId(),
-                    row.getLegalEntityId(), row.getOrgId(), row.getPositionId(), row.getReportToAssignmentId(),
-                    row.getStartDate(), EmploymentStatus.valueOf(row.getEmploymentStatus())));
+            var result = assignments.pageRoster(tenantId, asOf, orgIds, includeProbation, query);
+            return HrmPages.map(result, row -> new RosterRow(
+                    row.employeeId(), row.employeeNo(), row.employeeName(), row.employmentId(),
+                    row.legalEntityId(), row.orgId(), row.positionId(), row.reportToAssignmentId(),
+                    row.startDate(), EmploymentStatus.valueOf(row.employmentStatus())));
         }));
     }
 
@@ -117,13 +115,13 @@ public class ReportApplicationService {
             if (rootOrgId != null && orgIds.isEmpty()) {
                 return List.of();
             }
-            List<OrgHeadcountData> rows = persistence.mapper(AssignmentMapper.class)
-                    .selectOrgHeadcount(tenantId, effectiveAsOf, orgIds, includeProbationFlag);
-            List<OrgHeadcount> result = new ArrayList<>(rows.size());
-            for (OrgHeadcountData row : rows) {
+            List<OrgHeadcountResult> rows = assignments.aggregateOrgHeadcount(
+                    tenantId, effectiveAsOf, orgIds, includeProbationFlag);
+            List<OrgHeadcount> result = new java.util.ArrayList<>(rows.size());
+            for (OrgHeadcountResult row : rows) {
                 // 聚合 SQL 理论上非空，缺失计数按 0 兜底。
-                long headcount = row.getHeadcount() == null ? 0L : row.getHeadcount();
-                result.add(new OrgHeadcount(row.getOrgId(), headcount));
+                long headcount = row.headcount() == null ? 0L : row.headcount();
+                result.add(new OrgHeadcount(row.orgId(), headcount));
             }
             return result;
         }));
@@ -146,13 +144,11 @@ public class ReportApplicationService {
             long tenantId = tenantContext.requireTenantId();
             // 只统计当前仍处试用期且雇佣未结束的主任职，以业务日作为“当前”判断基准。
             LocalDate today = dates.today();
-            AssignmentMapper mapper = persistence.mapper(AssignmentMapper.class);
-            var page = PageAssembler.<ProbationDueRowData>toPage(query);
-            var result = mapper.selectProbationDuePage(page, tenantId, query.dueFrom(), query.dueTo(),
-                    query.orgId(), today);
-            return PageAssembler.toResult(result, query, row -> new ProbationDueRow(
-                    row.getEmployeeId(), row.getEmployeeNo(), row.getEmployeeName(), row.getOrgId(),
-                    row.getPositionId(), row.getEmploymentId(), row.getStartDate(), row.getProbationEndDate()));
+            var result = assignments.pageProbationDue(tenantId, query.dueFrom(), query.dueTo(),
+                    query.orgId(), today, query);
+            return HrmPages.map(result, row -> new ProbationDueRow(
+                    row.employeeId(), row.employeeNo(), row.employeeName(), row.orgId(),
+                    row.positionId(), row.employmentId(), row.startDate(), row.probationEndDate()));
         }));
     }
 
@@ -170,16 +166,14 @@ public class ReportApplicationService {
         LocalDate asOf = query.asOf() == null ? dates.today() : query.asOf();
         return HrmPersistenceErrors.translate(() -> transactions.read(() -> {
             long tenantId = tenantContext.requireTenantId();
-            AssignmentMapper mapper = persistence.mapper(AssignmentMapper.class);
             // 经理任职必须存在，否则按 404 契约返回 ASSIGNMENT_NOT_FOUND；仅查直接一层下属。
-            if (mapper.selectCurrentById(tenantId, assignmentId) == null) {
+            if (assignments.findById(tenantId, assignmentId) == null) {
                 throw new BizException(HrmErrorCode.ASSIGNMENT_NOT_FOUND);
             }
-            var page = PageAssembler.<SubordinateRowData>toPage(query);
-            var result = mapper.selectSubordinatesPage(page, tenantId, assignmentId, asOf);
-            return PageAssembler.toResult(result, query, row -> new SubordinateSummary(
-                    row.getEmployeeId(), row.getEmployeeNo(), row.getEmployeeName(), row.getAssignmentId(),
-                    row.getOrgId(), row.getPositionId(), row.getValidFrom(), row.getReportToAssignmentId()));
+            var result = assignments.pageSubordinates(tenantId, assignmentId, asOf, query);
+            return HrmPages.map(result, row -> new SubordinateSummary(
+                    row.employeeId(), row.employeeNo(), row.employeeName(), row.assignmentId(),
+                    row.orgId(), row.positionId(), row.validFrom(), row.reportToAssignmentId()));
         }));
     }
 
@@ -199,9 +193,9 @@ public class ReportApplicationService {
             return List.of(orgId);
         }
         // 组织树规模在 P0 可控，直接加载租户组织映射后在内存展开子树。
-        List<OrganizationPo> organizations = persistence.mapper(OrganizationMapper.class).selectAllByTenant(tenantId);
+        List<OrganizationData> organizationList = organizations.findAll(tenantId);
         Map<Long, Long> parentById = new LinkedHashMap<>();
-        for (OrganizationPo organization : organizations) {
+        for (OrganizationData organization : organizationList) {
             parentById.put(organization.getId(), organization.getParentId());
         }
         return OrganizationTreePolicy.collectSubtree(orgId, parentById);

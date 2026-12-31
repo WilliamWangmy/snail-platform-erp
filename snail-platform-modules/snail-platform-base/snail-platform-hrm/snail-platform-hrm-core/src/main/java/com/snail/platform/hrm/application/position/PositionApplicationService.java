@@ -1,9 +1,7 @@
 package com.snail.platform.hrm.application.position;
 
 import com.snail.platform.framework.core.error.BizException;
-import com.snail.platform.framework.core.query.PageQuery;
 import com.snail.platform.framework.core.response.PageResult;
-import com.snail.platform.framework.data.mybatis.PageAssembler;
 import com.snail.platform.hrm.api.dto.position.PositionCreateRequest;
 import com.snail.platform.hrm.api.dto.position.PositionQuery;
 import com.snail.platform.hrm.api.dto.position.PositionSummary;
@@ -16,6 +14,14 @@ import com.snail.platform.hrm.api.error.HrmErrorCode;
 import com.snail.platform.hrm.api.event.HrmEventTypes;
 import com.snail.platform.hrm.api.event.position.PositionSnapshot;
 import com.snail.platform.hrm.application.common.HrmNameAssembler;
+import com.snail.platform.hrm.application.common.HrmPages;
+import com.snail.platform.hrm.application.common.HrmPersistenceErrors;
+import com.snail.platform.hrm.application.domain.I18nNameData;
+import com.snail.platform.hrm.application.domain.OrganizationData;
+import com.snail.platform.hrm.application.domain.PositionData;
+import com.snail.platform.hrm.application.repository.I18nNameRepository;
+import com.snail.platform.hrm.application.repository.OrganizationRepository;
+import com.snail.platform.hrm.application.repository.PositionRepository;
 import com.snail.platform.hrm.config.BusinessDateProvider;
 import com.snail.platform.hrm.config.HrmAuditContext;
 import com.snail.platform.hrm.config.HrmLocaleSupport;
@@ -24,14 +30,6 @@ import com.snail.platform.hrm.config.HrmTransactions;
 import com.snail.platform.hrm.domain.common.HrmInputPolicy;
 import com.snail.platform.hrm.domain.organization.OrganizationTreePolicy;
 import com.snail.platform.hrm.infrastructure.event.HrmEventPublisher;
-import com.snail.platform.hrm.infrastructure.persistence.HrmPersistence;
-import com.snail.platform.hrm.infrastructure.persistence.HrmPersistenceErrors;
-import com.snail.platform.hrm.infrastructure.persistence.mapper.common.I18nNameMapper;
-import com.snail.platform.hrm.infrastructure.persistence.mapper.organization.OrganizationMapper;
-import com.snail.platform.hrm.infrastructure.persistence.mapper.position.PositionMapper;
-import com.snail.platform.hrm.infrastructure.persistence.po.common.I18nNamePo;
-import com.snail.platform.hrm.infrastructure.persistence.po.organization.OrganizationPo;
-import com.snail.platform.hrm.infrastructure.persistence.po.position.PositionPo;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.HashMap;
@@ -48,8 +46,12 @@ import org.springframework.stereotype.Service;
 @Service
 public class PositionApplicationService {
 
-    /** HRM Mapper 获取入口。 */
-    private final HrmPersistence persistence;
+    /** 岗位主数据仓库。 */
+    private final PositionRepository positions;
+    /** 组织主数据仓库。 */
+    private final OrganizationRepository organizations;
+    /** 多语言名称仓库。 */
+    private final I18nNameRepository i18nNames;
     /** 名称装配组件。 */
     private final HrmNameAssembler names;
     /** HRM 模块事务入口。 */
@@ -68,7 +70,9 @@ public class PositionApplicationService {
     /**
      * 创建岗位应用服务。
      *
-     * @param persistence Mapper 入口
+     * @param positions 岗位主数据仓库
+     * @param organizations 组织主数据仓库
+     * @param i18nNames 多语言名称仓库
      * @param names 名称装配组件
      * @param transactions 模块事务入口
      * @param tenantContext 可信租户上下文
@@ -77,11 +81,14 @@ public class PositionApplicationService {
      * @param dates 业务日期提供者
      * @param events 事件发布适配
      */
-    public PositionApplicationService(HrmPersistence persistence, HrmNameAssembler names,
+    public PositionApplicationService(PositionRepository positions, OrganizationRepository organizations,
+                                      I18nNameRepository i18nNames, HrmNameAssembler names,
                                       HrmTransactions transactions, HrmTenantContext tenantContext,
                                       HrmLocaleSupport localeSupport, HrmAuditContext audit,
                                       BusinessDateProvider dates, HrmEventPublisher events) {
-        this.persistence = persistence;
+        this.positions = positions;
+        this.organizations = organizations;
+        this.i18nNames = i18nNames;
         this.names = names;
         this.transactions = transactions;
         this.tenantContext = tenantContext;
@@ -115,17 +122,15 @@ public class PositionApplicationService {
         return HrmPersistenceErrors.translate(() -> transactions.read(() -> {
             long tenantId = tenantContext.requireTenantId();
             Locale locale = localeSupport.currentLocale();
-            PositionMapper mapper = persistence.mapper(PositionMapper.class);
-            var page = PageAssembler.<PositionPo>toPage((PageQuery) query);
-            var result = mapper.selectPageByFilter(page, tenantId, query.orgId(), statusFilter, keyword);
+            var result = positions.page(tenantId, query.orgId(), statusFilter, keyword, query);
             // 批量装配当前页的组织显示名与岗位多语言名称，避免 N+1。
             Map<Long, String> orgDisplayNames = names.resolveOrgDisplayNames(
-                    tenantId, result.getRecords().stream().map(PositionPo::getOrgId).toList(),
+                    tenantId, result.items().stream().map(PositionData::getOrgId).toList(),
                     locale, localeSupport.defaultLocale());
             Map<Long, Map<String, String>> positionNames = names.loadNames(
                     tenantId, NameResourceType.POSITION,
-                    result.getRecords().stream().map(PositionPo::getId).toList());
-            return PageAssembler.toResult(result, query, po -> new PositionSummary(
+                    result.items().stream().map(PositionData::getId).toList());
+            return HrmPages.map(result, po -> new PositionSummary(
                     po.getId(), po.getOrgId(), orgDisplayNames.get(po.getOrgId()), po.getCode(),
                     EnableStatus.valueOf(po.getStatus()), po.getSortOrder(),
                     OrganizationTreePolicy.resolveDisplayName(positionNames.get(po.getId()), locale,
@@ -145,12 +150,11 @@ public class PositionApplicationService {
         Locale locale = localeSupport.resolveOptional(explicitLocale);
         return HrmPersistenceErrors.translate(() -> transactions.read(() -> {
             long tenantId = tenantContext.requireTenantId();
-            PositionPo position = persistence.mapper(PositionMapper.class).selectCurrentById(tenantId, id);
+            PositionData position = positions.findById(tenantId, id);
             if (position == null) {
                 throw new BizException(HrmErrorCode.POSITION_NOT_FOUND);
             }
-            OrganizationPo org = persistence.mapper(OrganizationMapper.class)
-                    .selectCurrentById(tenantId, position.getOrgId());
+            OrganizationData org = organizations.findById(tenantId, position.getOrgId());
             String orgName = org == null ? null : OrganizationTreePolicy.resolveDisplayName(
                     names.loadSingleNames(tenantId, NameResourceType.ORGANIZATION, org.getId()),
                     locale, localeSupport.defaultLocale(), org.getCode());
@@ -183,28 +187,26 @@ public class PositionApplicationService {
         return HrmPersistenceErrors.translate(() -> transactions.execute(() -> {
             long tenantId = tenantContext.requireTenantId();
             Locale locale = localeSupport.currentLocale();
-            OrganizationMapper orgMapper = persistence.mapper(OrganizationMapper.class);
-            PositionMapper positionMapper = persistence.mapper(PositionMapper.class);
             // 先锁所属组织再锁岗位，要求组织存在且处于启用状态。
-            OrganizationPo org = orgMapper.selectCurrentByIdForUpdate(tenantId, request.orgId());
+            OrganizationData org = organizations.lockById(tenantId, request.orgId());
             if (org == null) {
                 throw new BizException(HrmErrorCode.ORGANIZATION_NOT_FOUND);
             }
             if (!EnableStatus.ENABLED.name().equals(org.getStatus())) {
                 throw new BizException(HrmErrorCode.POSITION_ORG_MISMATCH);
             }
-            if (positionMapper.countByCode(tenantId, code) > 0) {
+            if (positions.countByCode(tenantId, code) > 0) {
                 throw new BizException(HrmErrorCode.POSITION_CODE_EXISTS);
             }
             // 写入岗位主行与多语言名称，再在同一事务内发布 created 事件。
-            PositionPo po = new PositionPo();
+            PositionData po = new PositionData();
             po.setTenantId(tenantId);
             po.setOrgId(org.getId());
             po.setCode(code);
             po.setStatus(EnableStatus.ENABLED.name());
             po.setSortOrder(sortOrder);
             try {
-                positionMapper.insert(po);
+                po = positions.insert(po);
             } catch (DuplicateKeyException ex) {
                 throw new BizException(HrmErrorCode.POSITION_CODE_EXISTS);
             }
@@ -233,19 +235,17 @@ public class PositionApplicationService {
         return HrmPersistenceErrors.translate(() -> transactions.execute(() -> {
             long tenantId = tenantContext.requireTenantId();
             Locale locale = localeSupport.currentLocale();
-            PositionMapper mapper = persistence.mapper(PositionMapper.class);
-            I18nNameMapper nameMapper = persistence.mapper(I18nNameMapper.class);
             // 锁定岗位行后校验版本，并加载当前多语言名称用于差异比较。
-            PositionPo position = mapper.selectCurrentByIdForUpdate(tenantId, id);
+            PositionData position = positions.lockById(tenantId, id);
             if (position == null) {
                 throw new BizException(HrmErrorCode.POSITION_NOT_FOUND);
             }
             requireVersion(request.version(), position);
-            List<I18nNamePo> existingRows = nameMapper.selectByResource(
+            List<I18nNameData> existingRows = i18nNames.findByResource(
                     tenantId, NameResourceType.POSITION.name(), id);
             Map<String, String> currentNames = new LinkedHashMap<>();
-            Map<String, I18nNamePo> rowsByLocale = new HashMap<>();
-            for (I18nNamePo row : existingRows) {
+            Map<String, I18nNameData> rowsByLocale = new HashMap<>();
+            for (I18nNameData row : existingRows) {
                 currentNames.put(row.getLocale(), row.getName());
                 rowsByLocale.put(row.getLocale(), row);
             }
@@ -258,12 +258,11 @@ public class PositionApplicationService {
             if (newSortOrder != position.getSortOrder()) {
                 changed = true;
             }
-            OrganizationPo org = persistence.mapper(OrganizationMapper.class)
-                    .selectCurrentById(tenantId, position.getOrgId());
+            OrganizationData org = organizations.findById(tenantId, position.getOrgId());
             if (!changed) {
                 return toView(position, resolveOrgName(tenantId, org, locale), currentNames, locale);
             }
-            int updated = mapper.updateBasic(tenantId, id, request.version(), newSortOrder, actorId, now, null);
+            int updated = positions.updateBasic(tenantId, id, request.version(), newSortOrder, actorId, now);
             if (updated != 1) {
                 throw new BizException(HrmErrorCode.PERSISTENCE_CONCURRENT_CONFLICT);
             }
@@ -291,15 +290,13 @@ public class PositionApplicationService {
         return HrmPersistenceErrors.translate(() -> transactions.execute(() -> {
             long tenantId = tenantContext.requireTenantId();
             Locale locale = localeSupport.currentLocale();
-            PositionMapper mapper = persistence.mapper(PositionMapper.class);
-            PositionPo probe = mapper.selectCurrentById(tenantId, id);
+            PositionData probe = positions.findById(tenantId, id);
             if (probe == null) {
                 throw new BizException(HrmErrorCode.POSITION_NOT_FOUND);
             }
             // 先锁所属组织再锁岗位，与组织停用检查保持一致的加锁顺序。
-            OrganizationMapper orgMapper = persistence.mapper(OrganizationMapper.class);
-            OrganizationPo org = orgMapper.selectCurrentByIdForUpdate(tenantId, probe.getOrgId());
-            PositionPo position = mapper.selectCurrentByIdForUpdate(tenantId, id);
+            OrganizationData org = organizations.lockById(tenantId, probe.getOrgId());
+            PositionData position = positions.lockById(tenantId, id);
             if (position == null) {
                 throw new BizException(HrmErrorCode.POSITION_NOT_FOUND);
             }
@@ -316,12 +313,12 @@ public class PositionApplicationService {
                 if (org == null || !EnableStatus.ENABLED.name().equals(org.getStatus())) {
                     throw new BizException(HrmErrorCode.POSITION_ORG_MISMATCH);
                 }
-            } else if (mapper.countEffectiveAssignments(tenantId, id, dates.today()) > 0) {
+            } else if (positions.countEffectiveAssignments(tenantId, id, dates.today()) > 0) {
                 throw new BizException(HrmErrorCode.POSITION_HAS_REFERENCES);
             }
             long actorId = audit.requireActorId();
             Instant now = audit.now();
-            int updated = mapper.updateStatus(tenantId, id, request.version(), targetStatus, actorId, now, null);
+            int updated = positions.updateStatus(tenantId, id, request.version(), targetStatus, actorId, now);
             if (updated != 1) {
                 throw new BizException(HrmErrorCode.PERSISTENCE_CONCURRENT_CONFLICT);
             }
@@ -343,7 +340,7 @@ public class PositionApplicationService {
      * @param locale 请求 Locale
      * @return 岗位详情视图
      */
-    private PositionView toView(PositionPo po, String orgName, Map<String, String> positionNames, Locale locale) {
+    private PositionView toView(PositionData po, String orgName, Map<String, String> positionNames, Locale locale) {
         return new PositionView(po.getId(), po.getOrgId(), orgName, po.getCode(),
                 EnableStatus.valueOf(po.getStatus()), po.getSortOrder(), safeVersion(po), positionNames,
                 OrganizationTreePolicy.resolveDisplayName(positionNames, locale,
@@ -360,7 +357,7 @@ public class PositionApplicationService {
      * @param locale 请求 Locale
      * @return 组织显示名或 null
      */
-    private String resolveOrgName(long tenantId, OrganizationPo org, Locale locale) {
+    private String resolveOrgName(long tenantId, OrganizationData org, Locale locale) {
         if (org == null) {
             return null;
         }
@@ -377,16 +374,15 @@ public class PositionApplicationService {
      * @param nameMap locale→name 映射
      */
     private void insertNames(long tenantId, long positionId, Map<String, String> nameMap) {
-        I18nNameMapper nameMapper = persistence.mapper(I18nNameMapper.class);
         for (Map.Entry<String, String> entry : nameMap.entrySet()) {
-            I18nNamePo row = new I18nNamePo();
+            I18nNameData row = new I18nNameData();
             row.setTenantId(tenantId);
             row.setResourceType(NameResourceType.POSITION.name());
             row.setResourceId(positionId);
             row.setLocale(entry.getKey());
             row.setName(entry.getValue());
             try {
-                nameMapper.insert(row);
+                i18nNames.insert(row);
             } catch (DuplicateKeyException ex) {
                 throw new BizException(HrmErrorCode.PERSISTENCE_CONCURRENT_CONFLICT);
             }
@@ -406,31 +402,30 @@ public class PositionApplicationService {
      * @return 至少一项名称发生变化返回 true
      */
     private boolean applyNameChanges(long tenantId, long positionId, Map<String, String> normalizedNames,
-                                     Map<String, String> currentNames, Map<String, I18nNamePo> rowsByLocale,
+                                     Map<String, String> currentNames, Map<String, I18nNameData> rowsByLocale,
                                      long actorId, Instant now) {
-        I18nNameMapper nameMapper = persistence.mapper(I18nNameMapper.class);
         boolean changed = false;
         for (Map.Entry<String, String> entry : normalizedNames.entrySet()) {
             String locale = entry.getKey();
             if (entry.getValue().equals(currentNames.get(locale))) {
                 continue;
             }
-            I18nNamePo existing = rowsByLocale.get(locale);
+            I18nNameData existing = rowsByLocale.get(locale);
             if (existing != null) {
-                int updated = nameMapper.updateName(tenantId, existing.getId(), entry.getValue(), actorId, now, null);
+                int updated = i18nNames.updateName(tenantId, existing.getId(), entry.getValue(), actorId, now);
                 if (updated != 1) {
                     throw new BizException(HrmErrorCode.PERSISTENCE_CONCURRENT_CONFLICT);
                 }
                 currentNames.put(locale, entry.getValue());
             } else {
-                I18nNamePo row = new I18nNamePo();
+                I18nNameData row = new I18nNameData();
                 row.setTenantId(tenantId);
                 row.setResourceType(NameResourceType.POSITION.name());
                 row.setResourceId(positionId);
                 row.setLocale(locale);
                 row.setName(entry.getValue());
                 try {
-                    nameMapper.insert(row);
+                    row = i18nNames.insert(row);
                 } catch (DuplicateKeyException ex) {
                     throw new BizException(HrmErrorCode.PERSISTENCE_CONCURRENT_CONFLICT);
                 }
@@ -451,7 +446,7 @@ public class PositionApplicationService {
      * @param currentNames 当前 locale→name 映射
      * @param occurredAt 事件发生时刻
      */
-    private void publishEvent(long tenantId, String eventType, PositionPo po,
+    private void publishEvent(long tenantId, String eventType, PositionData po,
                               Map<String, String> currentNames, Instant occurredAt) {
         PositionSnapshot snapshot = new PositionSnapshot(po.getId(), po.getOrgId(), po.getCode(),
                 EnableStatus.valueOf(po.getStatus()), po.getSortOrder(), safeVersion(po),
@@ -465,7 +460,7 @@ public class PositionApplicationService {
      * @param po 岗位持久化对象
      * @return 版本号
      */
-    private static int safeVersion(PositionPo po) {
+    private static int safeVersion(PositionData po) {
         return po.getVersion() == null ? 0 : po.getVersion();
     }
 
@@ -475,7 +470,7 @@ public class PositionApplicationService {
      * @param requested 请求携带的版本号
      * @param po 岗位持久化对象
      */
-    private static void requireVersion(Integer requested, PositionPo po) {
+    private static void requireVersion(Integer requested, PositionData po) {
         if (requested == null) {
             throw new BizException(HrmErrorCode.REQUEST_INVALID);
         }
@@ -490,7 +485,7 @@ public class PositionApplicationService {
      * @param po 岗位持久化对象
      * @return 当前版本号加 1
      */
-    private static int nextVersion(PositionPo po) {
+    private static int nextVersion(PositionData po) {
         return safeVersion(po) + 1;
     }
 }

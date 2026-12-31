@@ -22,7 +22,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 编号规则管理接口（详细设计 §7.3）；REST 不提供对外发号，业务只能通过 IdFacade 取号。
+ * 编号规则管理接口（详细设计 §7.3）；REST 不提供对外发号，业务只能通过 IdClient 取号。
  */
 @RestController
 @RequestMapping("/api/v1/common/id/rules")

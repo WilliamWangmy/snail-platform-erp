@@ -1,6 +1,5 @@
 package com.snail.platform.iam.application.bootstrap;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.snail.platform.framework.security.task.IdentityScope;
 import com.snail.platform.framework.security.task.SystemIdentityManager;
 import com.snail.platform.iam.api.dto.menu.MenuCreateRequest;
@@ -11,17 +10,14 @@ import com.snail.platform.iam.api.dto.permission.PermissionRegisterRequest;
 import com.snail.platform.iam.application.menu.MenuApplicationService;
 import com.snail.platform.iam.application.permission.PermissionApplicationService;
 import com.snail.platform.iam.config.IamProperties;
-import com.snail.platform.iam.infrastructure.persistence.IamPersistence;
-import com.snail.platform.iam.infrastructure.persistence.mapper.menu.MenuMapper;
-import com.snail.platform.iam.infrastructure.persistence.mapper.menu.MenuRoleMapper;
-import com.snail.platform.iam.infrastructure.persistence.mapper.permission.PermissionMapper;
-import com.snail.platform.iam.infrastructure.persistence.mapper.role.RoleMapper;
-import com.snail.platform.iam.infrastructure.persistence.mapper.tenant.TenantMapper;
-import com.snail.platform.iam.infrastructure.persistence.po.menu.MenuPo;
-import com.snail.platform.iam.infrastructure.persistence.po.menu.MenuRolePo;
-import com.snail.platform.iam.infrastructure.persistence.po.permission.PermissionPo;
-import com.snail.platform.iam.infrastructure.persistence.po.role.RolePo;
-import com.snail.platform.iam.infrastructure.persistence.po.tenant.TenantPo;
+import com.snail.platform.iam.domain.model.MenuData;
+import com.snail.platform.iam.domain.model.RoleData;
+import com.snail.platform.iam.domain.model.TenantData;
+import com.snail.platform.iam.domain.repository.MenuRepository;
+import com.snail.platform.iam.domain.repository.MenuRoleRepository;
+import com.snail.platform.iam.domain.repository.PermissionRepository;
+import com.snail.platform.iam.domain.repository.RoleRepository;
+import com.snail.platform.iam.domain.repository.TenantRepository;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -78,8 +74,16 @@ public class IamMenuBootstrapSeeder implements ApplicationRunner, Ordered {
     private final IamProperties properties;
     /** 系统主体管理器：为种子写入打开受控租户作用域。 */
     private final SystemIdentityManager identityManager;
-    /** IAM 持久化门面：幂等预检与租户/角色/授权关系读写。 */
-    private final IamPersistence persistence;
+    /** 租户持久化仓库。 */
+    private final TenantRepository tenantRepository;
+    /** 菜单持久化仓库。 */
+    private final MenuRepository menuRepository;
+    /** 角色菜单授权仓库。 */
+    private final MenuRoleRepository menuRoleRepository;
+    /** 角色持久化仓库。 */
+    private final RoleRepository roleRepository;
+    /** 权限码仓库。 */
+    private final PermissionRepository permissionRepository;
     /** 权限码应用服务：复用注册校验与平台审计。 */
     private final PermissionApplicationService permissions;
     /** 菜单应用服务：复用菜单 CRUD 校验、审计与角色菜单授权。 */
@@ -92,17 +96,28 @@ public class IamMenuBootstrapSeeder implements ApplicationRunner, Ordered {
      *
      * @param properties IAM 配置
      * @param identityManager 系统主体管理器
-     * @param persistence IAM 持久化门面
+     * @param tenantRepository 租户持久化仓库
+     * @param menuRepository 菜单持久化仓库
+     * @param menuRoleRepository 角色菜单授权仓库
+     * @param roleRepository 角色持久化仓库
+     * @param permissionRepository 权限码仓库
      * @param permissions 权限码应用服务
      * @param menus 菜单应用服务
      * @param adminSeeder IAM 基础种子
      */
     public IamMenuBootstrapSeeder(IamProperties properties, SystemIdentityManager identityManager,
-                                  IamPersistence persistence, PermissionApplicationService permissions,
+                                  TenantRepository tenantRepository, MenuRepository menuRepository,
+                                  MenuRoleRepository menuRoleRepository, RoleRepository roleRepository,
+                                  PermissionRepository permissionRepository,
+                                  PermissionApplicationService permissions,
                                   MenuApplicationService menus, IamBootstrapSeeder adminSeeder) {
         this.properties = properties;
         this.identityManager = identityManager;
-        this.persistence = persistence;
+        this.tenantRepository = tenantRepository;
+        this.menuRepository = menuRepository;
+        this.menuRoleRepository = menuRoleRepository;
+        this.roleRepository = roleRepository;
+        this.permissionRepository = permissionRepository;
         this.permissions = permissions;
         this.menus = menus;
         this.adminSeeder = adminSeeder;
@@ -125,9 +140,7 @@ public class IamMenuBootstrapSeeder implements ApplicationRunner, Ordered {
             LOGGER.warn("iam menu bootstrap seeder skipped: snail.security.system-principal is not configured");
             return;
         }
-        TenantPo tenant = persistence.mapper(TenantMapper.class).selectOne(new LambdaQueryWrapper<TenantPo>()
-                .eq(TenantPo::getCode, cfg.getTenantCode())
-                .eq(TenantPo::getDeleted, 0));
+        TenantData tenant = tenantRepository.findUndeletedByCode(cfg.getTenantCode());
         if (tenant == null) {
             LOGGER.warn("iam menu bootstrap seeder skipped: default tenant {} not found", cfg.getTenantCode());
             return;
@@ -282,13 +295,13 @@ public class IamMenuBootstrapSeeder implements ApplicationRunner, Ordered {
      * @param tenant 默认租户
      * @param manifests 已校验的清单集合
      */
-    private void applyManifests(IamProperties.Bootstrap cfg, TenantPo tenant, List<Manifest> manifests) {
+    private void applyManifests(IamProperties.Bootstrap cfg, TenantData tenant, List<Manifest> manifests) {
         int registeredPermissions = 0;
         int created = 0;
         int updated = 0;
         int unchanged = 0;
         Set<Long> manifestMenuIds = new LinkedHashSet<>();
-        Map<String, MenuPo> byCode = loadMenus();
+        Map<String, MenuData> byCode = loadMenus();
 
         for (Manifest manifest : manifests) {
             List<ManifestNode> nodes = manifest.nodes();
@@ -299,13 +312,13 @@ public class IamMenuBootstrapSeeder implements ApplicationRunner, Ordered {
             int moduleCreated = 0;
             int moduleUpdated = 0;
             for (ManifestNode node : nodes) {
-                MenuPo existing = byCode.get(node.code());
+                MenuData existing = byCode.get(node.code());
                 Long parentId = resolveParentId(node, byCode);
                 if (existing == null) {
                     MenuView view = menus.create(new MenuCreateRequest(node.code(), parentId, node.name(),
                             node.menuType(), node.path(), node.component(), node.icon(), node.permissionCode(),
                             node.sortOrder(), node.visible()));
-                    byCode.put(node.code(), toPo(view));
+                    byCode.put(node.code(), toData(view));
                     manifestMenuIds.add(view.id());
                     created++;
                     moduleCreated++;
@@ -319,7 +332,7 @@ public class IamMenuBootstrapSeeder implements ApplicationRunner, Ordered {
                                 node.name(), parentId, node.path(), node.component(), node.icon(),
                                 node.permissionCode(), node.sortOrder(), node.visible(), null,
                                 existing.getVersion() == null ? 0 : existing.getVersion()));
-                        byCode.put(node.code(), toPo(view));
+                        byCode.put(node.code(), toData(view));
                         LOGGER.info("iam bootstrap menu updated: code={}, fields={}", node.code(), diff);
                         updated++;
                         moduleUpdated++;
@@ -349,9 +362,7 @@ public class IamMenuBootstrapSeeder implements ApplicationRunner, Ordered {
      * @return 本次新注册的权限码数量
      */
     private int ensurePermissions(String module, Set<String> wanted) {
-        Set<String> existing = persistence.mapper(PermissionMapper.class).selectList(
-                        new LambdaQueryWrapper<PermissionPo>())
-                .stream().map(PermissionPo::getPermissionCode).collect(java.util.stream.Collectors.toSet());
+        Set<String> existing = new HashSet<>(permissionRepository.listAllCodes());
         int registered = 0;
         for (String code : wanted) {
             if (existing.contains(code)) {
@@ -370,11 +381,11 @@ public class IamMenuBootstrapSeeder implements ApplicationRunner, Ordered {
     /**
      * 加载全量未删除菜单，按 code 建索引；同时供父节点解析与字段比对使用。
      *
-     * @return code → 菜单 PO
+     * @return code → 菜单数据
      */
-    private Map<String, MenuPo> loadMenus() {
-        Map<String, MenuPo> byCode = new LinkedHashMap<>();
-        for (MenuPo po : persistence.mapper(MenuMapper.class).selectList(null)) {
+    private Map<String, MenuData> loadMenus() {
+        Map<String, MenuData> byCode = new LinkedHashMap<>();
+        for (MenuData po : menuRepository.listAll()) {
             byCode.put(po.getCode(), po);
         }
         return byCode;
@@ -387,11 +398,11 @@ public class IamMenuBootstrapSeeder implements ApplicationRunner, Ordered {
      * @param byCode 现有菜单索引（含本清单已创建的节点）
      * @return 父菜单 ID，根节点返回 null
      */
-    private Long resolveParentId(ManifestNode node, Map<String, MenuPo> byCode) {
+    private Long resolveParentId(ManifestNode node, Map<String, MenuData> byCode) {
         if (node.parentCode() == null) {
             return null;
         }
-        MenuPo parent = byCode.get(node.parentCode());
+        MenuData parent = byCode.get(node.parentCode());
         if (parent == null) {
             throw new IllegalStateException("菜单 " + node.code() + " 的父节点 " + node.parentCode() + " 不存在");
         }
@@ -406,7 +417,7 @@ public class IamMenuBootstrapSeeder implements ApplicationRunner, Ordered {
      * @param byCode 现有菜单索引，用于把 parentId 反解为 parentCode
      * @return 差异字段列表，空列表表示完全一致
      */
-    private List<String> differences(MenuPo existing, ManifestNode want, Map<String, MenuPo> byCode) {
+    private List<String> differences(MenuData existing, ManifestNode want, Map<String, MenuData> byCode) {
         List<String> diff = new ArrayList<>();
         if (!Objects.equals(existing.getName(), want.name())) {
             diff.add("name");
@@ -417,7 +428,7 @@ public class IamMenuBootstrapSeeder implements ApplicationRunner, Ordered {
         String existingParentCode = existing.getParentId() == null ? null
                 : byCode.values().stream()
                         .filter(p -> Objects.equals(p.getId(), existing.getParentId()))
-                        .map(MenuPo::getCode).findFirst().orElse(null);
+                        .map(MenuData::getCode).findFirst().orElse(null);
         if (!Objects.equals(existingParentCode, want.parentCode())) {
             diff.add("parentId");
         }
@@ -451,23 +462,16 @@ public class IamMenuBootstrapSeeder implements ApplicationRunner, Ordered {
      * @param tenant 默认租户
      * @param manifestMenuIds 清单中的全部菜单 ID
      */
-    private void grantAdminRole(IamProperties.Bootstrap cfg, TenantPo tenant, Set<Long> manifestMenuIds) {
+    private void grantAdminRole(IamProperties.Bootstrap cfg, TenantData tenant, Set<Long> manifestMenuIds) {
         if (manifestMenuIds.isEmpty()) {
             return;
         }
-        RolePo role = persistence.mapper(RoleMapper.class).selectOne(new LambdaQueryWrapper<RolePo>()
-                .eq(RolePo::getTenantId, tenant.getId())
-                .eq(RolePo::getCode, cfg.getAdminRoleCode())
-                .eq(RolePo::getDeleted, 0));
+        RoleData role = roleRepository.findByTenantAndCode(tenant.getId(), cfg.getAdminRoleCode());
         if (role == null) {
             LOGGER.warn("iam bootstrap menu grant skipped: role {} not found", cfg.getAdminRoleCode());
             return;
         }
-        Set<Long> granted = persistence.mapper(MenuRoleMapper.class).selectList(
-                        new LambdaQueryWrapper<MenuRolePo>()
-                                .eq(MenuRolePo::getTenantId, tenant.getId())
-                                .eq(MenuRolePo::getRoleId, role.getId()))
-                .stream().map(MenuRolePo::getMenuId).collect(java.util.stream.Collectors.toSet());
+        Set<Long> granted = menuRoleRepository.findMenuIds(tenant.getId(), role.getId());
         Set<Long> merged = new LinkedHashSet<>(granted);
         merged.addAll(manifestMenuIds);
         if (merged.size() == granted.size()) {
@@ -480,13 +484,13 @@ public class IamMenuBootstrapSeeder implements ApplicationRunner, Ordered {
     }
 
     /**
-     * 把菜单视图转换为 PO，供后续同批次节点比对父节点与字段。
+     * 把菜单视图转换为领域数据，供后续同批次节点比对父节点与字段。
      *
      * @param view 菜单视图
-     * @return 等价菜单 PO
+     * @return 等价菜单数据
      */
-    private MenuPo toPo(MenuView view) {
-        MenuPo po = new MenuPo();
+    private MenuData toData(MenuView view) {
+        MenuData po = new MenuData();
         po.setId(view.id());
         po.setCode(view.code());
         po.setParentId(view.parentId());

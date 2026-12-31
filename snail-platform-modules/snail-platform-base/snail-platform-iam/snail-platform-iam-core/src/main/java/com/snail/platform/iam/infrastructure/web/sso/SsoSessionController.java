@@ -1,40 +1,31 @@
 package com.snail.platform.iam.infrastructure.web.sso;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.baomidou.mybatisplus.core.metadata.IPage;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.snail.platform.framework.core.error.BizException;
 import com.snail.platform.framework.core.response.ApiResponse;
 import com.snail.platform.framework.core.response.PageResult;
 import com.snail.platform.framework.security.permission.RequiresPermission;
-import com.snail.platform.iam.api.dto.common.VersionRequest;
 import com.snail.platform.iam.api.dto.sso.SessionView;
-import com.snail.platform.iam.api.enums.SsoSessionStatus;
 import com.snail.platform.iam.api.error.IamErrorCode;
 import com.snail.platform.iam.api.event.IamEventTypes;
 import com.snail.platform.iam.api.event.SessionRevokedPayload;
 import com.snail.platform.iam.application.audit.IamAuditWriter;
 import com.snail.platform.iam.config.IamTenantContext;
-import com.snail.platform.iam.infrastructure.convert.SsoSessionConverter;
 import com.snail.platform.iam.config.IamTransactions;
+import com.snail.platform.iam.domain.model.AccountData;
+import com.snail.platform.iam.domain.model.SsoSessionData;
 import com.snail.platform.iam.infrastructure.auth.AccountTokenRevocationStore;
 import com.snail.platform.iam.infrastructure.event.IamEventPublisher;
 import com.snail.platform.iam.infrastructure.keycloak.KeycloakAdminClient;
-import com.snail.platform.iam.infrastructure.persistence.mapper.account.AccountMapper;
-import com.snail.platform.iam.infrastructure.persistence.mapper.sso.SsoSessionMapper;
-import com.snail.platform.iam.infrastructure.persistence.po.account.AccountPo;
-import com.snail.platform.iam.infrastructure.persistence.po.sso.SsoSessionPo;
+import com.snail.platform.iam.domain.repository.AccountRepository;
+import com.snail.platform.iam.domain.repository.SsoSessionRepository;
 import java.time.Instant;
-import java.util.List;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import com.snail.platform.iam.infrastructure.persistence.IamPersistence;
 
 /**
  * SSO 会话管理接口：会话查询与强制下线（详细设计 §6.5 / §7.4）。
@@ -43,9 +34,10 @@ import com.snail.platform.iam.infrastructure.persistence.IamPersistence;
 @RequestMapping("/api/v1/iam/sso")
 public class SsoSessionController {
 
-    /** 模块级 Mapper 获取入口，所有 Mapper 经 IAM 专属 SqlSessionTemplate 代理访问。 */
-    private final IamPersistence persistence;
-
+    /** SSO 会话持久化仓库。 */
+    private final SsoSessionRepository sessionRepository;
+    /** 账号持久化仓库。 */
+    private final AccountRepository accountRepository;
     /** Keycloak 适配。 */
     private final KeycloakAdminClient keycloak;
     /** 事件发布。 */
@@ -54,8 +46,6 @@ public class SsoSessionController {
     private final IamTransactions transactions;
     /** 租户上下文。 */
     private final IamTenantContext tenantContext;
-    /** 会话 PO → 摘要视图映射器。 */
-    private final SsoSessionConverter sessionConverter;
     /** 审计写入器。 */
     private final IamAuditWriter audit;
     /** 安全上下文门面提供者，取当前操作者主体（ObjectProvider 延迟解析）。 */
@@ -66,52 +56,34 @@ public class SsoSessionController {
     /**
      * 创建会话控制器。
      *
+     * @param sessionRepository SSO 会话持久化仓库
+     * @param accountRepository 账号持久化仓库
      * @param keycloak Keycloak 适配
      * @param events 事件发布
      * @param transactions 事务模板
      * @param tenantContext 租户上下文
-     * @param sessionConverter 会话映射器
      * @param audit 审计写入器
      * @param securityContextProvider 安全上下文门面提供者
-     * @param persistence 模块级 Mapper 获取入口
      * @param tokenRevocations 账号访问令牌吊销存储
      */
-    public SsoSessionController(IamPersistence persistence,
-                        KeycloakAdminClient keycloak,
-                        IamEventPublisher events,
-                        IamTransactions transactions,
-                        IamTenantContext tenantContext,
-                        SsoSessionConverter sessionConverter,
-                        IamAuditWriter audit,
-                        ObjectProvider<com.snail.platform.framework.security.context.SecurityContextFacade> securityContextProvider,
-                        AccountTokenRevocationStore tokenRevocations) {
-        this.persistence = persistence;
+    public SsoSessionController(SsoSessionRepository sessionRepository,
+                                AccountRepository accountRepository,
+                                KeycloakAdminClient keycloak,
+                                IamEventPublisher events,
+                                IamTransactions transactions,
+                                IamTenantContext tenantContext,
+                                IamAuditWriter audit,
+                                ObjectProvider<com.snail.platform.framework.security.context.SecurityContextFacade> securityContextProvider,
+                                AccountTokenRevocationStore tokenRevocations) {
+        this.sessionRepository = sessionRepository;
+        this.accountRepository = accountRepository;
         this.keycloak = keycloak;
         this.events = events;
         this.transactions = transactions;
         this.tenantContext = tenantContext;
-        this.sessionConverter = sessionConverter;
         this.audit = audit;
         this.securityContextProvider = securityContextProvider;
         this.tokenRevocations = tokenRevocations;
-    }
-
-    /**
-     * 获取SSO 会话 Mapper 代理，随调用绑定当前 IAM 模块事务。
-     *
-     * @return SsoSessionMapper 代理
-     */
-    private SsoSessionMapper sessionMapper() {
-        return persistence.mapper(SsoSessionMapper.class);
-    }
-
-    /**
-     * 获取账号 Mapper 代理，随调用绑定当前 IAM 模块事务。
-     *
-     * @return AccountMapper 代理
-     */
-    private AccountMapper accountMapper() {
-        return persistence.mapper(AccountMapper.class);
     }
 
     /**
@@ -132,14 +104,7 @@ public class SsoSessionController {
         page = Math.max(1, page);
         size = Math.max(1, Math.min(size, 200));
         long tenantId = tenantContext.requireTenantId();
-        LambdaQueryWrapper<SsoSessionPo> wrapper = new LambdaQueryWrapper<SsoSessionPo>()
-                .eq(SsoSessionPo::getTenantId, tenantId)
-                .eq(SsoSessionPo::getStatus, SsoSessionStatus.ACTIVE.name())
-                .eq(accountId != null, SsoSessionPo::getAccountId, accountId)
-                .orderByDesc(SsoSessionPo::getId);
-        IPage<SsoSessionPo> result = sessionMapper().selectPage(Page.of(page, size), wrapper);
-        List<SessionView> items = result.getRecords().stream().map(sessionConverter::toView).toList();
-        return ApiResponse.success(PageResult.of(items, result.getTotal(), page, size));
+        return ApiResponse.success(sessionRepository.pageActive(tenantId, accountId, page, size));
     }
 
     /**
@@ -155,21 +120,17 @@ public class SsoSessionController {
     public ApiResponse<Void> revoke(@PathVariable long id) {
         long tenantId = tenantContext.requireTenantId();
         RevokedSession revoked = transactions.execute(() -> {
-            SsoSessionPo session = sessionMapper().selectOne(new LambdaQueryWrapper<SsoSessionPo>()
-                    .eq(SsoSessionPo::getTenantId, tenantId)
-                    .eq(SsoSessionPo::getId, id)
-                    .eq(SsoSessionPo::getStatus, SsoSessionStatus.ACTIVE.name()));
+            SsoSessionData session = sessionRepository.findActiveInTenant(tenantId, id);
             if (session == null) {
                 throw new BizException(IamErrorCode.SESSION_NOT_FOUND);
             }
             Instant now = Instant.now();
             // 终态字段成对写入（CHECK 约束）
-            session.setStatus(SsoSessionStatus.ADMIN_FORCE.name());
+            session.setStatus(com.snail.platform.iam.api.enums.SsoSessionStatus.ADMIN_FORCE.name());
             session.setLogoutReason("ADMIN_FORCE");
             session.setLogoutAt(now);
-            sessionMapper().updateById(session);
-            AccountPo account = accountMapper().selectOne(new LambdaQueryWrapper<AccountPo>()
-                    .eq(AccountPo::getTenantId, tenantId).eq(AccountPo::getId, session.getAccountId()));
+            sessionRepository.update(session);
+            AccountData account = accountRepository.findInTenant(tenantId, session.getAccountId());
             events.publish(IamEventTypes.SESSION_REVOKED, tenantId, session.getAccountId(),
                     new SessionRevokedPayload(session.getAccountId(), session.getSid(), "ADMIN_FORCE", now));
             String operator = securityContextProvider.getIfAvailable() == null ? null

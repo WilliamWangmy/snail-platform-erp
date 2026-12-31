@@ -1,11 +1,10 @@
 package com.snail.erp.common.application.notify;
 
-import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.snail.erp.common.api.dto.CursorPageResult;
 import com.snail.erp.common.api.error.CommonErrorCode;
 import com.snail.erp.common.api.file.FileBindCommand;
 import com.snail.erp.common.api.file.FileBindingDto;
-import com.snail.erp.common.api.file.FileFacade;
+import com.snail.erp.common.api.client.FileClient;
 import com.snail.erp.common.api.file.FileUnbindCommand;
 import com.snail.erp.common.api.notify.AnnouncementAdminDetailDto;
 import com.snail.erp.common.api.notify.AnnouncementContentDto;
@@ -17,20 +16,13 @@ import com.snail.erp.common.api.notify.MyAnnouncementDetailDto;
 import com.snail.erp.common.api.notify.ReadResponse;
 import com.snail.erp.common.api.notify.UpsertAnnouncementRequest;
 import com.snail.erp.common.config.CommonContext;
-import com.snail.erp.common.config.CommonPersistence;
 import com.snail.erp.common.config.CommonProperties;
 import com.snail.erp.common.config.CommonTransactions;
-import com.snail.erp.common.infrastructure.persistence.mapper.notify.NotifyAnnouncementFileMapper;
-import com.snail.erp.common.infrastructure.persistence.mapper.notify.NotifyAnnouncementI18nMapper;
-import com.snail.erp.common.infrastructure.persistence.mapper.notify.NotifyAnnouncementMapper;
-import com.snail.erp.common.infrastructure.persistence.mapper.notify.NotifyAnnouncementReadMapper;
-import com.snail.erp.common.infrastructure.persistence.mapper.notify.NotifyAnnouncementTargetMapper;
-import com.snail.erp.common.infrastructure.persistence.po.notify.NotifyAnnouncementFilePo;
-import com.snail.erp.common.infrastructure.persistence.po.notify.NotifyAnnouncementI18nPo;
-import com.snail.erp.common.infrastructure.persistence.po.notify.NotifyAnnouncementPo;
-import com.snail.erp.common.infrastructure.persistence.po.notify.NotifyAnnouncementReadPo;
-import com.snail.erp.common.infrastructure.persistence.po.notify.NotifyAnnouncementTargetPo;
-import com.snail.erp.common.infrastructure.persistence.po.notify.row.AnnouncementFeedRow;
+import com.snail.erp.common.application.notify.model.AnnouncementContentData;
+import com.snail.erp.common.application.notify.model.AnnouncementData;
+import com.snail.erp.common.application.notify.model.AnnouncementFeedItem;
+import com.snail.erp.common.application.notify.model.AnnouncementWithContents;
+import com.snail.erp.common.application.repository.AnnouncementRepository;
 import com.snail.platform.framework.core.error.BizException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -87,40 +79,40 @@ public class AnnouncementApplicationService {
     /** 调度单批上限。 */
     private static final int DUE_BATCH_SIZE = 100;
 
-    /** 持久化入口。 */
-    private final CommonPersistence persistence;
+    /** 公告持久化仓库。 */
+    private final AnnouncementRepository repository;
     /** 模块事务模板。 */
     private final CommonTransactions transactions;
     /** 可信上下文。 */
     private final CommonContext context;
     /** 通知配置（多语言、正文与附件上限）。 */
     private final CommonProperties properties;
-    /** 文件门面（公告附件绑定/解绑/列表）。 */
-    private final FileFacade fileFacade;
+    /** 文件客户端（公告附件绑定/解绑/列表）。 */
+    private final FileClient fileClient;
 
     /**
      * 创建公告应用服务。
      *
-     * @param persistence 持久化入口
+     * @param repository 公告持久化仓库
      * @param transactions 模块事务模板
      * @param context 可信上下文
      * @param properties 公共配置
-     * @param fileFacade 文件门面
+     * @param fileClient 文件客户端
      */
-    public AnnouncementApplicationService(CommonPersistence persistence, CommonTransactions transactions,
+    public AnnouncementApplicationService(AnnouncementRepository repository, CommonTransactions transactions,
                                           CommonContext context, CommonProperties properties,
-                                          FileFacade fileFacade) {
-        this.persistence = persistence;
+                                          FileClient fileClient) {
+        this.repository = repository;
         this.transactions = transactions;
         this.context = context;
         this.properties = properties;
-        this.fileFacade = fileFacade;
+        this.fileClient = fileClient;
     }
 
     // ------------------------------------------------------------------ 管理端
 
     /**
-     * 创建公告草稿：校验内容/受众/附件，写入主档、多语言、目标与附件，并通过 FileFacade 绑定附件。
+     * 创建公告草稿：校验内容/受众/附件，写入主档、多语言、目标与附件，并通过 FileClient 绑定附件。
      *
      * @param request 创建请求
      * @return 管理端详情
@@ -130,10 +122,10 @@ public class AnnouncementApplicationService {
         Instant now = context.now();
         Normalized n = normalize(request);
         return transactions.execute(() -> {
-            if (announcementMapper().selectByCode(tenantId, n.code) != null) {
+            if (repository.selectByCode(tenantId, n.code) != null) {
                 throw new BizException(CommonErrorCode.COMMON_NOTIFY_ANNOUNCEMENT_CODE_CONFLICT);
             }
-            NotifyAnnouncementPo po = new NotifyAnnouncementPo();
+            AnnouncementData po = new AnnouncementData();
             po.tenantId = tenantId;
             po.announcementCode = n.code;
             po.category = n.category;
@@ -151,7 +143,7 @@ public class AnnouncementApplicationService {
             po.updateTime = now;
             po.version = 0;
             try {
-                announcementMapper().insert(po);
+                repository.insert(po);
             } catch (DuplicateKeyException ex) {
                 throw new BizException(CommonErrorCode.COMMON_NOTIFY_ANNOUNCEMENT_CODE_CONFLICT);
             }
@@ -172,7 +164,7 @@ public class AnnouncementApplicationService {
         Instant now = context.now();
         Normalized n = normalize(request);
         return transactions.execute(() -> {
-            NotifyAnnouncementPo po = announcementMapper().selectByIdAndTenantForUpdate(tenantId, id);
+            AnnouncementData po = repository.selectByIdAndTenantForUpdate(tenantId, id);
             if (po == null) {
                 throw new BizException(CommonErrorCode.COMMON_NOTIFY_ANNOUNCEMENT_NOT_FOUND);
             }
@@ -188,14 +180,14 @@ public class AnnouncementApplicationService {
             if (request.version() != null && request.version() != dbVersion) {
                 throw new BizException(CommonErrorCode.COMMON_NOTIFY_ANNOUNCEMENT_STATE_CONFLICT);
             }
-            int updated = announcementMapper().updateEditableHeader(tenantId, id, n.category, n.priority,
+            int updated = repository.updateEditableHeader(tenantId, id, n.category, n.priority,
                     n.pinned ? 1 : 0, n.audienceType, n.publishAt, n.expireAt, context.actorId(), actorName(), now,
                     dbVersion);
             if (updated == 0) {
                 throw new BizException(CommonErrorCode.COMMON_NOTIFY_ANNOUNCEMENT_STATE_CONFLICT);
             }
             replaceChildren(tenantId, id, n, now, false);
-            return buildDetail(tenantId, announcementMapper().selectByIdAndTenant(tenantId, id));
+            return buildDetail(tenantId, repository.selectByIdAndTenant(tenantId, id));
         });
     }
 
@@ -209,7 +201,7 @@ public class AnnouncementApplicationService {
         long tenantId = context.requireTenantId();
         Instant now = context.now();
         return transactions.execute(() -> {
-            NotifyAnnouncementPo po = announcementMapper().selectByIdAndTenantForUpdate(tenantId, id);
+            AnnouncementData po = repository.selectByIdAndTenantForUpdate(tenantId, id);
             if (po == null) {
                 throw new BizException(CommonErrorCode.COMMON_NOTIFY_ANNOUNCEMENT_NOT_FOUND);
             }
@@ -217,14 +209,14 @@ public class AnnouncementApplicationService {
                 throw new BizException(CommonErrorCode.COMMON_NOTIFY_ANNOUNCEMENT_STATE_CONFLICT);
             }
             // 发布前校验：至少含默认语言内容、受众有效、附件数未超限
-            List<NotifyAnnouncementI18nPo> contents = i18nMapper().selectByAnnouncementId(tenantId, id);
+            List<AnnouncementContentData> contents = repository.listContents(tenantId, id);
             if (!hasLocale(contents, properties.getNotify().getDefaultLocale())) {
                 throw new BizException(CommonErrorCode.COMMON_NOTIFY_ANNOUNCEMENT_CONTENT_INVALID);
             }
-            if ("USER".equals(po.audienceType) && targetMapper().countByAnnouncementId(tenantId, id) == 0) {
+            if ("USER".equals(po.audienceType) && repository.countTargets(tenantId, id) == 0) {
                 throw new BizException(CommonErrorCode.COMMON_NOTIFY_ANNOUNCEMENT_AUDIENCE_EMPTY);
             }
-            if (fileMapper().selectByAnnouncementId(tenantId, id).size()
+            if (repository.listAttachmentFileIds(tenantId, id).size()
                     > properties.getNotify().getMaxAnnouncementAttachments()) {
                 throw new BizException(CommonErrorCode.COMMON_NOTIFY_ANNOUNCEMENT_TOO_MANY_ATTACHMENTS);
             }
@@ -234,13 +226,13 @@ public class AnnouncementApplicationService {
                 throw new BizException(com.snail.platform.framework.core.error.CommonErrorCode.VALIDATION_ERROR, "expireAt");
             }
             long actorId = context.actorId();
-            int updated = announcementMapper().updatePublish(tenantId, id, scheduled ? ST_SCHEDULED : ST_PUBLISHED,
+            int updated = repository.updatePublish(tenantId, id, scheduled ? ST_SCHEDULED : ST_PUBLISHED,
                     publishAt, scheduled ? null : now, actorId, publisherName(), actorId, actorName(), now,
                     po.version == null ? 0 : po.version);
             if (updated == 0) {
                 throw new BizException(CommonErrorCode.COMMON_NOTIFY_ANNOUNCEMENT_STATE_CONFLICT);
             }
-            return buildDetail(tenantId, announcementMapper().selectByIdAndTenant(tenantId, id));
+            return buildDetail(tenantId, repository.selectByIdAndTenant(tenantId, id));
         });
     }
 
@@ -254,7 +246,7 @@ public class AnnouncementApplicationService {
         long tenantId = context.requireTenantId();
         Instant now = context.now();
         return transactions.execute(() -> {
-            NotifyAnnouncementPo po = announcementMapper().selectByIdAndTenantForUpdate(tenantId, id);
+            AnnouncementData po = repository.selectByIdAndTenantForUpdate(tenantId, id);
             if (po == null) {
                 throw new BizException(CommonErrorCode.COMMON_NOTIFY_ANNOUNCEMENT_NOT_FOUND);
             }
@@ -265,12 +257,12 @@ public class AnnouncementApplicationService {
             if (!ST_SCHEDULED.equals(po.status) && !ST_PUBLISHED.equals(po.status)) {
                 throw new BizException(CommonErrorCode.COMMON_NOTIFY_ANNOUNCEMENT_STATE_CONFLICT);
             }
-            int updated = announcementMapper().casToWithdrawn(tenantId, id, context.actorId(), actorName(), now,
+            int updated = repository.casToWithdrawn(tenantId, id, context.actorId(), actorName(), now,
                     po.version == null ? 0 : po.version);
             if (updated == 0) {
                 throw new BizException(CommonErrorCode.COMMON_NOTIFY_ANNOUNCEMENT_STATE_CONFLICT);
             }
-            return buildDetail(tenantId, announcementMapper().selectByIdAndTenant(tenantId, id));
+            return buildDetail(tenantId, repository.selectByIdAndTenant(tenantId, id));
         });
     }
 
@@ -295,32 +287,17 @@ public class AnnouncementApplicationService {
         return transactions.read(() -> {
             // 标题存于多语言子表且关键字匹配需忽略大小写，SQL 侧难以一次过滤，
             // 故先取当前过滤条件下的全部公告，在内存按关键字过滤后再分页（管理端数据量可控）
-            QueryWrapper<NotifyAnnouncementPo> wrapper = new QueryWrapper<>();
-            wrapper.eq("tenant_id", tenantId);
-            if (st != null) {
-                wrapper.eq("status", st);
-            }
-            if (cat != null) {
-                wrapper.eq("category", cat);
-            }
-            wrapper.orderByDesc("create_time").orderByDesc("id");
-            List<NotifyAnnouncementPo> all = announcementMapper().selectList(wrapper);
-            Map<Long, List<NotifyAnnouncementI18nPo>> i18nBy = new LinkedHashMap<>();
-            if (!all.isEmpty()) {
-                for (NotifyAnnouncementI18nPo c : i18nMapper().selectByAnnouncementIds(tenantId,
-                        all.stream().map(p -> p.id).toList())) {
-                    i18nBy.computeIfAbsent(c.announcementId, k -> new ArrayList<>()).add(c);
-                }
-            }
+            List<AnnouncementWithContents> all = repository.listAdmin(tenantId, st, cat);
             String defaultLocale = properties.getNotify().getDefaultLocale();
             List<AnnouncementSummaryDto> matched = new ArrayList<>();
-            for (NotifyAnnouncementPo po : all) {
-                List<NotifyAnnouncementI18nPo> contents = i18nBy.getOrDefault(po.id, List.of());
+            for (AnnouncementWithContents item : all) {
+                AnnouncementData po = item.announcement;
+                List<AnnouncementContentData> contents = item.contents == null ? List.of() : item.contents;
                 if (kw != null && contents.stream().noneMatch(c -> c.title != null
                         && c.title.toLowerCase(Locale.ROOT).contains(kw))) {
                     continue;
                 }
-                NotifyAnnouncementI18nPo content = pickContent(contents, defaultLocale, defaultLocale);
+                AnnouncementContentData content = pickContent(contents, defaultLocale, defaultLocale);
                 String title = content == null || content.title == null ? "" : content.title;
                 String summary = content == null ? "" : AnnouncementHtmlSupport.summary(content.content, SUMMARY_LENGTH);
                 matched.add(new AnnouncementSummaryDto(po.id, po.announcementCode, title, summary, po.category,
@@ -343,7 +320,7 @@ public class AnnouncementApplicationService {
     public AnnouncementAdminDetailDto getAdminDetail(long id) {
         long tenantId = context.requireTenantId();
         return transactions.read(() -> {
-            NotifyAnnouncementPo po = announcementMapper().selectByIdAndTenant(tenantId, id);
+            AnnouncementData po = repository.selectByIdAndTenant(tenantId, id);
             if (po == null) {
                 throw new BizException(CommonErrorCode.COMMON_NOTIFY_ANNOUNCEMENT_NOT_FOUND);
             }
@@ -360,13 +337,13 @@ public class AnnouncementApplicationService {
     public AnnouncementStatsDto stats(long id) {
         long tenantId = context.requireTenantId();
         return transactions.read(() -> {
-            NotifyAnnouncementPo po = announcementMapper().selectByIdAndTenant(tenantId, id);
+            AnnouncementData po = repository.selectByIdAndTenant(tenantId, id);
             if (po == null) {
                 throw new BizException(CommonErrorCode.COMMON_NOTIFY_ANNOUNCEMENT_NOT_FOUND);
             }
-            long readCount = readMapper().countByAnnouncementId(tenantId, id);
+            long readCount = repository.countReads(tenantId, id);
             if ("USER".equals(po.audienceType)) {
-                long targetCount = targetMapper().countByAnnouncementId(tenantId, id);
+                long targetCount = repository.countTargets(tenantId, id);
                 BigDecimal rate = targetCount == 0 ? BigDecimal.ZERO
                         : BigDecimal.valueOf(readCount).divide(BigDecimal.valueOf(targetCount), 4, RoundingMode.HALF_UP);
                 return new AnnouncementStatsDto(id, readCount, targetCount, rate);
@@ -395,20 +372,20 @@ public class AnnouncementApplicationService {
         String cat = upperOrNull(category);
         Cursor decoded = decodeCursor(cursor);
         return transactions.read(() -> {
-            List<AnnouncementFeedRow> rows = announcementMapper().selectFeed(tenantId, userId, now, cat, unreadOnly,
+            List<AnnouncementFeedItem> rows = repository.selectFeed(tenantId, userId, now, cat, unreadOnly,
                     decoded != null, decoded == null ? 0 : decoded.pinned, decoded == null ? 0 : decoded.rank,
                     decoded == null ? null : Instant.ofEpochMilli(decoded.publishAtMillis),
                     decoded == null ? 0L : decoded.id, pageSize + 1);
             boolean hasMore = rows.size() > pageSize;
-            List<AnnouncementFeedRow> pageRows = hasMore ? rows.subList(0, pageSize) : rows;
-            Map<Long, List<NotifyAnnouncementI18nPo>> i18nBy = groupI18n(tenantId,
+            List<AnnouncementFeedItem> pageRows = hasMore ? rows.subList(0, pageSize) : rows;
+            Map<Long, List<AnnouncementContentData>> i18nBy = repository.groupContents(tenantId,
                     pageRows.stream().map(r -> r.id).toList());
             String defaultLocale = properties.getNotify().getDefaultLocale();
             String requested = NotifyLocaleSupport.resolveRequestLocale(null, properties.getNotify());
             List<AnnouncementSummaryDto> items = new ArrayList<>();
-            for (AnnouncementFeedRow row : pageRows) {
-                List<NotifyAnnouncementI18nPo> contents = i18nBy.getOrDefault(row.id, List.of());
-                NotifyAnnouncementI18nPo content = pickContent(contents, requested, defaultLocale);
+            for (AnnouncementFeedItem row : pageRows) {
+                List<AnnouncementContentData> contents = i18nBy.getOrDefault(row.id, List.of());
+                AnnouncementContentData content = pickContent(contents, requested, defaultLocale);
                 String title = content == null || content.title == null ? "" : content.title;
                 String summary = content == null ? "" : AnnouncementHtmlSupport.summary(content.content, SUMMARY_LENGTH);
                 items.add(new AnnouncementSummaryDto(row.id, row.announcementCode, title, summary, row.category,
@@ -417,7 +394,7 @@ public class AnnouncementApplicationService {
             }
             String nextCursor = null;
             if (hasMore && !pageRows.isEmpty()) {
-                AnnouncementFeedRow last = pageRows.get(pageRows.size() - 1);
+                AnnouncementFeedItem last = pageRows.get(pageRows.size() - 1);
                 nextCursor = encodeCursor(last.pinned != null && last.pinned == 1 ? 1 : 0,
                         priorityRank(last.priority), last.publishAt, last.id);
             }
@@ -436,19 +413,19 @@ public class AnnouncementApplicationService {
         long userId = NotifyUserSupport.requireUserId(context);
         Instant now = context.now();
         return transactions.read(() -> {
-            NotifyAnnouncementPo po = announcementMapper().selectVisibleById(tenantId, userId, id, now);
+            AnnouncementData po = repository.selectVisibleById(tenantId, userId, id, now);
             if (po == null) {
                 throw new BizException(CommonErrorCode.COMMON_NOTIFY_ANNOUNCEMENT_NOT_VISIBLE);
             }
-            List<NotifyAnnouncementI18nPo> contents = i18nMapper().selectByAnnouncementId(tenantId, id);
+            List<AnnouncementContentData> contents = repository.listContents(tenantId, id);
             String defaultLocale = properties.getNotify().getDefaultLocale();
             String requested = NotifyLocaleSupport.resolveRequestLocale(null, properties.getNotify());
-            NotifyAnnouncementI18nPo content = pickContent(contents, requested, defaultLocale);
-            NotifyAnnouncementReadPo read = readMapper().selectByAnnouncementAndUser(tenantId, id, userId);
+            AnnouncementContentData content = pickContent(contents, requested, defaultLocale);
+            Instant readAt = repository.selectReadAt(tenantId, id, userId);
             return new MyAnnouncementDetailDto(po.id, content == null ? "" : content.title,
                     content == null ? "" : content.content, content == null ? defaultLocale : content.locale,
                     po.category, po.priority, po.pinned != null && po.pinned == 1, po.publishAt, po.expireAt,
-                    read != null, read == null ? null : read.readAt, loadFiles(tenantId, po.id));
+                    readAt != null, readAt, loadFiles(tenantId, po.id));
         });
     }
 
@@ -463,27 +440,21 @@ public class AnnouncementApplicationService {
         long userId = NotifyUserSupport.requireUserId(context);
         Instant now = context.now();
         return transactions.execute(() -> {
-            NotifyAnnouncementPo po = announcementMapper().selectVisibleById(tenantId, userId, id, now);
+            AnnouncementData po = repository.selectVisibleById(tenantId, userId, id, now);
             if (po == null) {
                 throw new BizException(CommonErrorCode.COMMON_NOTIFY_ANNOUNCEMENT_NOT_VISIBLE);
             }
-            NotifyAnnouncementReadPo existing = readMapper().selectByAnnouncementAndUser(tenantId, id, userId);
+            Instant existing = repository.selectReadAt(tenantId, id, userId);
             if (existing != null) {
-                return new ReadResponse(id, existing.readAt);
+                return new ReadResponse(id, existing);
             }
-            NotifyAnnouncementReadPo po2 = new NotifyAnnouncementReadPo();
-            po2.tenantId = tenantId;
-            po2.announcementId = id;
-            po2.userId = userId;
-            po2.readAt = now;
-            po2.createTime = now;
             try {
-                readMapper().insert(po2);
+                repository.insertRead(tenantId, id, userId, now, now);
                 return new ReadResponse(id, now);
             } catch (DuplicateKeyException ex) {
                 // 并发重复已读：回查原记录时间
-                NotifyAnnouncementReadPo raced = readMapper().selectByAnnouncementAndUser(tenantId, id, userId);
-                return new ReadResponse(id, raced == null ? now : raced.readAt);
+                Instant raced = repository.selectReadAt(tenantId, id, userId);
+                return new ReadResponse(id, raced == null ? now : raced);
             }
         });
     }
@@ -497,7 +468,7 @@ public class AnnouncementApplicationService {
         long tenantId = context.requireTenantId();
         long userId = NotifyUserSupport.requireUserId(context);
         Instant now = context.now();
-        return transactions.read(() -> announcementMapper().countVisibleUnread(tenantId, userId, now));
+        return transactions.read(() -> repository.countVisibleUnread(tenantId, userId, now));
     }
 
     // ------------------------------------------------------------------ 调度（供外部调度器/测试调用）
@@ -510,11 +481,11 @@ public class AnnouncementApplicationService {
     public int publishDueAnnouncements() {
         long tenantId = context.requireTenantId();
         Instant now = context.now();
-        List<NotifyAnnouncementPo> due = transactions.read(() -> announcementMapper()
+        List<AnnouncementData> due = transactions.read(() -> repository
                 .selectDueScheduled(tenantId, now, DUE_BATCH_SIZE));
         int count = 0;
-        for (NotifyAnnouncementPo po : due) {
-            int updated = transactions.execute(() -> announcementMapper().casScheduledToPublished(tenantId, po.id,
+        for (AnnouncementData po : due) {
+            int updated = transactions.execute(() -> repository.casScheduledToPublished(tenantId, po.id,
                     po.version == null ? 0 : po.version, now, context.actorId(), actorName()));
             if (updated > 0) {
                 count++;
@@ -531,11 +502,11 @@ public class AnnouncementApplicationService {
     public int expireDueAnnouncements() {
         long tenantId = context.requireTenantId();
         Instant now = context.now();
-        List<NotifyAnnouncementPo> due = transactions.read(() -> announcementMapper()
+        List<AnnouncementData> due = transactions.read(() -> repository
                 .selectDueExpired(tenantId, now, DUE_BATCH_SIZE));
         int count = 0;
-        for (NotifyAnnouncementPo po : due) {
-            int updated = transactions.execute(() -> announcementMapper().casToExpired(tenantId, po.id, ST_PUBLISHED,
+        for (AnnouncementData po : due) {
+            int updated = transactions.execute(() -> repository.casToExpired(tenantId, po.id, ST_PUBLISHED,
                     po.version == null ? 0 : po.version, now, context.actorId(), actorName()));
             if (updated > 0) {
                 count++;
@@ -640,61 +611,38 @@ public class AnnouncementApplicationService {
      * @param initialCreate 是否首次创建（记录创建/更新人）
      */
     private void replaceChildren(long tenantId, long announcementId, Normalized n, Instant now, boolean initialCreate) {
-        i18nMapper().deleteByAnnouncementId(tenantId, announcementId);
+        repository.deleteContents(tenantId, announcementId);
         for (AnnouncementContentDto c : n.contents) {
-            NotifyAnnouncementI18nPo po = new NotifyAnnouncementI18nPo();
-            po.tenantId = tenantId;
-            po.announcementId = announcementId;
-            po.locale = c.locale();
-            po.title = c.title();
-            po.content = c.content();
-            po.createTime = now;
-            po.updateTime = now;
-            i18nMapper().insert(po);
+            repository.insertContent(tenantId, announcementId, c.locale(), c.title(), c.content(), now);
         }
-        targetMapper().deleteByAnnouncementId(tenantId, announcementId);
+        repository.deleteTargets(tenantId, announcementId);
         for (Long userId : n.targetUserIds) {
-            NotifyAnnouncementTargetPo po = new NotifyAnnouncementTargetPo();
-            po.tenantId = tenantId;
-            po.announcementId = announcementId;
-            po.userId = userId;
-            po.createTime = now;
-            targetMapper().insert(po);
+            repository.insertTarget(tenantId, announcementId, userId, now);
         }
         // 附件绑定差异：旧有新无 → unbind；新有旧无（或未绑定）→ bind
         String bizId = String.valueOf(announcementId);
-        List<NotifyAnnouncementFilePo> oldFiles = fileMapper().selectByAnnouncementId(tenantId, announcementId);
-        Set<Long> oldIds = new LinkedHashSet<>();
-        for (NotifyAnnouncementFilePo f : oldFiles) {
-            oldIds.add(f.fileId);
-        }
+        Set<Long> oldIds = new LinkedHashSet<>(repository.listAttachmentFileIds(tenantId, announcementId));
         Set<Long> newIds = new LinkedHashSet<>(n.fileIds);
         Set<Long> boundIds = new LinkedHashSet<>();
-        for (FileBindingDto b : fileFacade.listByBiz(FILE_BIZ_TYPE, bizId)) {
+        for (FileBindingDto b : fileClient.listByBiz(FILE_BIZ_TYPE, bizId)) {
             boundIds.add(b.fileId());
         }
         for (Long oldId : oldIds) {
             if (!newIds.contains(oldId) && boundIds.contains(oldId)) {
-                fileFacade.unbind(new FileUnbindCommand(oldId, FILE_BIZ_TYPE, bizId, FILE_USAGE_TYPE));
+                fileClient.unbind(new FileUnbindCommand(oldId, FILE_BIZ_TYPE, bizId, FILE_USAGE_TYPE));
             }
         }
         // 先绑定新附件：bind 内部校验文件在本租户存在且可用，不存在抛 COMMON_FILE_NOT_FOUND(404)；
         // 必须先于 notify_announcement_file 插入执行，否则不存在的 fileId 会触发外键约束异常（HTTP 500）
         for (Long fileId : n.fileIds) {
             if (!boundIds.contains(fileId)) {
-                fileFacade.bind(new FileBindCommand(fileId, FILE_BIZ_TYPE, bizId, FILE_USAGE_TYPE));
+                fileClient.bind(new FileBindCommand(fileId, FILE_BIZ_TYPE, bizId, FILE_USAGE_TYPE));
             }
         }
-        fileMapper().deleteByAnnouncementId(tenantId, announcementId);
+        repository.deleteAttachments(tenantId, announcementId);
         int order = 0;
         for (Long fileId : n.fileIds) {
-            NotifyAnnouncementFilePo po = new NotifyAnnouncementFilePo();
-            po.tenantId = tenantId;
-            po.announcementId = announcementId;
-            po.fileId = fileId;
-            po.sortOrder = order++;
-            po.createTime = now;
-            fileMapper().insert(po);
+            repository.insertAttachment(tenantId, announcementId, fileId, order++, now);
         }
     }
 
@@ -705,10 +653,10 @@ public class AnnouncementApplicationService {
      * @param po 公告主档
      * @return 管理端详情
      */
-    private AnnouncementAdminDetailDto buildDetail(long tenantId, NotifyAnnouncementPo po) {
-        List<AnnouncementContentDto> contents = i18nMapper().selectByAnnouncementId(tenantId, po.id).stream()
+    private AnnouncementAdminDetailDto buildDetail(long tenantId, AnnouncementData po) {
+        List<AnnouncementContentDto> contents = repository.listContents(tenantId, po.id).stream()
                 .map(c -> new AnnouncementContentDto(c.locale, c.title, c.content)).toList();
-        List<Long> targetUserIds = targetMapper().selectUserIds(tenantId, po.id);
+        List<Long> targetUserIds = repository.listTargetUserIds(tenantId, po.id);
         List<AnnouncementFileDto> files = loadFiles(tenantId, po.id);
         return new AnnouncementAdminDetailDto(po.id, po.announcementCode, po.category, po.priority,
                 po.pinned != null && po.pinned == 1, po.status, po.audienceType, po.publishAt, po.expireAt,
@@ -718,46 +666,28 @@ public class AnnouncementApplicationService {
     }
 
     /**
-     * 加载公告附件：主序取公告附件表，名称/大小/类型取自 FileFacade 绑定信息。
+     * 加载公告附件：主序取公告附件表，名称/大小/类型取自 FileClient 绑定信息。
      *
      * @param tenantId 租户 ID
      * @param announcementId 公告 ID
      * @return 附件列表
      */
     private List<AnnouncementFileDto> loadFiles(long tenantId, long announcementId) {
-        List<NotifyAnnouncementFilePo> rows = fileMapper().selectByAnnouncementId(tenantId, announcementId);
+        List<Long> rows = repository.listAttachmentFileIds(tenantId, announcementId);
         if (rows.isEmpty()) {
             return List.of();
         }
         Map<Long, FileBindingDto> bindings = new LinkedHashMap<>();
-        for (FileBindingDto b : fileFacade.listByBiz(FILE_BIZ_TYPE, String.valueOf(announcementId))) {
+        for (FileBindingDto b : fileClient.listByBiz(FILE_BIZ_TYPE, String.valueOf(announcementId))) {
             bindings.put(b.fileId(), b);
         }
         List<AnnouncementFileDto> result = new ArrayList<>();
-        for (NotifyAnnouncementFilePo row : rows) {
-            FileBindingDto b = bindings.get(row.fileId);
-            result.add(new AnnouncementFileDto(row.fileId, b == null ? null : b.originalName(),
+        for (Long fileId : rows) {
+            FileBindingDto b = bindings.get(fileId);
+            result.add(new AnnouncementFileDto(fileId, b == null ? null : b.originalName(),
                     b == null ? null : b.sizeBytes(), b == null ? null : b.contentType()));
         }
         return result;
-    }
-
-    /**
-     * 批量查询并分组多语言内容。
-     *
-     * @param tenantId 租户 ID
-     * @param ids 公告 ID 列表
-     * @return 公告 ID → 多语言列表
-     */
-    private Map<Long, List<NotifyAnnouncementI18nPo>> groupI18n(long tenantId, List<Long> ids) {
-        Map<Long, List<NotifyAnnouncementI18nPo>> map = new LinkedHashMap<>();
-        if (ids == null || ids.isEmpty()) {
-            return map;
-        }
-        for (NotifyAnnouncementI18nPo c : i18nMapper().selectByAnnouncementIds(tenantId, ids)) {
-            map.computeIfAbsent(c.announcementId, k -> new ArrayList<>()).add(c);
-        }
-        return map;
     }
 
     /**
@@ -768,7 +698,7 @@ public class AnnouncementApplicationService {
      * @param defaultLocale 默认 locale
      * @return 命中的内容或 null
      */
-    private NotifyAnnouncementI18nPo pickContent(List<NotifyAnnouncementI18nPo> contents, String requested,
+    private AnnouncementContentData pickContent(List<AnnouncementContentData> contents, String requested,
                                                  String defaultLocale) {
         if (contents == null || contents.isEmpty()) {
             return null;
@@ -776,7 +706,7 @@ public class AnnouncementApplicationService {
         List<String> locales = contents.stream().map(c -> c.locale).toList();
         String hit = NotifyLocaleSupport.resolveContentLocale(locales, requested, defaultLocale);
         if (hit != null) {
-            for (NotifyAnnouncementI18nPo c : contents) {
+            for (AnnouncementContentData c : contents) {
                 if (hit.equals(c.locale)) {
                     return c;
                 }
@@ -792,7 +722,7 @@ public class AnnouncementApplicationService {
      * @param locale 语言
      * @return 是否包含
      */
-    private static boolean hasLocale(List<NotifyAnnouncementI18nPo> contents, String locale) {
+    private static boolean hasLocale(List<AnnouncementContentData> contents, String locale) {
         return contents.stream().anyMatch(c -> c.locale != null && c.locale.equalsIgnoreCase(locale));
     }
 
@@ -935,31 +865,6 @@ public class AnnouncementApplicationService {
     private static String upperOrDefault(String value, String defaultValue) {
         String v = upperOrNull(value);
         return v == null ? defaultValue : v;
-    }
-
-    /** @return 公告主档 Mapper */
-    private NotifyAnnouncementMapper announcementMapper() {
-        return persistence.mapper(NotifyAnnouncementMapper.class);
-    }
-
-    /** @return 公告多语言 Mapper */
-    private NotifyAnnouncementI18nMapper i18nMapper() {
-        return persistence.mapper(NotifyAnnouncementI18nMapper.class);
-    }
-
-    /** @return 公告目标用户 Mapper */
-    private NotifyAnnouncementTargetMapper targetMapper() {
-        return persistence.mapper(NotifyAnnouncementTargetMapper.class);
-    }
-
-    /** @return 公告已读记录 Mapper */
-    private NotifyAnnouncementReadMapper readMapper() {
-        return persistence.mapper(NotifyAnnouncementReadMapper.class);
-    }
-
-    /** @return 公告附件 Mapper */
-    private NotifyAnnouncementFileMapper fileMapper() {
-        return persistence.mapper(NotifyAnnouncementFileMapper.class);
     }
 
     /**

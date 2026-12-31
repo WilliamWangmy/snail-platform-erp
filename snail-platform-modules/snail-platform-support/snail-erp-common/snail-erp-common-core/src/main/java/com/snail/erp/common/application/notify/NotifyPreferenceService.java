@@ -4,12 +4,11 @@ import com.snail.erp.common.api.error.CommonErrorCode;
 import com.snail.erp.common.api.notify.NotifyPreferenceDto;
 import com.snail.erp.common.api.notify.PreferenceItemRequest;
 import com.snail.erp.common.api.notify.UpdatePreferencesRequest;
+import com.snail.erp.common.application.notify.model.NotifyPreferenceData;
+import com.snail.erp.common.application.repository.NotifyPreferenceRepository;
+import com.snail.erp.common.application.repository.NotifyTemplateRepository;
 import com.snail.erp.common.config.CommonContext;
-import com.snail.erp.common.config.CommonPersistence;
 import com.snail.erp.common.config.CommonTransactions;
-import com.snail.erp.common.infrastructure.persistence.mapper.notify.NotifyPreferenceMapper;
-import com.snail.erp.common.infrastructure.persistence.mapper.notify.NotifyTemplateMapper;
-import com.snail.erp.common.infrastructure.persistence.po.notify.NotifyPreferencePo;
 import com.snail.platform.framework.core.error.BizException;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -33,8 +32,10 @@ public class NotifyPreferenceService {
     /** 强制分类：始终接收站内信。 */
     private static final Set<String> MANDATORY_CATEGORIES = Set.of("SYSTEM", "SECURITY");
 
-    /** 持久化入口。 */
-    private final CommonPersistence persistence;
+    /** 用户通知偏好持久化仓库。 */
+    private final NotifyPreferenceRepository preferenceRepository;
+    /** 通知模板持久化仓库。 */
+    private final NotifyTemplateRepository templateRepository;
     /** 模块事务模板。 */
     private final CommonTransactions transactions;
     /** 可信上下文。 */
@@ -43,13 +44,16 @@ public class NotifyPreferenceService {
     /**
      * 创建偏好服务。
      *
-     * @param persistence 持久化入口
+     * @param preferenceRepository 用户通知偏好持久化仓库
+     * @param templateRepository 通知模板持久化仓库
      * @param transactions 模块事务模板
      * @param context 可信上下文
      */
-    public NotifyPreferenceService(CommonPersistence persistence, CommonTransactions transactions,
-                                   CommonContext context) {
-        this.persistence = persistence;
+    public NotifyPreferenceService(NotifyPreferenceRepository preferenceRepository,
+                                   NotifyTemplateRepository templateRepository,
+                                   CommonTransactions transactions, CommonContext context) {
+        this.preferenceRepository = preferenceRepository;
+        this.templateRepository = templateRepository;
         this.transactions = transactions;
         this.context = context;
     }
@@ -80,7 +84,6 @@ public class NotifyPreferenceService {
         }
         Instant now = context.now();
         return transactions.execute(() -> {
-            NotifyPreferenceMapper mapper = preferenceMapper();
             for (PreferenceItemRequest item : request.items()) {
                 if (item == null || item.category() == null || item.category().isBlank()
                         || item.inAppEnabled() == null) {
@@ -93,9 +96,10 @@ public class NotifyPreferenceService {
                     throw new BizException(CommonErrorCode.COMMON_NOTIFY_PREFERENCE_IMMUTABLE);
                 }
                 int enabled = item.inAppEnabled() ? 1 : 0;
-                NotifyPreferencePo existing = mapper.selectByUserAndCategory(tenantId, userId, category);
+                NotifyPreferenceData existing =
+                        preferenceRepository.selectByUserAndCategory(tenantId, userId, category);
                 if (existing == null) {
-                    NotifyPreferencePo po = new NotifyPreferencePo();
+                    NotifyPreferenceData po = new NotifyPreferenceData();
                     po.tenantId = tenantId;
                     po.userId = userId;
                     po.category = category;
@@ -104,22 +108,23 @@ public class NotifyPreferenceService {
                     po.updateTime = now;
                     po.version = 0;
                     try {
-                        mapper.insert(po);
+                        preferenceRepository.insertPreference(po);
                     } catch (DuplicateKeyException ex) {
                         // 并发首次写入：回查后走更新
-                        NotifyPreferencePo raced = mapper.selectByUserAndCategory(tenantId, userId, category);
+                        NotifyPreferenceData raced =
+                                preferenceRepository.selectByUserAndCategory(tenantId, userId, category);
                         if (raced != null) {
                             raced.inAppEnabled = enabled;
                             raced.updateTime = now;
                             raced.version = raced.version + 1;
-                            mapper.updateById(raced);
+                            preferenceRepository.updatePreference(raced);
                         }
                     }
                 } else {
                     existing.inAppEnabled = enabled;
                     existing.updateTime = now;
                     existing.version = existing.version + 1;
-                    mapper.updateById(existing);
+                    preferenceRepository.updatePreference(existing);
                 }
             }
             return loadPreferences(tenantId, userId);
@@ -135,8 +140,7 @@ public class NotifyPreferenceService {
      */
     private List<NotifyPreferenceDto> loadPreferences(long tenantId, long userId) {
         Set<String> categories = new LinkedHashSet<>(DEFAULT_CATEGORIES);
-        List<String> templateCategories = persistence.mapper(NotifyTemplateMapper.class)
-                .selectDistinctCategories(tenantId);
+        List<String> templateCategories = templateRepository.listDistinctCategories(tenantId);
         if (templateCategories != null) {
             for (String c : templateCategories) {
                 if (c != null && !c.isBlank()) {
@@ -144,22 +148,18 @@ public class NotifyPreferenceService {
                 }
             }
         }
-        Map<String, NotifyPreferencePo> byCategory = new LinkedHashMap<>();
-        for (NotifyPreferencePo po : preferenceMapper().selectByUser(tenantId, userId)) {
+        Map<String, NotifyPreferenceData> byCategory = new LinkedHashMap<>();
+        for (NotifyPreferenceData po : preferenceRepository.selectByUser(tenantId, userId)) {
             byCategory.put(po.category, po);
         }
         List<NotifyPreferenceDto> result = new ArrayList<>();
         for (String category : categories) {
             boolean mandatory = MANDATORY_CATEGORIES.contains(category);
-            NotifyPreferencePo po = byCategory.get(category);
+            NotifyPreferenceData po = byCategory.get(category);
             boolean enabled = po == null || po.inAppEnabled == null || po.inAppEnabled == 1;
             result.add(new NotifyPreferenceDto(category, mandatory || enabled, mandatory));
         }
         return result;
     }
 
-    /** @return 用户通知偏好 Mapper */
-    private NotifyPreferenceMapper preferenceMapper() {
-        return persistence.mapper(NotifyPreferenceMapper.class);
-    }
 }

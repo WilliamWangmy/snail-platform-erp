@@ -1,16 +1,13 @@
 package com.snail.platform.iam.infrastructure.web.sso;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.snail.platform.framework.core.response.ApiResponse;
 import com.snail.platform.framework.core.error.BizException;
+import com.snail.platform.framework.core.response.ApiResponse;
 import com.snail.platform.framework.security.context.SecurityContextFacade;
 import com.snail.platform.framework.security.permission.NoPermissionRequired;
 import com.snail.platform.iam.api.dto.sso.AccountIdentityView;
 import com.snail.platform.iam.api.error.IamErrorCode;
 import com.snail.platform.iam.config.IamTenantContext;
-import com.snail.platform.iam.infrastructure.persistence.IamPersistence;
-import com.snail.platform.iam.infrastructure.persistence.mapper.sso.AccountIdentityMapper;
-import com.snail.platform.iam.infrastructure.persistence.po.sso.AccountIdentityPo;
+import com.snail.platform.iam.domain.repository.AccountIdentityRepository;
 import java.util.List;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -24,9 +21,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/iam/sso")
 public class SsoIdentityController {
 
-    /** 模块级 Mapper 获取入口，所有 Mapper 经 IAM 专属 SqlSessionTemplate 代理访问。 */
-    private final IamPersistence persistence;
-
+    /** 账号外部身份绑定持久化仓库。 */
+    private final AccountIdentityRepository accountIdentityRepository;
     /** 可信租户上下文。 */
     private final IamTenantContext tenantContext;
     /** 安全上下文门面提供者，取当前主体 uid（ObjectProvider 延迟解析）。 */
@@ -35,25 +31,16 @@ public class SsoIdentityController {
     /**
      * 创建身份绑定控制器。
      *
-     * @param persistence 模块级 Mapper 获取入口
+     * @param accountIdentityRepository 账号外部身份绑定持久化仓库
      * @param tenantContext 租户上下文
      * @param securityContextProvider 安全上下文门面提供者
      */
-    public SsoIdentityController(IamPersistence persistence,
+    public SsoIdentityController(AccountIdentityRepository accountIdentityRepository,
                                  IamTenantContext tenantContext,
                                  ObjectProvider<SecurityContextFacade> securityContextProvider) {
-        this.persistence = persistence;
+        this.accountIdentityRepository = accountIdentityRepository;
         this.tenantContext = tenantContext;
         this.securityContextProvider = securityContextProvider;
-    }
-
-    /**
-     * 获取外部身份绑定 Mapper 代理，随调用绑定当前 IAM 模块事务。
-     *
-     * @return AccountIdentityMapper 代理
-     */
-    private AccountIdentityMapper identityMapper() {
-        return persistence.mapper(AccountIdentityMapper.class);
     }
 
     /**
@@ -73,23 +60,6 @@ public class SsoIdentityController {
         if (accountId == null) {
             throw new BizException(IamErrorCode.REQUEST_INVALID);
         }
-        List<AccountIdentityView> items = identityMapper().selectList(new LambdaQueryWrapper<AccountIdentityPo>()
-                        .eq(AccountIdentityPo::getTenantId, tenantId)
-                        .eq(AccountIdentityPo::getAccountId, accountId)
-                        .orderByAsc(AccountIdentityPo::getProviderCode)).stream()
-                .map(SsoIdentityController::toView).toList();
-        return ApiResponse.success(items);
-    }
-
-    /**
-     * PO → 视图映射。
-     *
-     * @param po 绑定 PO
-     * @return 绑定视图
-     */
-    static AccountIdentityView toView(AccountIdentityPo po) {
-        return new AccountIdentityView(po.getProviderCode(), po.getExternalSub(), po.getExternalUsername(),
-                po.getExternalEmail(), po.getExternalDisplayName(), po.getLinkSource(), po.getStatus(),
-                po.getLinkedAt(), po.getLastLoginAt());
+        return ApiResponse.success(accountIdentityRepository.listByAccount(tenantId, accountId));
     }
 }

@@ -686,6 +686,13 @@
                 <version>${snail.erp.common.version}</version>
             </dependency>
 
+            <!-- 通用支撑服务 client：OpenFeign 服务名/URL 与本地路由 -->
+            <dependency>
+                <groupId>com.snail</groupId>
+                <artifactId>snail-erp-common-client</artifactId>
+                <version>${snail.erp.common.version}</version>
+            </dependency>
+
             <!-- 通用支撑服务 core：核心实现（编号/文件/通知） -->
             <dependency>
                 <groupId>com.snail</groupId>

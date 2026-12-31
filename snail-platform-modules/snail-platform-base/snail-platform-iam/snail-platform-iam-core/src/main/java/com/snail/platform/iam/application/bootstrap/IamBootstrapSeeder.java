@@ -1,6 +1,5 @@
 package com.snail.platform.iam.application.bootstrap;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.snail.platform.framework.security.task.IdentityScope;
 import com.snail.platform.framework.security.task.SystemIdentityManager;
 import com.snail.platform.iam.api.dto.account.AccountCreateRequest;
@@ -15,20 +14,15 @@ import com.snail.platform.iam.application.account.AccountApplicationService;
 import com.snail.platform.iam.application.account.CredentialApplicationService;
 import com.snail.platform.iam.application.permission.RoleApplicationService;
 import com.snail.platform.iam.config.IamProperties;
-import com.snail.platform.iam.infrastructure.persistence.IamPersistence;
-import com.snail.platform.iam.infrastructure.persistence.mapper.account.AccountMapper;
-import com.snail.platform.iam.infrastructure.persistence.mapper.permission.PermissionMapper;
-import com.snail.platform.iam.infrastructure.persistence.mapper.role.AccountRoleMapper;
-import com.snail.platform.iam.infrastructure.persistence.mapper.role.RoleMapper;
-import com.snail.platform.iam.infrastructure.persistence.mapper.role.RolePermissionMapper;
-import com.snail.platform.iam.infrastructure.persistence.mapper.tenant.TenantMapper;
-import com.snail.platform.iam.infrastructure.persistence.po.account.AccountPo;
-import com.snail.platform.iam.infrastructure.persistence.po.permission.PermissionPo;
-import com.snail.platform.iam.infrastructure.persistence.po.role.AccountRolePo;
-import com.snail.platform.iam.infrastructure.persistence.po.role.RolePo;
-import com.snail.platform.iam.infrastructure.persistence.po.role.RolePermissionPo;
-import com.snail.platform.iam.infrastructure.persistence.po.tenant.TenantPo;
-import java.time.Instant;
+import com.snail.platform.iam.domain.model.AccountData;
+import com.snail.platform.iam.domain.model.RoleData;
+import com.snail.platform.iam.domain.model.TenantData;
+import com.snail.platform.iam.domain.repository.AccountRepository;
+import com.snail.platform.iam.domain.repository.AccountRoleRepository;
+import com.snail.platform.iam.domain.repository.PermissionRepository;
+import com.snail.platform.iam.domain.repository.RolePermissionRepository;
+import com.snail.platform.iam.domain.repository.RoleRepository;
+import com.snail.platform.iam.domain.repository.TenantRepository;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -64,8 +58,18 @@ public class IamBootstrapSeeder implements ApplicationRunner, Ordered {
     private final IamProperties properties;
     /** 系统主体管理器：为种子写入打开受控租户作用域。 */
     private final SystemIdentityManager identityManager;
-    /** IAM 持久化门面：幂等预检与平台级租户写入。 */
-    private final IamPersistence persistence;
+    /** 租户持久化仓库。 */
+    private final TenantRepository tenantRepository;
+    /** 账号持久化仓库。 */
+    private final AccountRepository accountRepository;
+    /** 角色持久化仓库。 */
+    private final RoleRepository roleRepository;
+    /** 账号角色授权仓库。 */
+    private final AccountRoleRepository accountRoleRepository;
+    /** 角色权限授权仓库。 */
+    private final RolePermissionRepository rolePermissionRepository;
+    /** 权限码仓库。 */
+    private final PermissionRepository permissionRepository;
     /** 账号应用服务：复用开户链路的唯一性校验、事件发布与审计。 */
     private final AccountApplicationService accounts;
     /** 凭据应用服务：初始密码经真实信封加密落库。 */
@@ -78,17 +82,30 @@ public class IamBootstrapSeeder implements ApplicationRunner, Ordered {
      *
      * @param properties IAM 配置
      * @param identityManager 系统主体管理器
-     * @param persistence IAM 持久化门面
+     * @param tenantRepository 租户持久化仓库
+     * @param accountRepository 账号持久化仓库
+     * @param roleRepository 角色持久化仓库
+     * @param accountRoleRepository 账号角色授权仓库
+     * @param rolePermissionRepository 角色权限授权仓库
+     * @param permissionRepository 权限码仓库
      * @param accounts 账号应用服务
      * @param credentials 凭据应用服务
      * @param roles 角色应用服务
      */
     public IamBootstrapSeeder(IamProperties properties, SystemIdentityManager identityManager,
-                              IamPersistence persistence, AccountApplicationService accounts,
+                              TenantRepository tenantRepository, AccountRepository accountRepository,
+                              RoleRepository roleRepository, AccountRoleRepository accountRoleRepository,
+                              RolePermissionRepository rolePermissionRepository,
+                              PermissionRepository permissionRepository, AccountApplicationService accounts,
                               CredentialApplicationService credentials, RoleApplicationService roles) {
         this.properties = properties;
         this.identityManager = identityManager;
-        this.persistence = persistence;
+        this.tenantRepository = tenantRepository;
+        this.accountRepository = accountRepository;
+        this.roleRepository = roleRepository;
+        this.accountRoleRepository = accountRoleRepository;
+        this.rolePermissionRepository = rolePermissionRepository;
+        this.permissionRepository = permissionRepository;
         this.accounts = accounts;
         this.credentials = credentials;
         this.roles = roles;
@@ -114,7 +131,7 @@ public class IamBootstrapSeeder implements ApplicationRunner, Ordered {
         }
         // 默认租户与租户内数据分两段写入：租户属平台级主档，须在系统全局作用域内补缺；
         // 租户内数据（账号/角色/绑定/授权）在绑定目标租户的作用域内补缺。
-        TenantPo tenant;
+        TenantData tenant;
         try (IdentityScope scope = identityManager.openGlobal()) {
             tenant = ensureTenant(cfg);
         }
@@ -139,37 +156,21 @@ public class IamBootstrapSeeder implements ApplicationRunner, Ordered {
      * @param cfg 种子配置
      * @return 已就位的默认租户
      */
-    private TenantPo ensureTenant(IamProperties.Bootstrap cfg) {
-        TenantPo existing = persistence.mapper(TenantMapper.class).selectOne(new LambdaQueryWrapper<TenantPo>()
-                .eq(TenantPo::getCode, cfg.getTenantCode())
-                .eq(TenantPo::getDeleted, 0));
+    private TenantData ensureTenant(IamProperties.Bootstrap cfg) {
+        TenantData existing = tenantRepository.findUndeletedByCode(cfg.getTenantCode());
         if (existing != null) {
             if (existing.getDefaultLegalEntityId() == null && cfg.getDefaultLegalEntityId() != null) {
                 // 历史引导租户可能未绑定默认法人：JWT 契约要求 legal_entity_id 为正整数，
                 // 仅补空值，不覆盖运维显式配置的法人。
-                existing.setDefaultLegalEntityId(cfg.getDefaultLegalEntityId());
-                existing.setUpdaterId(0L);
-                existing.setUpdateTime(Instant.now());
-                persistence.mapper(TenantMapper.class).updateById(existing);
+                tenantRepository.bindDefaultLegalEntityIfAbsent(existing.getId(), cfg.getDefaultLegalEntityId());
                 LOGGER.info("iam bootstrap tenant default legal entity set: code={}, legalEntityId={}",
                         existing.getCode(), cfg.getDefaultLegalEntityId());
             }
             return existing;
         }
-        Instant now = Instant.now();
-        TenantPo po = new TenantPo();
-        po.setCode(cfg.getTenantCode());
-        po.setName(cfg.getTenantName());
         // 默认租户直接启用，且开启本地密码登录（登录策略校验以此为准）
-        po.setStatus("ENABLED");
-        po.setLocalLoginEnabled(1);
-        po.setDefaultLegalEntityId(cfg.getDefaultLegalEntityId());
-        po.setCreatorId(0L);
-        po.setCreatorName("bootstrap");
-        po.setCreateTime(now);
-        po.setUpdaterId(0L);
-        po.setUpdateTime(now);
-        persistence.mapper(TenantMapper.class).insert(po);
+        TenantData po = tenantRepository.createDefault(cfg.getTenantCode(), cfg.getTenantName(),
+                cfg.getDefaultLegalEntityId());
         LOGGER.info("iam bootstrap tenant created: code={}", cfg.getTenantCode());
         return po;
     }
@@ -181,11 +182,8 @@ public class IamBootstrapSeeder implements ApplicationRunner, Ordered {
      * @param tenant 目标租户
      * @return 账号 ID
      */
-    private Long ensureAdminAccount(IamProperties.Bootstrap cfg, TenantPo tenant) {
-        AccountPo existing = persistence.mapper(AccountMapper.class).selectOne(new LambdaQueryWrapper<AccountPo>()
-                .eq(AccountPo::getTenantId, tenant.getId())
-                .eq(AccountPo::getUsername, cfg.getAdminUsername())
-                .eq(AccountPo::getDeleted, 0));
+    private Long ensureAdminAccount(IamProperties.Bootstrap cfg, TenantData tenant) {
+        AccountData existing = accountRepository.findByTenantAndUsername(tenant.getId(), cfg.getAdminUsername());
         if (existing != null) {
             // 账号已存在（含人工开户/重置过的场景）：绝不覆盖密码，保持现状即可登录性由运维保障。
             return existing.getId();
@@ -207,11 +205,8 @@ public class IamBootstrapSeeder implements ApplicationRunner, Ordered {
      * @param tenant 目标租户
      * @return 角色 ID
      */
-    private Long ensureAdminRole(IamProperties.Bootstrap cfg, TenantPo tenant) {
-        RolePo existing = persistence.mapper(RoleMapper.class).selectOne(new LambdaQueryWrapper<RolePo>()
-                .eq(RolePo::getTenantId, tenant.getId())
-                .eq(RolePo::getCode, cfg.getAdminRoleCode())
-                .eq(RolePo::getDeleted, 0));
+    private Long ensureAdminRole(IamProperties.Bootstrap cfg, TenantData tenant) {
+        RoleData existing = roleRepository.findByTenantAndCode(tenant.getId(), cfg.getAdminRoleCode());
         if (existing != null) {
             return existing.getId();
         }
@@ -230,17 +225,13 @@ public class IamBootstrapSeeder implements ApplicationRunner, Ordered {
      * @param accountId 超管账号 ID
      * @param roleId 超管角色 ID
      */
-    private void ensureAccountRoleBinding(IamProperties.Bootstrap cfg, TenantPo tenant,
+    private void ensureAccountRoleBinding(IamProperties.Bootstrap cfg, TenantData tenant,
                                           Long accountId, Long roleId) {
-        List<Long> currentRoleIds = persistence.mapper(AccountRoleMapper.class).selectList(
-                        new LambdaQueryWrapper<AccountRolePo>()
-                                .eq(AccountRolePo::getTenantId, tenant.getId())
-                                .eq(AccountRolePo::getAccountId, accountId))
-                .stream().map(AccountRolePo::getRoleId).distinct().toList();
+        List<Long> currentRoleIds = accountRoleRepository.roleIdsByAccount(tenant.getId(), accountId);
         if (currentRoleIds.contains(roleId)) {
             return;
         }
-        AccountPo account = persistence.mapper(AccountMapper.class).selectById(accountId);
+        AccountData account = accountRepository.findById(accountId);
         List<Long> merged = new java.util.ArrayList<>(currentRoleIds);
         merged.add(roleId);
         roles.replaceAccountRoles(accountId, new AccountRolesRequest(
@@ -259,25 +250,14 @@ public class IamBootstrapSeeder implements ApplicationRunner, Ordered {
      * @param tenant 目标租户
      * @param roleCode 目标角色编码
      */
-    public void ensureAllPermissionsGranted(TenantPo tenant, String roleCode) {
-        RolePo role = persistence.mapper(RoleMapper.class).selectOne(new LambdaQueryWrapper<RolePo>()
-                .eq(RolePo::getTenantId, tenant.getId())
-                .eq(RolePo::getCode, roleCode)
-                .eq(RolePo::getDeleted, 0));
+    public void ensureAllPermissionsGranted(TenantData tenant, String roleCode) {
+        RoleData role = roleRepository.findByTenantAndCode(tenant.getId(), roleCode);
         if (role == null) {
             return;
         }
         Long roleId = role.getId();
-        Set<String> registered = persistence.mapper(PermissionMapper.class).selectList(
-                        new LambdaQueryWrapper<PermissionPo>()
-                                .eq(PermissionPo::getDeleted, 0)
-                                .eq(PermissionPo::getStatus, "ENABLED"))
-                .stream().map(PermissionPo::getPermissionCode).collect(java.util.stream.Collectors.toSet());
-        Set<String> granted = persistence.mapper(RolePermissionMapper.class).selectList(
-                        new LambdaQueryWrapper<RolePermissionPo>()
-                                .eq(RolePermissionPo::getTenantId, tenant.getId())
-                                .eq(RolePermissionPo::getRoleId, roleId))
-                .stream().map(RolePermissionPo::getPermissionCode).collect(java.util.stream.Collectors.toSet());
+        Set<String> registered = permissionRepository.listEnabledCodes();
+        Set<String> granted = new HashSet<>(rolePermissionRepository.findCodes(tenant.getId(), roleId));
         Set<String> missing = new HashSet<>(registered);
         missing.removeAll(granted);
         if (missing.isEmpty()) {

@@ -1,24 +1,20 @@
 package com.snail.platform.iam.application.permission;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.snail.platform.iam.api.error.IamErrorCode;
 import com.snail.platform.framework.core.error.BizException;
 import com.snail.platform.iam.config.IamProperties;
 import com.snail.platform.iam.domain.PermissionCodePolicy;
-import com.snail.platform.iam.infrastructure.persistence.mapper.permission.PermissionMapper;
-import com.snail.platform.iam.infrastructure.persistence.mapper.role.AccountRoleMapper;
-import com.snail.platform.iam.infrastructure.persistence.mapper.role.RoleMapper;
-import com.snail.platform.iam.infrastructure.persistence.mapper.role.RolePermissionMapper;
-import com.snail.platform.iam.infrastructure.persistence.po.permission.PermissionPo;
-import com.snail.platform.iam.infrastructure.persistence.po.role.AccountRolePo;
-import com.snail.platform.iam.infrastructure.persistence.po.role.RolePo;
-import com.snail.platform.iam.infrastructure.persistence.po.role.RolePermissionPo;
+import com.snail.platform.iam.domain.model.AccountRoleData;
+import com.snail.platform.iam.domain.model.RoleData;
+import com.snail.platform.iam.domain.repository.AccountRoleRepository;
+import com.snail.platform.iam.domain.repository.PermissionRepository;
+import com.snail.platform.iam.domain.repository.RolePermissionRepository;
+import com.snail.platform.iam.domain.repository.RoleRepository;
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import org.springframework.stereotype.Component;
-import com.snail.platform.iam.infrastructure.persistence.IamPersistence;
 
 /**
  * 权限组装器：账号 → 有效角色授权 → 启用角色 → 角色权限码 → 启用权限码，
@@ -28,8 +24,14 @@ import com.snail.platform.iam.infrastructure.persistence.IamPersistence;
 @Component
 public class IamPermissionAssembler {
 
-    /** 模块级 Mapper 获取入口，所有 Mapper 经 IAM 专属 SqlSessionTemplate 代理访问。 */
-    private final IamPersistence persistence;
+    /** 账号角色授权仓库。 */
+    private final AccountRoleRepository accountRoleRepository;
+    /** 角色仓库。 */
+    private final RoleRepository roleRepository;
+    /** 角色权限仓库。 */
+    private final RolePermissionRepository rolePermissionRepository;
+    /** 权限码仓库。 */
+    private final PermissionRepository permissionRepository;
 
     /** 权限码策略。 */
     private final PermissionCodePolicy codePolicy;
@@ -39,52 +41,25 @@ public class IamPermissionAssembler {
     /**
      * 创建权限组装器。
      *
+     * @param accountRoleRepository 账号角色授权仓库
+     * @param roleRepository 角色仓库
+     * @param rolePermissionRepository 角色权限仓库
+     * @param permissionRepository 权限码仓库
      * @param codePolicy 权限码策略
      * @param properties IAM 配置
-     * @param persistence 模块级 Mapper 获取入口
      */
-    public IamPermissionAssembler(IamPersistence persistence,
+    public IamPermissionAssembler(AccountRoleRepository accountRoleRepository,
+                        RoleRepository roleRepository,
+                        RolePermissionRepository rolePermissionRepository,
+                        PermissionRepository permissionRepository,
                         PermissionCodePolicy codePolicy,
                         IamProperties properties) {
-        this.persistence = persistence;
-                        this.codePolicy = codePolicy;
+        this.accountRoleRepository = accountRoleRepository;
+        this.roleRepository = roleRepository;
+        this.rolePermissionRepository = rolePermissionRepository;
+        this.permissionRepository = permissionRepository;
+        this.codePolicy = codePolicy;
         this.properties = properties;
-    }
-
-    /**
-     * 获取角色 Mapper 代理，随调用绑定当前 IAM 模块事务。
-     *
-     * @return RoleMapper 代理
-     */
-    private RoleMapper roleMapper() {
-        return persistence.mapper(RoleMapper.class);
-    }
-
-    /**
-     * 获取账号角色 Mapper 代理，随调用绑定当前 IAM 模块事务。
-     *
-     * @return AccountRoleMapper 代理
-     */
-    private AccountRoleMapper accountRoleMapper() {
-        return persistence.mapper(AccountRoleMapper.class);
-    }
-
-    /**
-     * 获取角色权限 Mapper 代理，随调用绑定当前 IAM 模块事务。
-     *
-     * @return RolePermissionMapper 代理
-     */
-    private RolePermissionMapper rolePermissionMapper() {
-        return persistence.mapper(RolePermissionMapper.class);
-    }
-
-    /**
-     * 获取权限 Mapper 代理，随调用绑定当前 IAM 模块事务。
-     *
-     * @return PermissionMapper 代理
-     */
-    private PermissionMapper permissionMapper() {
-        return persistence.mapper(PermissionMapper.class);
     }
 
     /**
@@ -98,50 +73,29 @@ public class IamPermissionAssembler {
      */
     public List<String> assemble(long tenantId, long accountId, Instant now) {
         // 1) 账号 → 状态 ACTIVE 且有效期覆盖当前时刻的角色授权
-        LambdaQueryWrapper<AccountRolePo> grantQuery = new LambdaQueryWrapper<AccountRolePo>()
-                .eq(AccountRolePo::getTenantId, tenantId)
-                .eq(AccountRolePo::getAccountId, accountId)
-                .eq(AccountRolePo::getStatus, "ACTIVE")
-                .and(w -> w.isNull(AccountRolePo::getValidTo).or().gt(AccountRolePo::getValidTo, now))
-                .and(w -> w.isNull(AccountRolePo::getValidFrom).or().le(AccountRolePo::getValidFrom, now));
-        List<AccountRolePo> grants = accountRoleMapper().selectList(grantQuery);
+        List<AccountRoleData> grants = accountRoleRepository.listActiveGrants(tenantId, accountId, now);
         if (grants.isEmpty()) {
             return List.of();
         }
         // 2) 授权 → 启用角色（DISABLED 角色不参与组装）
         Set<Long> roleIds = new HashSet<>();
-        for (AccountRolePo grant : grants) {
+        for (AccountRoleData grant : grants) {
             roleIds.add(grant.getRoleId());
         }
-        LambdaQueryWrapper<RolePo> roleQuery = new LambdaQueryWrapper<RolePo>()
-                .eq(RolePo::getTenantId, tenantId)
-                .eq(RolePo::getStatus, "ENABLED")
-                .in(RolePo::getId, roleIds);
-        List<RolePo> roles = roleMapper().selectList(roleQuery);
+        List<RoleData> roles = roleRepository.listEnabledByIds(tenantId, roleIds);
         if (roles.isEmpty()) {
             return List.of();
         }
         // 3) 角色 → 角色权限码
         Set<String> codeSet = new HashSet<>();
-        for (RolePo role : roles) {
-            LambdaQueryWrapper<RolePermissionPo> rpQuery = new LambdaQueryWrapper<RolePermissionPo>()
-                    .eq(RolePermissionPo::getTenantId, tenantId)
-                    .eq(RolePermissionPo::getRoleId, role.getId());
-            for (RolePermissionPo rp : rolePermissionMapper().selectList(rpQuery)) {
-                codeSet.add(rp.getPermissionCode());
-            }
+        for (RoleData role : roles) {
+            codeSet.addAll(rolePermissionRepository.findCodes(tenantId, role.getId()));
         }
         if (codeSet.isEmpty()) {
             return List.of();
         }
         // 4) 权限码 → 仅保留 ENABLED 状态的注册码
-        LambdaQueryWrapper<PermissionPo> permQuery = new LambdaQueryWrapper<PermissionPo>()
-                .eq(PermissionPo::getStatus, "ENABLED")
-                .in(PermissionPo::getPermissionCode, codeSet);
-        Set<String> enabled = new HashSet<>();
-        for (PermissionPo perm : permissionMapper().selectList(permQuery)) {
-            enabled.add(perm.getPermissionCode());
-        }
+        Set<String> enabled = new HashSet<>(permissionRepository.listEnabledCodesIn(codeSet));
         // 5) 去重排序 + 上限校验（超限拒绝签发，不静默截断）
         return codePolicy.assembleTokenPermissions(enabled, properties.getPermission().getMaxPermissionsPerToken());
     }
@@ -156,12 +110,7 @@ public class IamPermissionAssembler {
         if (codes == null || codes.isEmpty()) {
             return;
         }
-        LambdaQueryWrapper<PermissionPo> query = new LambdaQueryWrapper<PermissionPo>()
-                .eq(PermissionPo::getStatus, "ENABLED")
-                .in(PermissionPo::getPermissionCode, codes);
-        List<String> registered = permissionMapper().selectList(query).stream()
-                .map(PermissionPo::getPermissionCode)
-                .toList();
+        Set<String> registered = permissionRepository.listEnabledCodesIn(codes);
         if (registered.size() != new HashSet<>(codes).size()) {
             throw new BizException(IamErrorCode.PERMISSION_CODE_INVALID);
         }

@@ -1,9 +1,7 @@
 package com.snail.erp.common.application.id;
 
-import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.snail.erp.common.api.error.CommonErrorCode;
 import com.snail.erp.common.api.id.CreateNumberRuleRequest;
-import com.snail.erp.common.api.id.IdFacade;
 import com.snail.erp.common.api.id.IssuedNumber;
 import com.snail.erp.common.api.id.NumberRuleDto;
 import com.snail.erp.common.api.id.NumberSample;
@@ -11,13 +9,9 @@ import com.snail.erp.common.api.id.PreviewNumberResponse;
 import com.snail.erp.common.api.id.SegmentUsageDto;
 import com.snail.erp.common.api.id.UpdateNumberRuleRequest;
 import com.snail.erp.common.config.CommonContext;
-import com.snail.erp.common.config.CommonPersistence;
 import com.snail.erp.common.config.CommonProperties;
 import com.snail.erp.common.config.CommonTransactions;
-import com.snail.erp.common.infrastructure.persistence.mapper.id.IdRuleMapper;
-import com.snail.erp.common.infrastructure.persistence.mapper.id.IdSegmentMapper;
-import com.snail.erp.common.infrastructure.persistence.po.id.IdRulePo;
-import com.snail.erp.common.infrastructure.persistence.po.id.IdSegmentPo;
+import com.snail.erp.common.application.repository.IdRepository;
 import com.snail.platform.framework.core.error.BizException;
 import com.snail.platform.framework.core.response.PageResult;
 import java.math.BigInteger;
@@ -34,13 +28,13 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 
 /**
- * 编号子域应用服务：规则管理、号段分配、预览与 Facade 取号。
+ * 编号子域应用服务：规则管理、号段分配、预览与客户端取号。
  *
  * <p>同一实例内按规则与周期缓存已分配号段余量以连续发号；跨实例通过规则行锁串行分配不重叠号段，
  * 不保证编号连续、不回收失败调用已预留的号码。</p>
  */
 @Service
-public class IdService implements IdFacade {
+public class IdService {
 
     /** 规则编码格式。 */
     private static final Pattern RULE_CODE = Pattern.compile("^[A-Z][A-Z0-9_]{1,63}$");
@@ -55,8 +49,8 @@ public class IdService implements IdFacade {
     /** 本实例号段余量缓存，key 为 tenant:ruleId:cycleKey。 */
     private final Map<String, SegmentBuffer> buffers = new ConcurrentHashMap<>();
 
-    /** 持久化入口。 */
-    private final CommonPersistence persistence;
+    /** 编号持久化仓库。 */
+    private final IdRepository repository;
     /** common 模块事务模板。 */
     private final CommonTransactions transactions;
     /** 可信上下文。 */
@@ -67,14 +61,14 @@ public class IdService implements IdFacade {
     /**
      * 创建编号服务。
      *
-     * @param persistence 持久化入口
+     * @param repository 编号持久化仓库
      * @param transactions 事务模板
      * @param context 可信上下文
      * @param properties 配置属性
      */
-    public IdService(CommonPersistence persistence, CommonTransactions transactions,
+    public IdService(IdRepository repository, CommonTransactions transactions,
                      CommonContext context, CommonProperties properties) {
-        this.persistence = persistence;
+        this.repository = repository;
         this.transactions = transactions;
         this.context = context;
         this.properties = properties;
@@ -88,7 +82,7 @@ public class IdService implements IdFacade {
      */
     public NumberRuleDto create(CreateNumberRuleRequest request) {
         long tenantId = context.requireTenantId();
-        IdRulePo po = new IdRulePo();
+        NumberRuleData po = new NumberRuleData();
         po.tenantId = tenantId;
         po.ruleCode = request.ruleCode();
         po.name = request.name().trim();
@@ -109,7 +103,10 @@ public class IdService implements IdFacade {
         po.updateTime = now;
         po.version = 0;
         try {
-            transactions.execute(() -> ruleMapper().insert(po));
+            transactions.execute(() -> {
+                repository.insertRule(po);
+                return null;
+            });
         } catch (DuplicateKeyException ex) {
             // 唯一索引兜底：校验与插入之间并发创建同编码规则
             throw new BizException(CommonErrorCode.COMMON_ID_RULE_CODE_CONFLICT);
@@ -132,21 +129,7 @@ public class IdService implements IdFacade {
         int safePage = Math.max(page, 1);
         int safeSize = Math.min(Math.max(size, 1), 200);
         return transactions.read(() -> {
-            QueryWrapper<IdRulePo> wrapper = new QueryWrapper<>();
-            wrapper.eq("tenant_id", tenantId);
-            if (ruleCode != null && !ruleCode.isBlank()) {
-                wrapper.eq("rule_code", ruleCode);
-            }
-            if (status != null && !status.isBlank()) {
-                wrapper.eq("status", status);
-            }
-            if (bizType != null && !bizType.isBlank()) {
-                wrapper.eq("biz_type", bizType);
-            }
-            long total = ruleMapper().selectCount(wrapper);
-            wrapper.orderByAsc("id").last("LIMIT " + safeSize + " OFFSET " + ((long) (safePage - 1) * safeSize));
-            List<NumberRuleDto> items = ruleMapper().selectList(wrapper).stream().map(this::toDto).toList();
-            return PageResult.of(items, total, safePage, safeSize);
+            return repository.listRules(tenantId, ruleCode, status, bizType, safePage, safeSize);
         });
     }
 
@@ -171,7 +154,7 @@ public class IdService implements IdFacade {
     public NumberRuleDto update(long id, UpdateNumberRuleRequest request) {
         long tenantId = context.requireTenantId();
         return transactions.execute(() -> {
-            IdRulePo rule = ruleMapper().selectByIdAndTenantForUpdate(tenantId, id);
+            NumberRuleData rule = repository.selectRuleByIdAndTenantForUpdate(tenantId, id);
             if (rule == null) {
                 throw new BizException(CommonErrorCode.COMMON_ID_RULE_NOT_FOUND);
             }
@@ -182,7 +165,7 @@ public class IdService implements IdFacade {
             rule.stepSize = request.stepSize();
             stampUpdate(rule, context.now());
             rule.version = rule.version + 1;
-            ruleMapper().updateById(rule);
+            repository.updateRule(rule);
             return toDto(rule);
         });
     }
@@ -219,10 +202,10 @@ public class IdService implements IdFacade {
         if (count < 1 || count > 10) {
             throw new BizException(CommonErrorCode.COMMON_VALIDATION_ERROR);
         }
-        IdRulePo rule = requireRule(tenantId, id);
+        NumberRuleData rule = requireRule(tenantId, id);
         Instant now = context.now();
         String cycleKey = cycleKey(rule.resetCycle, now);
-        IdSegmentPo segment = segmentMapper().selectByCycle(tenantId, rule.id, cycleKey);
+        NumberSegmentData segment = repository.selectSegment(tenantId, rule.id, cycleKey);
         // 先取数据库水位作基准，再用本实例缓冲覆盖：缓冲可能领先数据库（号段已分配但未消费完）
         long base = segment == null ? 0L : segment.allocatedMax;
         LocalDate date = businessDate(now);
@@ -254,11 +237,11 @@ public class IdService implements IdFacade {
      */
     public SegmentUsageDto segmentUsage(long id, String requestedCycleKey) {
         long tenantId = context.requireTenantId();
-        IdRulePo rule = requireRule(tenantId, id);
+        NumberRuleData rule = requireRule(tenantId, id);
         Instant now = context.now();
         String cycleKey = requestedCycleKey == null || requestedCycleKey.isBlank()
                 ? cycleKey(rule.resetCycle, now) : requestedCycleKey;
-        IdSegmentPo segment = segmentMapper().selectByCycle(tenantId, rule.id, cycleKey);
+        NumberSegmentData segment = repository.selectSegment(tenantId, rule.id, cycleKey);
         return new SegmentUsageDto(cycleKey,
                 segment == null ? 0L : segment.allocatedMax,
                 segment == null ? rule.stepSize : segment.stepSize,
@@ -271,7 +254,6 @@ public class IdService implements IdFacade {
      * @param ruleCode 规则编码
      * @return 取号结果
      */
-    @Override
     public IssuedNumber next(String ruleCode) {
         return batchNext(ruleCode, 1).get(0);
     }
@@ -283,7 +265,6 @@ public class IdService implements IdFacade {
      * @param count 请求数量 1..max-batch-size
      * @return 按序列升序的编号
      */
-    @Override
     public List<IssuedNumber> batchNext(String ruleCode, int count) {
         int maxBatch = properties.getId().getMaxBatchSize();
         if (count < 1 || count > maxBatch) {
@@ -291,7 +272,7 @@ public class IdService implements IdFacade {
         }
         long tenantId = context.requireTenantId();
         Instant now = context.now();
-        IdRulePo rule = ruleMapper().selectByCode(tenantId, ruleCode);
+        NumberRuleData rule = repository.selectRuleByCode(tenantId, ruleCode);
         if (rule == null) {
             throw new BizException(CommonErrorCode.COMMON_ID_RULE_NOT_FOUND);
         }
@@ -334,7 +315,7 @@ public class IdService implements IdFacade {
      */
     private AllocatedSegment allocateSegment(long tenantId, String ruleCode, int requestedCount, Instant now) {
         return transactions.execute(() -> {
-            IdRulePo rule = ruleMapper().selectByCodeForUpdate(tenantId, ruleCode);
+            NumberRuleData rule = repository.selectRuleByCodeForUpdate(tenantId, ruleCode);
             if (rule == null) {
                 throw new BizException(CommonErrorCode.COMMON_ID_RULE_NOT_FOUND);
             }
@@ -344,7 +325,7 @@ public class IdService implements IdFacade {
             String cycleKey = cycleKey(rule.resetCycle, now);
             // 步长与请求数取大者：请求数小于步长时按步长预取，减少行锁竞争
             int delta = Math.max(rule.stepSize, requestedCount);
-            IdSegmentPo segment = segmentMapper().selectByCycle(tenantId, rule.id, cycleKey);
+            NumberSegmentData segment = repository.selectSegment(tenantId, rule.id, cycleKey);
             long base = segment == null ? 0L : segment.allocatedMax;
             // 先防 LONG 溢出，再按位数上限校验，避免渲染阶段才发现溢出
             if (base > Long.MAX_VALUE - delta) {
@@ -353,7 +334,7 @@ public class IdService implements IdFacade {
             long end = base + delta;
             validateOverflow(end, rule.seqLength);
             if (segment == null) {
-                segment = new IdSegmentPo();
+                segment = new NumberSegmentData();
                 segment.tenantId = tenantId;
                 segment.ruleId = rule.id;
                 segment.cycleKey = cycleKey;
@@ -362,13 +343,13 @@ public class IdService implements IdFacade {
                 segment.createTime = now;
                 segment.updateTime = now;
                 segment.version = 0;
-                segmentMapper().insert(segment);
+                repository.insertSegment(segment);
             } else {
                 segment.allocatedMax = end;
                 segment.stepSize = delta;
                 segment.updateTime = now;
                 segment.version = segment.version + 1;
-                segmentMapper().updateById(segment);
+                repository.updateSegment(segment);
             }
             return new AllocatedSegment(rule, cycleKey, base + 1, end, businessDate(now));
         });
@@ -384,7 +365,7 @@ public class IdService implements IdFacade {
     private NumberRuleDto changeStatus(long id, String targetStatus) {
         long tenantId = context.requireTenantId();
         return transactions.execute(() -> {
-            IdRulePo rule = ruleMapper().selectByIdAndTenantForUpdate(tenantId, id);
+            NumberRuleData rule = repository.selectRuleByIdAndTenantForUpdate(tenantId, id);
             if (rule == null) {
                 throw new BizException(CommonErrorCode.COMMON_ID_RULE_NOT_FOUND);
             }
@@ -394,7 +375,7 @@ public class IdService implements IdFacade {
             rule.status = targetStatus;
             stampUpdate(rule, context.now());
             rule.version = rule.version + 1;
-            ruleMapper().updateById(rule);
+            repository.updateRule(rule);
             return toDto(rule);
         });
     }
@@ -402,8 +383,8 @@ public class IdService implements IdFacade {
     /**
      * 按主键读取当前租户规则，不存在抛业务异常。
      */
-    private IdRulePo requireRule(long tenantId, long id) {
-        IdRulePo rule = ruleMapper().selectByIdAndTenant(tenantId, id);
+    private NumberRuleData requireRule(long tenantId, long id) {
+        NumberRuleData rule = repository.selectRuleByIdAndTenant(tenantId, id);
         if (rule == null) {
             throw new BizException(CommonErrorCode.COMMON_ID_RULE_NOT_FOUND);
         }
@@ -413,7 +394,7 @@ public class IdService implements IdFacade {
     /**
      * 校验创建参数：编码、前后缀、日期模板、周期、步长与位数。
      */
-    private void validateRule(IdRulePo rule) {
+    private void validateRule(NumberRuleData rule) {
         if (rule.ruleCode == null || !RULE_CODE.matcher(rule.ruleCode).matches()
                 || rule.name == null || rule.name.isBlank() || rule.name.length() > 128
                 || rule.bizType == null || rule.bizType.isBlank() || rule.bizType.length() > 64
@@ -460,7 +441,7 @@ public class IdService implements IdFacade {
     /**
      * 按模板 token 与业务日期渲染编号。
      */
-    private String render(IdRulePo rule, long sequence, LocalDate date) {
+    private String render(NumberRuleData rule, long sequence, LocalDate date) {
         String seq = Long.toString(sequence);
         if (seq.length() > rule.seqLength) {
             throw new BizException(CommonErrorCode.COMMON_ID_FORMAT_OVERFLOW);
@@ -528,7 +509,7 @@ public class IdService implements IdFacade {
     /**
      * 写入创建人快照。
      */
-    private void stampCreate(IdRulePo po, Instant now) {
+    private void stampCreate(NumberRuleData po, Instant now) {
         long actor = context.actorId();
         String name = context.actorName();
         po.creatorId = actor;
@@ -542,7 +523,7 @@ public class IdService implements IdFacade {
     /**
      * 写入更新人与更新时间；不改创建信息。
      */
-    private void stampUpdate(IdRulePo po, Instant now) {
+    private void stampUpdate(NumberRuleData po, Instant now) {
         po.updaterId = context.actorId();
         po.updaterName = context.actorName();
         po.updateTime = now;
@@ -551,24 +532,10 @@ public class IdService implements IdFacade {
     /**
      * 规则 PO 转视图。
      */
-    private NumberRuleDto toDto(IdRulePo po) {
+    private NumberRuleDto toDto(NumberRuleData po) {
         return new NumberRuleDto(po.id, po.ruleCode, po.name, po.bizType, po.prefix, po.suffix,
                 po.datePattern, po.seqLength, po.resetCycle, po.stepSize, po.status, po.version,
                 po.createTime, po.updateTime);
-    }
-
-    /**
-     * 取得规则 Mapper。
-     */
-    private IdRuleMapper ruleMapper() {
-        return persistence.mapper(IdRuleMapper.class);
-    }
-
-    /**
-     * 取得号段 Mapper。
-     */
-    private IdSegmentMapper segmentMapper() {
-        return persistence.mapper(IdSegmentMapper.class);
     }
 
     /**
@@ -580,7 +547,7 @@ public class IdService implements IdFacade {
         /** 本段最大序列。 */
         private long max;
         /** 规则快照。 */
-        private IdRulePo rule;
+        private NumberRuleData rule;
         /** 号段所属周期键。 */
         private String cycleKey;
         /** 号段所属业务日期，用于日期段渲染。 */
@@ -590,6 +557,6 @@ public class IdService implements IdFacade {
     /**
      * 数据库新分配号段的结果。
      */
-    private record AllocatedSegment(IdRulePo rule, String cycleKey, long start, long end, LocalDate businessDate) {
+    private record AllocatedSegment(NumberRuleData rule, String cycleKey, long start, long end, LocalDate businessDate) {
     }
 }

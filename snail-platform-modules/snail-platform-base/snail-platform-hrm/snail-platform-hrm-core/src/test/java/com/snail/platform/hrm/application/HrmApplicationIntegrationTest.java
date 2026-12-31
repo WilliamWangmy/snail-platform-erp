@@ -73,6 +73,14 @@ import com.snail.platform.hrm.application.common.HrmNameAssembler;
 import com.snail.platform.hrm.application.employee.EmployeeApplicationService;
 import com.snail.platform.hrm.application.organization.OrganizationApplicationService;
 import com.snail.platform.hrm.application.position.PositionApplicationService;
+import com.snail.platform.hrm.application.repository.AssignmentRepository;
+import com.snail.platform.hrm.application.repository.EmployeeChangeRepository;
+import com.snail.platform.hrm.application.repository.EmployeeProfileRepository;
+import com.snail.platform.hrm.application.repository.EmployeeRepository;
+import com.snail.platform.hrm.application.repository.EmploymentRepository;
+import com.snail.platform.hrm.application.repository.I18nNameRepository;
+import com.snail.platform.hrm.application.repository.OrganizationRepository;
+import com.snail.platform.hrm.application.repository.PositionRepository;
 import com.snail.platform.hrm.application.report.ReportApplicationService;
 import com.snail.platform.hrm.config.BusinessDateProvider;
 import com.snail.platform.hrm.config.HrmAuditContext;
@@ -83,6 +91,14 @@ import com.snail.platform.hrm.config.HrmTenantContext;
 import com.snail.platform.hrm.config.HrmTransactions;
 import com.snail.platform.hrm.infrastructure.event.HrmEventPublisher;
 import com.snail.platform.hrm.infrastructure.persistence.HrmPersistence;
+import com.snail.platform.hrm.infrastructure.persistence.repository.AssignmentRepositoryImpl;
+import com.snail.platform.hrm.infrastructure.persistence.repository.EmployeeChangeRepositoryImpl;
+import com.snail.platform.hrm.infrastructure.persistence.repository.EmployeeProfileRepositoryImpl;
+import com.snail.platform.hrm.infrastructure.persistence.repository.EmployeeRepositoryImpl;
+import com.snail.platform.hrm.infrastructure.persistence.repository.EmploymentRepositoryImpl;
+import com.snail.platform.hrm.infrastructure.persistence.repository.I18nNameRepositoryImpl;
+import com.snail.platform.hrm.infrastructure.persistence.repository.OrganizationRepositoryImpl;
+import com.snail.platform.hrm.infrastructure.persistence.repository.PositionRepositoryImpl;
 import com.snail.platform.hrm.infrastructure.security.HrmCryptoService;
 import java.time.Clock;
 import java.time.Instant;
@@ -175,7 +191,15 @@ class HrmApplicationIntegrationTest {
                 metaObjectHandler, tenantHandler);
         transactions = new HrmTransactions(dataSources);
         HrmPersistence persistence = new HrmPersistence(registry);
-        HrmNameAssembler names = new HrmNameAssembler(persistence);
+        OrganizationRepository organizationRepo = new OrganizationRepositoryImpl(persistence);
+        PositionRepository positionRepo = new PositionRepositoryImpl(persistence);
+        I18nNameRepository i18nNameRepo = new I18nNameRepositoryImpl(persistence);
+        EmployeeRepository employeeRepo = new EmployeeRepositoryImpl(persistence);
+        EmploymentRepository employmentRepo = new EmploymentRepositoryImpl(persistence);
+        AssignmentRepository assignmentRepo = new AssignmentRepositoryImpl(persistence);
+        EmployeeProfileRepository profileRepo = new EmployeeProfileRepositoryImpl(persistence);
+        EmployeeChangeRepository changeRepo = new EmployeeChangeRepositoryImpl(persistence);
+        HrmNameAssembler names = new HrmNameAssembler(organizationRepo, positionRepo, i18nNameRepo);
 
         StaticListableBeanFactory beans = new StaticListableBeanFactory();
         beans.addBean("clock", clock);
@@ -232,16 +256,20 @@ class HrmApplicationIntegrationTest {
                 beans.getBeanProvider(EventPublisherFactory.class), beans.getBeanProvider(SnailClock.class));
 
         organizations = new OrganizationApplicationService(
-                persistence, names, transactions, tenantContext, localeSupport, audit, dates, events);
+                organizationRepo, i18nNameRepo, names, transactions, tenantContext, localeSupport, audit, dates,
+                events);
         positions = new PositionApplicationService(
-                persistence, names, transactions, tenantContext, localeSupport, audit, dates, events);
+                positionRepo, organizationRepo, i18nNameRepo, names, transactions, tenantContext, localeSupport,
+                audit, dates, events);
         employees = new EmployeeApplicationService(
-                persistence, names, transactions, tenantContext, localeSupport, audit, dates, events, crypto,
+                employeeRepo, profileRepo, employmentRepo, assignmentRepo, changeRepo, names, transactions,
+                tenantContext, localeSupport, audit, dates, events, crypto,
                 beans.getBeanProvider(I18nMessageResolver.class));
         changes = new EmployeeChangeApplicationService(
-                persistence, transactions, tenantContext, audit, dates, events, crypto,
+                employeeRepo, employmentRepo, assignmentRepo, profileRepo, changeRepo, organizationRepo,
+                positionRepo, transactions, tenantContext, audit, dates, events, crypto,
                 beans.getBeanProvider(PermissionChecker.class));
-        reports = new ReportApplicationService(persistence, transactions, tenantContext, dates);
+        reports = new ReportApplicationService(assignmentRepo, organizationRepo, transactions, tenantContext, dates);
     }
 
     /** 关闭测试数据源。 */

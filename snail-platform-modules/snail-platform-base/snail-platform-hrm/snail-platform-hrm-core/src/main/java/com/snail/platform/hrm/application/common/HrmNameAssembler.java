@@ -1,14 +1,13 @@
 package com.snail.platform.hrm.application.common;
 
 import com.snail.platform.hrm.api.enums.common.NameResourceType;
+import com.snail.platform.hrm.application.domain.I18nNameData;
+import com.snail.platform.hrm.application.domain.OrganizationData;
+import com.snail.platform.hrm.application.domain.PositionData;
+import com.snail.platform.hrm.application.repository.I18nNameRepository;
+import com.snail.platform.hrm.application.repository.OrganizationRepository;
+import com.snail.platform.hrm.application.repository.PositionRepository;
 import com.snail.platform.hrm.domain.organization.OrganizationTreePolicy;
-import com.snail.platform.hrm.infrastructure.persistence.HrmPersistence;
-import com.snail.platform.hrm.infrastructure.persistence.mapper.common.I18nNameMapper;
-import com.snail.platform.hrm.infrastructure.persistence.mapper.organization.OrganizationMapper;
-import com.snail.platform.hrm.infrastructure.persistence.mapper.position.PositionMapper;
-import com.snail.platform.hrm.infrastructure.persistence.po.common.I18nNamePo;
-import com.snail.platform.hrm.infrastructure.persistence.po.organization.OrganizationPo;
-import com.snail.platform.hrm.infrastructure.persistence.po.position.PositionPo;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -23,16 +22,25 @@ import org.springframework.stereotype.Component;
 @Component
 public class HrmNameAssembler {
 
-    /** HRM Mapper 获取入口。 */
-    private final HrmPersistence persistence;
+    /** 组织主数据仓库。 */
+    private final OrganizationRepository organizations;
+    /** 岗位主数据仓库。 */
+    private final PositionRepository positions;
+    /** 多语言名称仓库。 */
+    private final I18nNameRepository i18nNames;
 
     /**
      * 创建装配组件。
      *
-     * @param persistence HRM Mapper 获取入口
+     * @param organizations 组织主数据仓库
+     * @param positions 岗位主数据仓库
+     * @param i18nNames 多语言名称仓库
      */
-    public HrmNameAssembler(HrmPersistence persistence) {
-        this.persistence = persistence;
+    public HrmNameAssembler(OrganizationRepository organizations, PositionRepository positions,
+                            I18nNameRepository i18nNames) {
+        this.organizations = organizations;
+        this.positions = positions;
+        this.i18nNames = i18nNames;
     }
 
     /**
@@ -42,14 +50,14 @@ public class HrmNameAssembler {
      * @param ids 组织 ID 集合
      * @return 按 ID 索引的组织映射
      */
-    public Map<Long, OrganizationPo> loadOrganizations(long tenantId, Collection<Long> ids) {
-        Map<Long, OrganizationPo> result = new LinkedHashMap<>();
+    public Map<Long, OrganizationData> loadOrganizations(long tenantId, Collection<Long> ids) {
+        Map<Long, OrganizationData> result = new LinkedHashMap<>();
         List<Long> distinct = distinctIds(ids);
         if (distinct.isEmpty()) {
             return result;
         }
-        for (OrganizationPo po : persistence.mapper(OrganizationMapper.class).selectCurrentByIds(tenantId, distinct)) {
-            result.put(po.getId(), po);
+        for (OrganizationData organization : organizations.findByIds(tenantId, distinct)) {
+            result.put(organization.getId(), organization);
         }
         return result;
     }
@@ -61,14 +69,14 @@ public class HrmNameAssembler {
      * @param ids 岗位 ID 集合
      * @return 按 ID 索引的岗位映射
      */
-    public Map<Long, PositionPo> loadPositions(long tenantId, Collection<Long> ids) {
-        Map<Long, PositionPo> result = new LinkedHashMap<>();
+    public Map<Long, PositionData> loadPositions(long tenantId, Collection<Long> ids) {
+        Map<Long, PositionData> result = new LinkedHashMap<>();
         List<Long> distinct = distinctIds(ids);
         if (distinct.isEmpty()) {
             return result;
         }
-        for (PositionPo po : persistence.mapper(PositionMapper.class).selectCurrentByIds(tenantId, distinct)) {
-            result.put(po.getId(), po);
+        for (PositionData position : positions.findByIds(tenantId, distinct)) {
+            result.put(position.getId(), position);
         }
         return result;
     }
@@ -88,9 +96,8 @@ public class HrmNameAssembler {
         if (distinct.isEmpty()) {
             return result;
         }
-        List<I18nNamePo> rows = persistence.mapper(I18nNameMapper.class)
-                .selectByResources(tenantId, resourceType.name(), distinct);
-        for (I18nNamePo row : rows) {
+        List<I18nNameData> rows = i18nNames.findByResources(tenantId, resourceType.name(), distinct);
+        for (I18nNameData row : rows) {
             result.computeIfAbsent(row.getResourceId(), key -> new LinkedHashMap<>())
                     .put(row.getLocale(), row.getName());
         }
@@ -107,8 +114,7 @@ public class HrmNameAssembler {
      */
     public Map<String, String> loadSingleNames(long tenantId, NameResourceType resourceType, long id) {
         Map<String, String> names = new LinkedHashMap<>();
-        for (I18nNamePo row : persistence.mapper(I18nNameMapper.class)
-                .selectByResource(tenantId, resourceType.name(), id)) {
+        for (I18nNameData row : i18nNames.findByResource(tenantId, resourceType.name(), id)) {
             names.put(row.getLocale(), row.getName());
         }
         return names;
@@ -125,11 +131,11 @@ public class HrmNameAssembler {
      */
     public Map<Long, String> resolveOrgDisplayNames(long tenantId, Collection<Long> ids, Locale locale,
                                                     Locale defaultLocale) {
-        Map<Long, OrganizationPo> orgs = loadOrganizations(tenantId, ids);
+        Map<Long, OrganizationData> orgs = loadOrganizations(tenantId, ids);
         Map<Long, Map<String, String>> names = loadNames(tenantId, NameResourceType.ORGANIZATION, ids);
         Map<Long, String> result = new LinkedHashMap<>();
         for (Long id : orgs.keySet()) {
-            OrganizationPo org = orgs.get(id);
+            OrganizationData org = orgs.get(id);
             result.put(id, OrganizationTreePolicy.resolveDisplayName(
                     names.get(id), locale, defaultLocale, org.getCode()));
         }
@@ -147,11 +153,11 @@ public class HrmNameAssembler {
      */
     public Map<Long, String> resolvePositionDisplayNames(long tenantId, Collection<Long> ids, Locale locale,
                                                          Locale defaultLocale) {
-        Map<Long, PositionPo> positions = loadPositions(tenantId, ids);
+        Map<Long, PositionData> positionMap = loadPositions(tenantId, ids);
         Map<Long, Map<String, String>> names = loadNames(tenantId, NameResourceType.POSITION, ids);
         Map<Long, String> result = new LinkedHashMap<>();
-        for (Long id : positions.keySet()) {
-            PositionPo position = positions.get(id);
+        for (Long id : positionMap.keySet()) {
+            PositionData position = positionMap.get(id);
             result.put(id, OrganizationTreePolicy.resolveDisplayName(
                     names.get(id), locale, defaultLocale, position.getCode()));
         }

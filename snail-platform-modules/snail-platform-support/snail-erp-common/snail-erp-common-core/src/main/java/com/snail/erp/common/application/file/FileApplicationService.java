@@ -1,7 +1,5 @@
 package com.snail.erp.common.application.file;
 
-import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
-import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.snail.erp.common.api.error.CommonErrorCode;
 import com.snail.erp.common.api.file.DownloadDisposition;
 import com.snail.erp.common.api.file.FileBindCommand;
@@ -12,15 +10,11 @@ import com.snail.erp.common.api.file.InitUploadRequest;
 import com.snail.erp.common.api.file.InitUploadResponse;
 import com.snail.erp.common.api.file.PresignedDownload;
 import com.snail.erp.common.api.file.PresignedDownloadResponse;
+import com.snail.erp.common.application.repository.FileRepository;
 import com.snail.erp.common.config.CommonContext;
-import com.snail.erp.common.config.CommonPersistence;
 import com.snail.erp.common.config.CommonProperties;
 import com.snail.erp.common.config.CommonTransactions;
 import com.snail.erp.common.infrastructure.file.verify.MagicTypeDetector;
-import com.snail.erp.common.infrastructure.persistence.mapper.file.FileBindingMapper;
-import com.snail.erp.common.infrastructure.persistence.mapper.file.FileObjectMapper;
-import com.snail.erp.common.infrastructure.persistence.po.file.FileBindingPo;
-import com.snail.erp.common.infrastructure.persistence.po.file.FileObjectPo;
 import com.snail.platform.framework.core.error.BizException;
 import java.time.Duration;
 import java.time.Instant;
@@ -74,8 +68,8 @@ public class FileApplicationService {
 
     /** 上下文（租户、操作人、时钟）。 */
     private final CommonContext context;
-    /** 持久化入口。 */
-    private final CommonPersistence persistence;
+    /** 文件持久化仓库。 */
+    private final FileRepository repository;
     /** 事务执行入口。 */
     private final CommonTransactions transactions;
     /** 对象存储端口，未启用存储时为不可用占位实现。 */
@@ -87,28 +81,18 @@ public class FileApplicationService {
      * 构造文件应用服务。
      *
      * @param context 上下文
-     * @param persistence 持久化入口
+     * @param repository 文件持久化仓库
      * @param transactions 事务入口
      * @param storage 对象存储端口
      * @param properties common 配置
      */
-    public FileApplicationService(CommonContext context, CommonPersistence persistence, CommonTransactions transactions,
+    public FileApplicationService(CommonContext context, FileRepository repository, CommonTransactions transactions,
                                   ObjectStoragePort storage, CommonProperties properties) {
         this.context = context;
-        this.persistence = persistence;
+        this.repository = repository;
         this.transactions = transactions;
         this.storage = storage;
         this.properties = properties;
-    }
-
-    /** @return 文件对象 Mapper */
-    private FileObjectMapper fileObjectMapper() {
-        return persistence.mapper(FileObjectMapper.class);
-    }
-
-    /** @return 文件绑定 Mapper */
-    private FileBindingMapper fileBindingMapper() {
-        return persistence.mapper(FileBindingMapper.class);
     }
 
     /**
@@ -154,24 +138,24 @@ public class FileApplicationService {
         String bucket = storage.bucket();
         String uploadUrl = storage.presignPut(objectKey, contentType, fileProps.getMaxSizeBytes(), uploadTtl);
         Instant initExpireAt = now.plus(fileProps.getInitExpire());
-        FileObjectPo po = new FileObjectPo();
+        FileObjectData po = new FileObjectData();
         po.setTenantId(tenantId);
-        po.setStorageProvider("S3");
-        po.setStorageBucket(bucket);
-        po.setObjectKey(objectKey);
+        po.storageProvider = "S3";
+        po.storageBucket = bucket;
+        po.objectKey = objectKey;
         po.setOriginalName(originalName);
         po.setExtension(extension);
         po.setContentType(contentType);
         po.setSizeBytes(declaredSize);
         po.setSha256(declaredSha256);
-        po.setStatus(FileStatus.INIT);
+        po.status = FileStatus.INIT;
         po.setUploaderId(actorId);
         po.setExpireAt(initExpireAt);
         po.setCreateTime(now);
         po.setUpdateTime(now);
         po.setVersion(0);
         transactions.execute(() -> {
-            fileObjectMapper().insert(po);
+            repository.insertObject(po);
             return null;
         });
         return new InitUploadResponse(po.getId(), uploadUrl, uploadExpiresAt, originalName);
@@ -200,7 +184,7 @@ public class FileApplicationService {
         String normalizedSha256 = normalizeSha256(declaredSha256);
         long tenantId = context.requireTenantId();
         long actorId = context.actorId();
-        FileObjectPo file = fileObjectMapper().selectByIdAndTenant(tenantId, id);
+        FileObjectData file = repository.selectByIdAndTenant(tenantId, id);
         if (file == null) {
             throw notFound();
         }
@@ -276,7 +260,7 @@ public class FileApplicationService {
                 ? headType : file.getContentType();
         long finalActualSize = actualSize;
         return transactions.execute(() -> {
-            FileObjectPo locked = fileObjectMapper().selectByIdAndTenantForUpdate(tenantId, id);
+            FileObjectData locked = repository.selectByIdAndTenantForUpdate(tenantId, id);
             if (locked == null) {
                 throw notFound();
             }
@@ -294,20 +278,8 @@ public class FileApplicationService {
                 throw stateConflict();
             }
             int currentVersion = versionOf(locked);
-            UpdateWrapper<FileObjectPo> update = new UpdateWrapper<>();
-            update.eq("tenant_id", tenantId).eq("id", id)
-                    .eq("status", FileStatus.INIT).eq("version", currentVersion);
-            update.set("status", FileStatus.AVAILABLE)
-                    .set("available_at", confirmedAt)
-                    .set("size_bytes", finalActualSize)
-                    .set("content_type", actualContentType)
-                    .set("update_time", confirmedAt)
-                    .set("version", currentVersion + 1)
-                    .setSql("expire_at = NULL");
-            if (normalizedSha256 != null) {
-                update.set("sha256", normalizedSha256);
-            }
-            if (fileObjectMapper().update(null, update) == 0) {
+            if (repository.markAvailable(tenantId, id, currentVersion, confirmedAt, finalActualSize,
+                    actualContentType, normalizedSha256) == 0) {
                 throw stateConflict();
             }
             locked.setStatus(FileStatus.AVAILABLE);
@@ -349,7 +321,7 @@ public class FileApplicationService {
     public FileObjectDto getFile(Long fileId) {
         long id = requireFileId(fileId);
         long tenantId = context.requireTenantId();
-        FileObjectPo file = fileObjectMapper().selectByIdAndTenant(tenantId, id);
+        FileObjectData file = repository.selectByIdAndTenant(tenantId, id);
         if (file == null) {
             throw notFound();
         }
@@ -378,7 +350,7 @@ public class FileApplicationService {
     public PresignedDownload presignedDownload(Long fileId, DownloadDisposition disposition) {
         long id = requireFileId(fileId);
         long tenantId = context.requireTenantId();
-        FileObjectPo file = fileObjectMapper().selectByIdAndTenant(tenantId, id);
+        FileObjectData file = repository.selectByIdAndTenant(tenantId, id);
         if (file == null) {
             throw notFound();
         }
@@ -405,7 +377,7 @@ public class FileApplicationService {
         long actorId = context.actorId();
         boolean admin = hasAdminPermission();
         return transactions.execute(() -> {
-            FileObjectPo locked = fileObjectMapper().selectByIdAndTenantForUpdate(tenantId, id);
+            FileObjectData locked = repository.selectByIdAndTenantForUpdate(tenantId, id);
             if (locked == null) {
                 throw notFound();
             }
@@ -416,9 +388,7 @@ public class FileApplicationService {
             if (FileStatus.DELETED.equals(locked.getStatus())) {
                 return toObjectDto(locked);
             }
-            Long bound = fileBindingMapper().selectCount(new QueryWrapper<FileBindingPo>()
-                    .eq("tenant_id", tenantId).eq("file_id", id));
-            if (bound != null && bound > 0) {
+            if (repository.countBindings(tenantId, id) > 0) {
                 throw new BizException(CommonErrorCode.COMMON_FILE_BOUND);
             }
             if (!FileStatus.INIT.equals(locked.getStatus()) && !FileStatus.AVAILABLE.equals(locked.getStatus())) {
@@ -428,16 +398,7 @@ public class FileApplicationService {
             Instant now = context.now();
             String reason = uploader ? REASON_USER_DELETE : REASON_ADMIN_DELETE;
             int currentVersion = versionOf(locked);
-            UpdateWrapper<FileObjectPo> update = new UpdateWrapper<>();
-            update.eq("tenant_id", tenantId).eq("id", id)
-                    .eq("status", locked.getStatus()).eq("version", currentVersion);
-            update.set("status", FileStatus.DELETED)
-                    .set("deleted_at", now)
-                    .set("delete_reason", reason)
-                    .set("update_time", now)
-                    .set("version", currentVersion + 1)
-                    .setSql("expire_at = NULL");
-            if (fileObjectMapper().update(null, update) == 0) {
+            if (repository.markUserDeleted(tenantId, id, locked.getStatus(), currentVersion, now, reason) == 0) {
                 throw stateConflict();
             }
             locked.setStatus(FileStatus.DELETED);
@@ -472,53 +433,11 @@ public class FileApplicationService {
         if (usage != null && usage.length() > MAX_USAGE_LENGTH) {
             throw validation();
         }
-        QueryWrapper<FileBindingPo> query = new QueryWrapper<>();
-        query.eq("tenant_id", tenantId);
-        if (type != null) {
-            query.eq("biz_type", type);
-        }
-        if (businessId != null) {
-            query.eq("biz_id", businessId);
-        }
-        if (usage != null) {
-            query.eq("usage_type", usage);
-        }
-        query.orderByAsc("create_time").orderByAsc("id");
-        List<FileBindingPo> bindings = fileBindingMapper().selectList(query);
-        if (bindings.isEmpty()) {
-            return List.of();
-        }
-        Set<Long> fileIds = new LinkedHashSet<>();
-        for (FileBindingPo binding : bindings) {
-            if (binding.getFileId() != null) {
-                fileIds.add(binding.getFileId());
-            }
-        }
-        if (fileIds.isEmpty()) {
-            return List.of();
-        }
-        List<FileObjectPo> files = fileObjectMapper().selectList(new QueryWrapper<FileObjectPo>()
-                .eq("tenant_id", tenantId).in("id", fileIds));
-        Map<Long, FileObjectPo> fileById = new HashMap<>();
-        for (FileObjectPo file : files) {
-            fileById.put(file.getId(), file);
-        }
-        List<FileBindingDto> result = new ArrayList<>(bindings.size());
-        for (FileBindingPo binding : bindings) {
-            FileObjectPo file = fileById.get(binding.getFileId());
-            if (file == null) {
-                // 外键保证存在；缺失时跳过，避免返回不完整视图
-                continue;
-            }
-            result.add(new FileBindingDto(binding.getFileId(), file.getOriginalName(), file.getExtension(),
-                    file.getContentType(), file.getSizeBytes(), binding.getUsageType(), file.getStatus(),
-                    binding.getCreateTime()));
-        }
-        return result;
+        return repository.listBindings(tenantId, type, businessId, usage);
     }
 
     /**
-     * 按业务对象查询全部绑定文件（跨模块 Facade 用，bizType 与 bizId 必填）。
+     * 按业务对象查询全部绑定文件（供跨模块客户端调用，bizType 与 bizId 必填）。
      *
      * @param bizType 业务类型
      * @param bizId 业务对象 ID
@@ -548,30 +467,22 @@ public class FileApplicationService {
         try {
             transactions.execute(() -> {
                 // 锁定文件行，防止与删除/并发绑定交错
-                FileObjectPo file = fileObjectMapper().selectByIdAndTenantForUpdate(tenantId, fileId);
+                FileObjectData file = repository.selectByIdAndTenantForUpdate(tenantId, fileId);
                 if (file == null) {
                     throw notFound();
                 }
                 if (!FileStatus.AVAILABLE.equals(file.getStatus())) {
                     throw stateConflict();
                 }
-                if (bindingExists(tenantId, fileId, bizType, bizId, usageType)) {
+                if (repository.bindingExists(tenantId, fileId, bizType, bizId, usageType)) {
                     return null;
                 }
-                FileBindingPo binding = new FileBindingPo();
-                binding.setTenantId(tenantId);
-                binding.setFileId(fileId);
-                binding.setBizType(bizType);
-                binding.setBizId(bizId);
-                binding.setUsageType(usageType);
-                binding.setCreatedBy(actorId);
-                binding.setCreateTime(context.now());
-                fileBindingMapper().insert(binding);
+                repository.insertBinding(tenantId, fileId, bizType, bizId, usageType, actorId, context.now());
                 return null;
             });
         } catch (RuntimeException ex) {
             // 唯一键冲突或行锁竞争后若绑定已存在，则幂等返回；其余异常原样抛出
-            if (bindingExists(tenantId, fileId, bizType, bizId, usageType)) {
+            if (repository.bindingExists(tenantId, fileId, bizType, bizId, usageType)) {
                 return;
             }
             throw ex;
@@ -593,10 +504,7 @@ public class FileApplicationService {
         String usageType = resolveUsageType(command.usageType());
         long tenantId = context.requireTenantId();
         transactions.execute(() -> {
-            QueryWrapper<FileBindingPo> query = new QueryWrapper<>();
-            query.eq("tenant_id", tenantId).eq("file_id", fileId).eq("biz_type", bizType)
-                    .eq("biz_id", bizId).eq("usage_type", usageType);
-            fileBindingMapper().delete(query);
+            repository.deleteBinding(tenantId, fileId, bizType, bizId, usageType);
             return null;
         });
     }
@@ -612,9 +520,7 @@ public class FileApplicationService {
         String businessId = requireText(bizId, MAX_BIZ_LENGTH);
         long tenantId = context.requireTenantId();
         transactions.execute(() -> {
-            QueryWrapper<FileBindingPo> query = new QueryWrapper<>();
-            query.eq("tenant_id", tenantId).eq("biz_type", type).eq("biz_id", businessId);
-            fileBindingMapper().delete(query);
+            repository.deleteBindingsByBiz(tenantId, type, businessId);
             return null;
         });
     }
@@ -654,13 +560,10 @@ public class FileApplicationService {
      * @return 处理条数
      */
     private int expireStaleInit(long tenantId, Instant now, int batchSize) {
-        QueryWrapper<FileObjectPo> query = new QueryWrapper<>();
-        query.eq("tenant_id", tenantId).eq("status", FileStatus.INIT)
-                .lt("expire_at", now).orderByAsc("id").last("LIMIT " + batchSize);
-        List<FileObjectPo> rows = fileObjectMapper().selectList(query);
+        List<FileObjectData> rows = repository.selectExpiredInit(tenantId, now, batchSize);
         int processed = 0;
-        for (FileObjectPo row : rows) {
-            Integer updated = transactions.execute(() -> markDeleted(tenantId, row.getId(), now,
+        for (FileObjectData row : rows) {
+            Integer updated = transactions.execute(() -> repository.markDeleted(tenantId, row.getId(), now,
                     REASON_UPLOAD_EXPIRED, FileStatus.INIT, null));
             if (updated != null && updated > 0) {
                 processed++;
@@ -680,13 +583,10 @@ public class FileApplicationService {
      */
     private int purgeStaleRejected(long tenantId, Instant now, Duration deleteGrace, int batchSize) {
         Instant threshold = now.minus(deleteGrace);
-        QueryWrapper<FileObjectPo> query = new QueryWrapper<>();
-        query.eq("tenant_id", tenantId).eq("status", FileStatus.REJECTED)
-                .lt("update_time", threshold).orderByAsc("id").last("LIMIT " + batchSize);
-        List<FileObjectPo> rows = fileObjectMapper().selectList(query);
+        List<FileObjectData> rows = repository.selectStaleRejected(tenantId, threshold, batchSize);
         int processed = 0;
-        for (FileObjectPo row : rows) {
-            Integer updated = transactions.execute(() -> markDeleted(tenantId, row.getId(), now,
+        for (FileObjectData row : rows) {
+            Integer updated = transactions.execute(() -> repository.markDeleted(tenantId, row.getId(), now,
                     REASON_REJECTED, FileStatus.REJECTED, threshold));
             if (updated != null && updated > 0) {
                 processed++;
@@ -707,17 +607,11 @@ public class FileApplicationService {
      */
     private int purgeDeletedObjects(long tenantId, Instant now, Duration deleteGrace, int batchSize) {
         Instant threshold = now.minus(deleteGrace);
-        QueryWrapper<FileObjectPo> query = new QueryWrapper<>();
-        query.eq("tenant_id", tenantId).eq("status", FileStatus.DELETED)
-                .lt("deleted_at", threshold).isNull("object_deleted_at")
-                .orderByAsc("id").last("LIMIT " + batchSize);
-        List<FileObjectPo> rows = fileObjectMapper().selectList(query);
+        List<FileObjectData> rows = repository.selectDeletedWithoutObject(tenantId, threshold, batchSize);
         int processed = 0;
-        for (FileObjectPo row : rows) {
+        for (FileObjectData row : rows) {
             try {
-                Long bound = fileBindingMapper().selectCount(new QueryWrapper<FileBindingPo>()
-                        .eq("tenant_id", tenantId).eq("file_id", row.getId()));
-                if (bound != null && bound > 0) {
+                if (repository.countBindings(tenantId, row.getId()) > 0) {
                     // 理论上 DELETED 文件不存在绑定；存在绑定时保留对象避免误删
                     continue;
                 }
@@ -726,12 +620,7 @@ public class FileApplicationService {
                 log.warn("文件对象物理删除失败 fileId={} exception={}", row.getId(), ex.getClass().getSimpleName());
                 continue;
             }
-            Integer updated = transactions.execute(() -> {
-                UpdateWrapper<FileObjectPo> update = new UpdateWrapper<>();
-                update.eq("tenant_id", tenantId).eq("id", row.getId()).isNull("object_deleted_at");
-                update.set("object_deleted_at", now).set("update_time", now).setSql("version = version + 1");
-                return fileObjectMapper().update(null, update);
-            });
+            Integer updated = transactions.execute(() -> repository.markObjectDeleted(tenantId, row.getId(), now));
             if (updated != null && updated > 0) {
                 processed++;
             }
@@ -752,17 +641,7 @@ public class FileApplicationService {
      */
     private int markDeleted(long tenantId, Long fileId, Instant now, String reason, String expectedStatus,
                             Instant rejectedBefore) {
-        UpdateWrapper<FileObjectPo> update = new UpdateWrapper<>();
-        update.eq("tenant_id", tenantId).eq("id", fileId).eq("status", expectedStatus);
-        if (rejectedBefore != null) {
-            update.lt("update_time", rejectedBefore);
-        }
-        update.set("status", FileStatus.DELETED)
-                .set("deleted_at", now)
-                .set("delete_reason", reason)
-                .set("update_time", now)
-                .setSql("expire_at = NULL, version = version + 1");
-        return fileObjectMapper().update(null, update);
+        return repository.markDeleted(tenantId, fileId, now, reason, expectedStatus, rejectedBefore);
     }
 
     /**
@@ -797,29 +676,7 @@ public class FileApplicationService {
      * @param now 当前时间
      */
     private void markRejected(long tenantId, Long fileId, Instant now) {
-        transactions.execute(() -> {
-            UpdateWrapper<FileObjectPo> update = new UpdateWrapper<>();
-            update.eq("tenant_id", tenantId).eq("id", fileId).eq("status", FileStatus.INIT);
-            update.set("status", FileStatus.REJECTED).set("update_time", now).setSql("version = version + 1");
-            return fileObjectMapper().update(null, update);
-        });
-    }
-
-    /**
-     * 判断绑定是否已存在（当前租户）。
-     *
-     * @param tenantId 租户 ID
-     * @param fileId 文件 ID
-     * @param bizType 业务类型
-     * @param bizId 业务对象 ID
-     * @param usageType 用途编码
-     * @return 是否已存在
-     */
-    private boolean bindingExists(long tenantId, long fileId, String bizType, String bizId, String usageType) {
-        Long count = fileBindingMapper().selectCount(new QueryWrapper<FileBindingPo>()
-                .eq("tenant_id", tenantId).eq("file_id", fileId).eq("biz_type", bizType)
-                .eq("biz_id", bizId).eq("usage_type", usageType));
-        return count != null && count > 0;
+        transactions.execute(() -> repository.markRejected(tenantId, fileId, now));
     }
 
     /**
@@ -931,14 +788,14 @@ public class FileApplicationService {
     }
 
     /** @return 文件元数据视图 */
-    private static FileObjectDto toObjectDto(FileObjectPo file) {
+    private static FileObjectDto toObjectDto(FileObjectData file) {
         return new FileObjectDto(file.getId(), file.getOriginalName(), file.getExtension(), file.getContentType(),
                 file.getSizeBytes(), file.getStatus(), file.getAvailableAt(), file.getUploaderId(),
                 file.getCreateTime());
     }
 
     /** @return 记录版本号，空按 0 处理 */
-    private static int versionOf(FileObjectPo file) {
+    private static int versionOf(FileObjectData file) {
         return file.getVersion() == null ? 0 : file.getVersion();
     }
 

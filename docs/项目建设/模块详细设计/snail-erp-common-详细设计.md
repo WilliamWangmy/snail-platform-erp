@@ -40,7 +40,7 @@
 | S5 | [`README.md`](../../../README.md) | 19 个逻辑服务、一服务一 Schema、跨服务只依赖 api、事件/幂等命令优先、基础设施客户端不在框架内设适配层、文档先行与测试门禁 |
 | S6 | 当前 common 源码与配置（2026-12-29 查阅） | `snail-erp-common/pom.xml`、`snail-module.yml`（`id: snail-erp-common`、provides `numbering/file/notification`、Schema `snail_erp_common`、迁移目录 `classpath:db/migration/snail_erp_common`）、`CommonAutoConfiguration` 空壳、包占位与空迁移目录 |
 | S7 | [`snail-platform-iam-详细设计.md`](snail-platform-iam-详细设计.md)、[`snail-platform-hrm-详细设计.md`](snail-platform-hrm-详细设计.md) | 文档结构与工程约定、表前缀/租户/审计/乐观锁/外键/CHECK 约定、`@OperationLog` 接入 IAM Sink；HRM P0 不建通用字典表；MDM 负责主数据及编码规则 |
-| S8 | [`IAM-HRM-Framework建设缺口与后续路线.md`](../IAM-HRM-Framework建设缺口与后续路线.md) | `G-FW-01` 跨进程 MQ 适配未实现；真实 MySQL/Redis/Keycloak/S3 等集成验收待执行 |
+|  |  |  |
 
 开源调研（2026-12-29 查阅，仅用于设计参考，不复制源码；引用代码前须做许可证兼容性审查）：
 

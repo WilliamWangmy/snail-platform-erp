@@ -1,6 +1,5 @@
 package com.snail.platform.iam.application.menu;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.snail.platform.framework.core.error.BizException;
 import com.snail.platform.framework.security.context.SecurityContextFacade;
 import com.snail.platform.framework.security.principal.PlatformPrincipal;
@@ -15,13 +14,11 @@ import com.snail.platform.iam.application.audit.IamAuditJson;
 import com.snail.platform.iam.application.permission.IamPermissionAssembler;
 import com.snail.platform.iam.config.IamTenantContext;
 import com.snail.platform.iam.config.IamTransactions;
-import com.snail.platform.iam.infrastructure.persistence.IamPersistence;
-import com.snail.platform.iam.infrastructure.persistence.mapper.menu.MenuMapper;
-import com.snail.platform.iam.infrastructure.persistence.mapper.menu.MenuRoleMapper;
-import com.snail.platform.iam.infrastructure.persistence.mapper.role.RoleMapper;
-import com.snail.platform.iam.infrastructure.persistence.po.menu.MenuPo;
-import com.snail.platform.iam.infrastructure.persistence.po.menu.MenuRolePo;
-import com.snail.platform.iam.infrastructure.persistence.po.role.RolePo;
+import com.snail.platform.iam.domain.model.MenuData;
+import com.snail.platform.iam.domain.model.RoleData;
+import com.snail.platform.iam.domain.repository.MenuRepository;
+import com.snail.platform.iam.domain.repository.MenuRoleRepository;
+import com.snail.platform.iam.domain.repository.RoleRepository;
 import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -50,8 +47,12 @@ public class MenuApplicationService {
     /** 菜单类型：按钮。 */
     private static final String TYPE_BUTTON = "BUTTON";
 
-    /** 模块级 Mapper 获取入口。 */
-    private final IamPersistence persistence;
+    /** 菜单持久化仓库。 */
+    private final MenuRepository menuRepository;
+    /** 角色菜单授权仓库。 */
+    private final MenuRoleRepository menuRoleRepository;
+    /** 角色持久化仓库。 */
+    private final RoleRepository roleRepository;
     /** 可信租户上下文，角色-菜单授权取租户 ID 用。 */
     private final IamTenantContext tenantContext;
     /** 事务模板。 */
@@ -66,20 +67,26 @@ public class MenuApplicationService {
     /**
      * 创建菜单应用服务。
      *
-     * @param persistence 模块级 Mapper 获取入口
+     * @param menuRepository 菜单持久化仓库
+     * @param menuRoleRepository 角色菜单授权仓库
+     * @param roleRepository 角色持久化仓库
      * @param tenantContext 可信租户上下文
      * @param transactions 事务模板
      * @param audit 审计写入器
      * @param permissionAssembler 权限组装器
      * @param securityContextProvider 安全上下文门面提供者
      */
-    public MenuApplicationService(IamPersistence persistence,
+    public MenuApplicationService(MenuRepository menuRepository,
+                                  MenuRoleRepository menuRoleRepository,
+                                  RoleRepository roleRepository,
                                   IamTenantContext tenantContext,
                                   IamTransactions transactions,
                                   IamAuditWriter audit,
                                   IamPermissionAssembler permissionAssembler,
                                   ObjectProvider<SecurityContextFacade> securityContextProvider) {
-        this.persistence = persistence;
+        this.menuRepository = menuRepository;
+        this.menuRoleRepository = menuRoleRepository;
+        this.roleRepository = roleRepository;
         this.tenantContext = tenantContext;
         this.transactions = transactions;
         this.audit = audit;
@@ -93,7 +100,7 @@ public class MenuApplicationService {
      * @return 根节点清单
      */
     public List<MenuTreeNode> tree() {
-        List<MenuPo> all = menuMapper().selectList(null);
+        List<MenuData> all = menuRepository.listAll();
         return buildTree(all.stream().map(this::toView).toList());
     }
 
@@ -104,8 +111,7 @@ public class MenuApplicationService {
      * @return 可见树节点清单
      */
     public List<MenuTreeNode> myTree(Set<String> permissions) {
-        List<MenuPo> all = menuMapper().selectList(new LambdaQueryWrapper<MenuPo>()
-                .eq(MenuPo::getStatus, "ENABLED"));
+        List<MenuData> all = menuRepository.listEnabled();
         List<MenuView> views = all.stream().map(this::toView).toList();
         // 叶子过滤：仅保留绑定主体权限码的 MENU/BUTTON；目录由主干上溯反向带入（空目录不出现）
         Map<Long, MenuView> kept = new LinkedHashMap<>();
@@ -153,14 +159,11 @@ public class MenuApplicationService {
         if (request.parentId() != null) {
             requireMenu(request.parentId());
         }
-        MenuPo po = transactions.execute(() -> {
-            Long dup = menuMapper().selectCount(new LambdaQueryWrapper<MenuPo>()
-                    .eq(MenuPo::getCode, request.code())
-                    .eq(MenuPo::getDeleted, 0));
-            if (dup != null && dup > 0) {
+        MenuData po = transactions.execute(() -> {
+            if (menuRepository.existsCode(request.code())) {
                 throw new BizException(IamErrorCode.MENU_CODE_DUPLICATE);
             }
-            MenuPo created = new MenuPo();
+            MenuData created = new MenuData();
             created.setCode(request.code());
             created.setParentId(request.parentId());
             created.setName(request.name());
@@ -174,12 +177,12 @@ public class MenuApplicationService {
             created.setStatus("ENABLED");
             created.setDeleted(0);
             created.setVersion(0);
-            menuMapper().insert(created);
+            MenuData saved = menuRepository.insert(created);
             audit.writePlatformEvent("MENU_CHANGE", operatorId(), operatorSubject(), "SUCCESS",
-                    "{\"op\":\"create\",\"menuId\":" + created.getId() + ",\"code\":\""
+                    "{\"op\":\"create\",\"menuId\":" + saved.getId() + ",\"code\":\""
                             + IamAuditJson.escape(request.code()) + "\",\"menuType\":\""
                             + IamAuditJson.escape(request.menuType()) + "\"}");
-            return created;
+            return saved;
         });
         return toView(po);
     }
@@ -193,10 +196,10 @@ public class MenuApplicationService {
      */
     public MenuView update(long id, MenuUpdateRequest request) {
         return transactions.execute(() -> {
-            MenuPo po = requireMenu(id);
+            MenuData po = requireMenu(id);
             // 父节点变更：目标必须存在且为目录，且不得落在自身子树内（防环）
             if (request.parentId() != null && !request.parentId().equals(po.getParentId())) {
-                MenuPo parent = requireMenu(request.parentId());
+                MenuData parent = requireMenu(request.parentId());
                 if (!TYPE_DIRECTORY.equals(parent.getMenuType())) {
                     throw new BizException(IamErrorCode.REQUEST_INVALID);
                 }
@@ -229,7 +232,7 @@ public class MenuApplicationService {
                 po.setStatus(request.status());
             }
             po.setVersion(request.version());
-            if (menuMapper().updateById(po) == 0) {
+            if (!menuRepository.updateOptimistic(po, request.version())) {
                 throw new BizException(IamErrorCode.VERSION_CONFLICT);
             }
             audit.writePlatformEvent("MENU_CHANGE", operatorId(), operatorSubject(), "SUCCESS",
@@ -247,15 +250,11 @@ public class MenuApplicationService {
      */
     public void delete(long id, Integer version) {
         transactions.execute(() -> {
-            MenuPo po = requireMenu(id);
-            Long children = menuMapper().selectCount(new LambdaQueryWrapper<MenuPo>()
-                    .eq(MenuPo::getParentId, id));
-            if (children != null && children > 0) {
+            MenuData po = requireMenu(id);
+            if (menuRepository.countChildren(id) > 0) {
                 throw new BizException(IamErrorCode.MENU_HAS_CHILDREN);
             }
-            Long granted = menuRoleMapper().selectCount(new LambdaQueryWrapper<MenuRolePo>()
-                    .eq(MenuRolePo::getMenuId, id));
-            if (granted != null && granted > 0) {
+            if (menuRoleRepository.countByMenu(id) > 0) {
                 throw new BizException(IamErrorCode.MENU_HAS_CHILDREN);
             }
             if (version == null || !version.equals(po.getVersion())) {
@@ -266,10 +265,10 @@ public class MenuApplicationService {
             String originalCode = po.getCode();
             po.setCode(tombstoneCode(originalCode, id));
             po.setVersion(version);
-            if (menuMapper().updateById(po) == 0) {
+            if (!menuRepository.updateOptimistic(po, version)) {
                 throw new BizException(IamErrorCode.VERSION_CONFLICT);
             }
-            menuMapper().deleteById(id);
+            menuRepository.deleteById(id);
             audit.writePlatformEvent("MENU_CHANGE", operatorId(), operatorSubject(), "SUCCESS",
                     "{\"op\":\"delete\",\"menuId\":" + id + ",\"code\":\""
                             + IamAuditJson.escape(originalCode) + "\"}");
@@ -287,10 +286,10 @@ public class MenuApplicationService {
     public int grantRoleMenus(long roleId, RoleMenusRequest request) {
         long tenantId = tenantContext.requireTenantId();
         return transactions.execute(() -> {
-            RolePo role = requireRole(tenantId, roleId);
+            RoleData role = requireRole(tenantId, roleId);
             List<Long> menuIds = request.menuIds().stream().distinct().sorted().toList();
             // 全部菜单必须存在且启用；MENU/BUTTON 绑定的权限码不校验主体，授权即信任角色既有权限
-            Map<Long, MenuPo> menus = new HashMap<>();
+            Map<Long, MenuData> menus = new HashMap<>();
             for (Long menuId : menuIds) {
                 menus.put(menuId, requireMenu(menuId));
             }
@@ -300,27 +299,13 @@ public class MenuApplicationService {
                 }
             });
             role.setVersion(request.version());
-            if (roleMapper().updateById(role) == 0) {
+            if (!roleRepository.updateOptimistic(role, request.version())) {
                 throw new BizException(IamErrorCode.VERSION_CONFLICT);
             }
-            Long revoked = menuRoleMapper().selectCount(new LambdaQueryWrapper<MenuRolePo>()
-                    .eq(MenuRolePo::getTenantId, tenantId)
-                    .eq(MenuRolePo::getRoleId, roleId));
-            menuRoleMapper().delete(new LambdaQueryWrapper<MenuRolePo>()
-                    .eq(MenuRolePo::getTenantId, tenantId)
-                    .eq(MenuRolePo::getRoleId, roleId));
-            for (Long menuId : menuIds) {
-                MenuRolePo grant = new MenuRolePo();
-                grant.setTenantId(tenantId);
-                grant.setRoleId(roleId);
-                grant.setMenuId(menuId);
-                grant.setGranterId(operatorId() == null ? 0L : operatorId());
-                grant.setGrantTime(Instant.now());
-                menuRoleMapper().insert(grant);
-            }
+            long revoked = menuRoleRepository.replaceRoleMenus(tenantId, roleId, menuIds, operatorId(), Instant.now());
             audit.writeTenantEvent("ROLE_MENU_CHANGE", operatorId(), operatorSubject(), null, "SUCCESS",
                     "{\"roleId\":" + roleId + ",\"grantedCount\":" + menuIds.size()
-                    + ",\"revokedCount\":" + (revoked == null ? 0 : revoked) + "}");
+                    + ",\"revokedCount\":" + revoked + "}");
             return menuIds.size();
         });
     }
@@ -329,10 +314,10 @@ public class MenuApplicationService {
      * 加载菜单；不存在或已删除抛 404 语义错误。
      *
      * @param id 菜单 ID
-     * @return 菜单 PO
+     * @return 菜单数据
      */
-    private MenuPo requireMenu(long id) {
-        MenuPo po = menuMapper().selectById(id);
+    private MenuData requireMenu(long id) {
+        MenuData po = menuRepository.findById(id);
         if (po == null) {
             throw new BizException(IamErrorCode.MENU_NOT_FOUND);
         }
@@ -344,12 +329,10 @@ public class MenuApplicationService {
      *
      * @param tenantId 租户 ID
      * @param roleId 角色 ID
-     * @return 角色 PO
+     * @return 角色数据
      */
-    private RolePo requireRole(long tenantId, long roleId) {
-        RolePo po = roleMapper().selectOne(new LambdaQueryWrapper<RolePo>()
-                .eq(RolePo::getTenantId, tenantId)
-                .eq(RolePo::getId, roleId));
+    private RoleData requireRole(long tenantId, long roleId) {
+        RoleData po = roleRepository.findInTenant(tenantId, roleId);
         if (po == null) {
             throw new BizException(IamErrorCode.ROLE_NOT_FOUND);
         }
@@ -369,7 +352,7 @@ public class MenuApplicationService {
             if (cursor == id) {
                 return true;
             }
-            MenuPo po = menuMapper().selectById(cursor);
+            MenuData po = menuRepository.findById(cursor);
             cursor = po == null ? null : po.getParentId();
         }
         return false;
@@ -448,12 +431,12 @@ public class MenuApplicationService {
     }
 
     /**
-     * PO 转视图。
+     * 菜单数据转视图。
      *
-     * @param po 菜单 PO
+     * @param po 菜单数据
      * @return 菜单视图
      */
-    private MenuView toView(MenuPo po) {
+    private MenuView toView(MenuData po) {
         return new MenuView(po.getId(), po.getCode(), po.getParentId(), po.getName(), po.getMenuType(),
                 po.getPath(), po.getComponent(), po.getIcon(), po.getPermissionCode(),
                 po.getSortOrder() == null ? 0 : po.getSortOrder(), po.getVisible() != null && po.getVisible() == 1,
@@ -483,30 +466,4 @@ public class MenuApplicationService {
         return facade.currentPrincipal().map(PlatformPrincipal::displayName).orElse("unknown");
     }
 
-    /**
-     * 获取菜单 Mapper 代理，随调用绑定当前 IAM 模块事务。
-     *
-     * @return MenuMapper 代理
-     */
-    private MenuMapper menuMapper() {
-        return persistence.mapper(MenuMapper.class);
-    }
-
-    /**
-     * 获取角色-菜单授权 Mapper 代理，随调用绑定当前 IAM 模块事务。
-     *
-     * @return MenuRoleMapper 代理
-     */
-    private MenuRoleMapper menuRoleMapper() {
-        return persistence.mapper(MenuRoleMapper.class);
-    }
-
-    /**
-     * 获取角色 Mapper 代理，随调用绑定当前 IAM 模块事务。
-     *
-     * @return RoleMapper 代理
-     */
-    private RoleMapper roleMapper() {
-        return persistence.mapper(RoleMapper.class);
-    }
 }

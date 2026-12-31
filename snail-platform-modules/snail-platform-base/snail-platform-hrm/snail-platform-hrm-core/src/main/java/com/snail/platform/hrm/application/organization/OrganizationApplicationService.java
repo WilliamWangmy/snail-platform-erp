@@ -14,6 +14,11 @@ import com.snail.platform.hrm.api.error.HrmErrorCode;
 import com.snail.platform.hrm.api.event.HrmEventTypes;
 import com.snail.platform.hrm.api.event.organization.OrganizationSnapshot;
 import com.snail.platform.hrm.application.common.HrmNameAssembler;
+import com.snail.platform.hrm.application.common.HrmPersistenceErrors;
+import com.snail.platform.hrm.application.domain.I18nNameData;
+import com.snail.platform.hrm.application.domain.OrganizationData;
+import com.snail.platform.hrm.application.repository.I18nNameRepository;
+import com.snail.platform.hrm.application.repository.OrganizationRepository;
 import com.snail.platform.hrm.config.BusinessDateProvider;
 import com.snail.platform.hrm.config.HrmAuditContext;
 import com.snail.platform.hrm.config.HrmLocaleSupport;
@@ -22,12 +27,6 @@ import com.snail.platform.hrm.config.HrmTransactions;
 import com.snail.platform.hrm.domain.common.HrmInputPolicy;
 import com.snail.platform.hrm.domain.organization.OrganizationTreePolicy;
 import com.snail.platform.hrm.infrastructure.event.HrmEventPublisher;
-import com.snail.platform.hrm.infrastructure.persistence.HrmPersistence;
-import com.snail.platform.hrm.infrastructure.persistence.HrmPersistenceErrors;
-import com.snail.platform.hrm.infrastructure.persistence.mapper.common.I18nNameMapper;
-import com.snail.platform.hrm.infrastructure.persistence.mapper.organization.OrganizationMapper;
-import com.snail.platform.hrm.infrastructure.persistence.po.common.I18nNamePo;
-import com.snail.platform.hrm.infrastructure.persistence.po.organization.OrganizationPo;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -47,8 +46,10 @@ import org.springframework.stereotype.Service;
 @Service
 public class OrganizationApplicationService {
 
-    /** HRM Mapper 获取入口。 */
-    private final HrmPersistence persistence;
+    /** 组织主数据仓库。 */
+    private final OrganizationRepository organizations;
+    /** 多语言名称仓库。 */
+    private final I18nNameRepository i18nNames;
     /** 名称装配组件。 */
     private final HrmNameAssembler names;
     /** HRM 模块事务入口。 */
@@ -67,7 +68,8 @@ public class OrganizationApplicationService {
     /**
      * 创建组织应用服务。
      *
-     * @param persistence Mapper 入口
+     * @param organizations 组织主数据仓库
+     * @param i18nNames 多语言名称仓库
      * @param names 名称装配组件
      * @param transactions 模块事务入口
      * @param tenantContext 可信租户上下文
@@ -76,11 +78,13 @@ public class OrganizationApplicationService {
      * @param dates 业务日期提供者
      * @param events 事件发布适配
      */
-    public OrganizationApplicationService(HrmPersistence persistence, HrmNameAssembler names,
-                                           HrmTransactions transactions, HrmTenantContext tenantContext,
-                                           HrmLocaleSupport localeSupport, HrmAuditContext audit,
-                                           BusinessDateProvider dates, HrmEventPublisher events) {
-        this.persistence = persistence;
+    public OrganizationApplicationService(OrganizationRepository organizations, I18nNameRepository i18nNames,
+                                           HrmNameAssembler names, HrmTransactions transactions,
+                                           HrmTenantContext tenantContext, HrmLocaleSupport localeSupport,
+                                           HrmAuditContext audit, BusinessDateProvider dates,
+                                           HrmEventPublisher events) {
+        this.organizations = organizations;
+        this.i18nNames = i18nNames;
         this.names = names;
         this.transactions = transactions;
         this.tenantContext = tenantContext;
@@ -102,13 +106,12 @@ public class OrganizationApplicationService {
         Locale locale = localeSupport.resolveOptional(explicitLocale);
         return HrmPersistenceErrors.translate(() -> transactions.read(() -> {
             long tenantId = tenantContext.requireTenantId();
-            OrganizationMapper mapper = persistence.mapper(OrganizationMapper.class);
-            List<OrganizationPo> all = mapper.selectAllByTenant(tenantId);
-            Map<Long, OrganizationPo> byId = new LinkedHashMap<>();
-            for (OrganizationPo org : all) {
+            List<OrganizationData> all = organizations.findAll(tenantId);
+            Map<Long, OrganizationData> byId = new LinkedHashMap<>();
+            for (OrganizationData org : all) {
                 byId.put(org.getId(), org);
             }
-            OrganizationPo root = null;
+            OrganizationData root = null;
             if (rootId != null) {
                 root = byId.get(rootId);
                 if (root == null || (!includeDisabled && !isEnabled(root))) {
@@ -118,18 +121,18 @@ public class OrganizationApplicationService {
             Map<Long, Map<String, String>> nameMaps =
                     names.loadNames(tenantId, NameResourceType.ORGANIZATION, byId.keySet());
             // 按父 ID 建索引；停用节点在过滤模式下直接跳过，避免树出现断枝。
-            Map<Long, List<OrganizationPo>> childrenByParent = new HashMap<>();
-            for (OrganizationPo org : all) {
+            Map<Long, List<OrganizationData>> childrenByParent = new HashMap<>();
+            for (OrganizationData org : all) {
                 if (!includeDisabled && !isEnabled(org)) {
                     continue;
                 }
                 childrenByParent.computeIfAbsent(org.getParentId(), key -> new ArrayList<>()).add(org);
             }
-            List<OrganizationPo> roots = new ArrayList<>();
+            List<OrganizationData> roots = new ArrayList<>();
             if (root != null) {
                 roots.add(root);
             } else {
-                for (OrganizationPo org : all) {
+                for (OrganizationData org : all) {
                     if (org.getParentId() == null && (includeDisabled || isEnabled(org))) {
                         roots.add(org);
                     }
@@ -137,7 +140,7 @@ public class OrganizationApplicationService {
             }
             Set<Long> visited = new HashSet<>();
             List<OrganizationNode> result = new ArrayList<>();
-            for (OrganizationPo rootNode : roots) {
+            for (OrganizationData rootNode : roots) {
                 result.add(toNode(rootNode, childrenByParent, nameMaps, locale, visited));
             }
             return result;
@@ -155,7 +158,7 @@ public class OrganizationApplicationService {
         Locale locale = localeSupport.resolveOptional(explicitLocale);
         return HrmPersistenceErrors.translate(() -> transactions.read(() -> {
             long tenantId = tenantContext.requireTenantId();
-            OrganizationPo org = persistence.mapper(OrganizationMapper.class).selectCurrentById(tenantId, id);
+            OrganizationData org = organizations.findById(tenantId, id);
             if (org == null) {
                 throw new BizException(HrmErrorCode.ORGANIZATION_NOT_FOUND);
             }
@@ -187,25 +190,24 @@ public class OrganizationApplicationService {
         return HrmPersistenceErrors.translate(() -> transactions.execute(() -> {
             long tenantId = tenantContext.requireTenantId();
             Locale locale = localeSupport.currentLocale();
-            OrganizationMapper mapper = persistence.mapper(OrganizationMapper.class);
             // 组织树写操作先锁租户全部组织行，统一加锁顺序防止树结构并发变化。
-            List<OrganizationPo> locked = mapper.selectAllForUpdate(tenantId);
+            List<OrganizationData> locked = organizations.lockAll(tenantId);
             Map<Long, Long> parentById = parentMap(locked);
-            Map<Long, OrganizationPo> byId = byId(locked);
+            Map<Long, OrganizationData> byId = byId(locked);
             if (request.parentId() != null) {
-                OrganizationPo parent = byId.get(request.parentId());
+                OrganizationData parent = byId.get(request.parentId());
                 if (parent == null || !isEnabled(parent)) {
                     throw new BizException(HrmErrorCode.ORGANIZATION_PARENT_DISABLED);
                 }
             }
             // 编码在租户内仅比较不区分大小写，命中直接报已存在。
-            for (OrganizationPo existing : locked) {
+            for (OrganizationData existing : locked) {
                 if (existing.getCode().equalsIgnoreCase(code)) {
                     throw new BizException(HrmErrorCode.ORGANIZATION_CODE_EXISTS);
                 }
             }
             // 写入组织主行并以其自增 ID 写入多语言名称，再在同一事务内发布 created 事件。
-            OrganizationPo po = new OrganizationPo();
+            OrganizationData po = new OrganizationData();
             po.setTenantId(tenantId);
             po.setParentId(request.parentId());
             po.setOrgType(request.orgType().name());
@@ -213,7 +215,7 @@ public class OrganizationApplicationService {
             po.setStatus(EnableStatus.ENABLED.name());
             po.setSortOrder(sortOrder);
             try {
-                mapper.insert(po);
+                po = organizations.insert(po);
             } catch (DuplicateKeyException ex) {
                 throw new BizException(HrmErrorCode.ORGANIZATION_CODE_EXISTS);
             }
@@ -242,20 +244,18 @@ public class OrganizationApplicationService {
         return HrmPersistenceErrors.translate(() -> transactions.execute(() -> {
             long tenantId = tenantContext.requireTenantId();
             Locale locale = localeSupport.currentLocale();
-            OrganizationMapper mapper = persistence.mapper(OrganizationMapper.class);
-            I18nNameMapper nameMapper = persistence.mapper(I18nNameMapper.class);
             // 锁租户全部组织行；先加载当前名称映射，便于比较语言项是否实际变化。
-            List<OrganizationPo> locked = mapper.selectAllForUpdate(tenantId);
-            OrganizationPo org = byId(locked).get(id);
+            List<OrganizationData> locked = organizations.lockAll(tenantId);
+            OrganizationData org = byId(locked).get(id);
             if (org == null) {
                 throw new BizException(HrmErrorCode.ORGANIZATION_NOT_FOUND);
             }
             requireVersion(request.version(), org);
-            List<I18nNamePo> existingRows = nameMapper.selectByResource(
+            List<I18nNameData> existingRows = i18nNames.findByResource(
                     tenantId, NameResourceType.ORGANIZATION.name(), id);
             Map<String, String> currentNames = new LinkedHashMap<>();
-            Map<String, I18nNamePo> rowsByLocale = new HashMap<>();
-            for (I18nNamePo row : existingRows) {
+            Map<String, I18nNameData> rowsByLocale = new HashMap<>();
+            for (I18nNameData row : existingRows) {
                 currentNames.put(row.getLocale(), row.getName());
                 rowsByLocale.put(row.getLocale(), row);
             }
@@ -271,7 +271,7 @@ public class OrganizationApplicationService {
             if (!changed) {
                 return toView(org, currentNames, locale);
             }
-            int updated = mapper.updateBasic(tenantId, id, request.version(), newSortOrder, actorId, now, null);
+            int updated = organizations.updateBasic(tenantId, id, request.version(), newSortOrder, actorId, now);
             if (updated != 1) {
                 throw new BizException(HrmErrorCode.PERSISTENCE_CONCURRENT_CONFLICT);
             }
@@ -298,17 +298,16 @@ public class OrganizationApplicationService {
         return HrmPersistenceErrors.translate(() -> transactions.execute(() -> {
             long tenantId = tenantContext.requireTenantId();
             Locale locale = localeSupport.currentLocale();
-            OrganizationMapper mapper = persistence.mapper(OrganizationMapper.class);
             // 移动同样锁租户全部组织行，并在内存映射上做环检测。
-            List<OrganizationPo> locked = mapper.selectAllForUpdate(tenantId);
-            Map<Long, OrganizationPo> byId = byId(locked);
-            OrganizationPo org = byId.get(id);
+            List<OrganizationData> locked = organizations.lockAll(tenantId);
+            Map<Long, OrganizationData> byId = byId(locked);
+            OrganizationData org = byId.get(id);
             if (org == null) {
                 throw new BizException(HrmErrorCode.ORGANIZATION_NOT_FOUND);
             }
             requireVersion(request.version(), org);
             if (request.targetParentId() != null) {
-                OrganizationPo targetParent = byId.get(request.targetParentId());
+                OrganizationData targetParent = byId.get(request.targetParentId());
                 if (targetParent == null || !isEnabled(targetParent)) {
                     throw new BizException(HrmErrorCode.ORGANIZATION_PARENT_DISABLED);
                 }
@@ -324,8 +323,8 @@ public class OrganizationApplicationService {
             }
             long actorId = audit.requireActorId();
             Instant now = audit.now();
-            int updated = mapper.updateMove(tenantId, id, request.version(), request.targetParentId(),
-                    newSortOrder, actorId, now, null);
+            int updated = organizations.updateMove(tenantId, id, request.version(), request.targetParentId(),
+                    newSortOrder, actorId, now);
             if (updated != 1) {
                 throw new BizException(HrmErrorCode.PERSISTENCE_CONCURRENT_CONFLICT);
             }
@@ -351,11 +350,10 @@ public class OrganizationApplicationService {
         return HrmPersistenceErrors.translate(() -> transactions.execute(() -> {
             long tenantId = tenantContext.requireTenantId();
             Locale locale = localeSupport.currentLocale();
-            OrganizationMapper mapper = persistence.mapper(OrganizationMapper.class);
             // 启停用与组织树写操作共用全量加锁，保证对子树/引用的检查稳定。
-            List<OrganizationPo> locked = mapper.selectAllForUpdate(tenantId);
-            Map<Long, OrganizationPo> byId = byId(locked);
-            OrganizationPo org = byId.get(id);
+            List<OrganizationData> locked = organizations.lockAll(tenantId);
+            Map<Long, OrganizationData> byId = byId(locked);
+            OrganizationData org = byId.get(id);
             if (org == null) {
                 throw new BizException(HrmErrorCode.ORGANIZATION_NOT_FOUND);
             }
@@ -370,7 +368,7 @@ public class OrganizationApplicationService {
             if (enable) {
                 // 启用前要求其上级处于启用状态，避免启用后挂在停用父节点下。
                 if (org.getParentId() != null) {
-                    OrganizationPo parent = byId.get(org.getParentId());
+                    OrganizationData parent = byId.get(org.getParentId());
                     if (parent == null || !isEnabled(parent)) {
                         throw new BizException(HrmErrorCode.ORGANIZATION_PARENT_DISABLED);
                     }
@@ -381,21 +379,21 @@ public class OrganizationApplicationService {
                 Set<Long> subtree = new HashSet<>(OrganizationTreePolicy.collectSubtree(id, parentById));
                 subtree.remove(id);
                 for (Long descendantId : subtree) {
-                    OrganizationPo descendant = byId.get(descendantId);
+                    OrganizationData descendant = byId.get(descendantId);
                     if (descendant != null && isEnabled(descendant)) {
                         throw new BizException(HrmErrorCode.ORGANIZATION_HAS_REFERENCES);
                     }
                 }
                 LocalDate today = dates.today();
-                if (mapper.countEnabledPositions(tenantId, id) > 0
-                        || mapper.countEffectiveAssignments(tenantId, id, today) > 0
-                        || mapper.countActiveLegalEntityEmployments(tenantId, id) > 0) {
+                if (organizations.countEnabledPositions(tenantId, id) > 0
+                        || organizations.countEffectiveAssignments(tenantId, id, today) > 0
+                        || organizations.countActiveLegalEntityEmployments(tenantId, id) > 0) {
                     throw new BizException(HrmErrorCode.ORGANIZATION_HAS_REFERENCES);
                 }
             }
             long actorId = audit.requireActorId();
             Instant now = audit.now();
-            int updated = mapper.updateStatus(tenantId, id, request.version(), targetStatus, actorId, now, null);
+            int updated = organizations.updateStatus(tenantId, id, request.version(), targetStatus, actorId, now);
             if (updated != 1) {
                 throw new BizException(HrmErrorCode.PERSISTENCE_CONCURRENT_CONFLICT);
             }
@@ -418,11 +416,11 @@ public class OrganizationApplicationService {
      * @param visited 已访问节点集合
      * @return 当前组织及其子树节点
      */
-    private OrganizationNode toNode(OrganizationPo po, Map<Long, List<OrganizationPo>> childrenByParent,
+    private OrganizationNode toNode(OrganizationData po, Map<Long, List<OrganizationData>> childrenByParent,
                                     Map<Long, Map<String, String>> nameMaps, Locale locale, Set<Long> visited) {
         visited.add(po.getId());
         List<OrganizationNode> childNodes = new ArrayList<>();
-        for (OrganizationPo child : childrenByParent.getOrDefault(po.getId(), List.of())) {
+        for (OrganizationData child : childrenByParent.getOrDefault(po.getId(), List.of())) {
             if (!visited.contains(child.getId())) {
                 childNodes.add(toNode(child, childrenByParent, nameMaps, locale, visited));
             }
@@ -443,7 +441,7 @@ public class OrganizationApplicationService {
      * @param locale 请求 Locale
      * @return 组织详情视图
      */
-    private OrganizationView toView(OrganizationPo po, Map<String, String> orgNames, Locale locale) {
+    private OrganizationView toView(OrganizationData po, Map<String, String> orgNames, Locale locale) {
         return new OrganizationView(po.getId(), po.getCode(), po.getParentId(),
                 OrganizationType.valueOf(po.getOrgType()), EnableStatus.valueOf(po.getStatus()),
                 po.getSortOrder(), safeVersion(po), orgNames,
@@ -463,16 +461,15 @@ public class OrganizationApplicationService {
      */
     private void insertNames(long tenantId, NameResourceType resourceType, long resourceId,
                              Map<String, String> nameMap) {
-        I18nNameMapper nameMapper = persistence.mapper(I18nNameMapper.class);
         for (Map.Entry<String, String> entry : nameMap.entrySet()) {
-            I18nNamePo row = new I18nNamePo();
+            I18nNameData row = new I18nNameData();
             row.setTenantId(tenantId);
             row.setResourceType(resourceType.name());
             row.setResourceId(resourceId);
             row.setLocale(entry.getKey());
             row.setName(entry.getValue());
             try {
-                nameMapper.insert(row);
+                i18nNames.insert(row);
             } catch (DuplicateKeyException ex) {
                 throw new BizException(HrmErrorCode.PERSISTENCE_CONCURRENT_CONFLICT);
             }
@@ -494,30 +491,29 @@ public class OrganizationApplicationService {
      */
     private boolean applyNameChanges(long tenantId, NameResourceType resourceType, long resourceId,
                                      Map<String, String> normalizedNames, Map<String, String> currentNames,
-                                     Map<String, I18nNamePo> rowsByLocale, long actorId, Instant now) {
-        I18nNameMapper nameMapper = persistence.mapper(I18nNameMapper.class);
+                                     Map<String, I18nNameData> rowsByLocale, long actorId, Instant now) {
         boolean changed = false;
         for (Map.Entry<String, String> entry : normalizedNames.entrySet()) {
             String locale = entry.getKey();
             if (entry.getValue().equals(currentNames.get(locale))) {
                 continue;
             }
-            I18nNamePo existing = rowsByLocale.get(locale);
+            I18nNameData existing = rowsByLocale.get(locale);
             if (existing != null) {
-                int updated = nameMapper.updateName(tenantId, existing.getId(), entry.getValue(), actorId, now, null);
+                int updated = i18nNames.updateName(tenantId, existing.getId(), entry.getValue(), actorId, now);
                 if (updated != 1) {
                     throw new BizException(HrmErrorCode.PERSISTENCE_CONCURRENT_CONFLICT);
                 }
                 currentNames.put(locale, entry.getValue());
             } else {
-                I18nNamePo row = new I18nNamePo();
+                I18nNameData row = new I18nNameData();
                 row.setTenantId(tenantId);
                 row.setResourceType(resourceType.name());
                 row.setResourceId(resourceId);
                 row.setLocale(locale);
                 row.setName(entry.getValue());
                 try {
-                    nameMapper.insert(row);
+                    row = i18nNames.insert(row);
                 } catch (DuplicateKeyException ex) {
                     throw new BizException(HrmErrorCode.PERSISTENCE_CONCURRENT_CONFLICT);
                 }
@@ -538,7 +534,7 @@ public class OrganizationApplicationService {
      * @param currentNames 当前 locale→name 映射
      * @param occurredAt 事件发生时刻
      */
-    private void publishEvent(long tenantId, String eventType, OrganizationPo po,
+    private void publishEvent(long tenantId, String eventType, OrganizationData po,
                               Map<String, String> currentNames, Instant occurredAt) {
         OrganizationSnapshot snapshot = new OrganizationSnapshot(po.getId(), po.getCode(), po.getParentId(),
                 OrganizationType.valueOf(po.getOrgType()), EnableStatus.valueOf(po.getStatus()),
@@ -552,9 +548,9 @@ public class OrganizationApplicationService {
      * @param orgs 组织列表
      * @return 按 ID 索引的组织映射
      */
-    private static Map<Long, OrganizationPo> byId(List<OrganizationPo> orgs) {
-        Map<Long, OrganizationPo> map = new LinkedHashMap<>();
-        for (OrganizationPo org : orgs) {
+    private static Map<Long, OrganizationData> byId(List<OrganizationData> orgs) {
+        Map<Long, OrganizationData> map = new LinkedHashMap<>();
+        for (OrganizationData org : orgs) {
             map.put(org.getId(), org);
         }
         return map;
@@ -566,16 +562,16 @@ public class OrganizationApplicationService {
      * @param orgs 组织列表
      * @return 子 ID→父 ID 映射，根节点父 ID 为 null
      */
-    private static Map<Long, Long> parentMap(List<OrganizationPo> orgs) {
+    private static Map<Long, Long> parentMap(List<OrganizationData> orgs) {
         Map<Long, Long> map = new HashMap<>();
-        for (OrganizationPo org : orgs) {
+        for (OrganizationData org : orgs) {
             map.put(org.getId(), org.getParentId());
         }
         return map;
     }
 
     /** 判断组织状态是否为启用。 */
-    private static boolean isEnabled(OrganizationPo org) {
+    private static boolean isEnabled(OrganizationData org) {
         return EnableStatus.ENABLED.name().equals(org.getStatus());
     }
 
@@ -585,7 +581,7 @@ public class OrganizationApplicationService {
      * @param org 组织持久化对象
      * @return 版本号
      */
-    private static int safeVersion(OrganizationPo org) {
+    private static int safeVersion(OrganizationData org) {
         return org.getVersion() == null ? 0 : org.getVersion();
     }
 
@@ -595,7 +591,7 @@ public class OrganizationApplicationService {
      * @param requested 请求携带的版本号
      * @param org 组织持久化对象
      */
-    private static void requireVersion(Integer requested, OrganizationPo org) {
+    private static void requireVersion(Integer requested, OrganizationData org) {
         if (requested == null) {
             throw new BizException(HrmErrorCode.REQUEST_INVALID);
         }
@@ -612,7 +608,7 @@ public class OrganizationApplicationService {
      * @param actorId 可信操作者 ID
      * @param now 更新时刻
      */
-    private static void applyOrgUpdate(OrganizationPo org, int sortOrder, long actorId, Instant now) {
+    private static void applyOrgUpdate(OrganizationData org, int sortOrder, long actorId, Instant now) {
         org.setSortOrder(sortOrder);
         org.setVersion(nextVersion(org));
         org.setUpdaterId(actorId);
@@ -625,7 +621,7 @@ public class OrganizationApplicationService {
      * @param org 组织持久化对象
      * @return 当前版本号加 1
      */
-    private static int nextVersion(OrganizationPo org) {
+    private static int nextVersion(OrganizationData org) {
         return safeVersion(org) + 1;
     }
 }

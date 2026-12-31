@@ -6,23 +6,20 @@ import com.snail.erp.common.api.notify.MessageRef;
 import com.snail.erp.common.api.notify.SendNotificationCommand;
 import com.snail.erp.common.api.notify.SendNotificationResult;
 import com.snail.erp.common.application.notify.TemplateRenderer.RenderedTemplate;
+import com.snail.erp.common.application.notify.model.NotifyDeliveryData;
+import com.snail.erp.common.application.notify.model.NotifyMessageData;
+import com.snail.erp.common.application.notify.model.NotifyTemplateData;
+import com.snail.erp.common.application.notify.model.NotifyTemplateI18nData;
+import com.snail.erp.common.application.notify.model.NotifyTemplateVersionData;
+import com.snail.erp.common.application.repository.NotifyDeliveryRepository;
+import com.snail.erp.common.application.repository.NotifyMessageRepository;
+import com.snail.erp.common.application.repository.NotifyPreferenceRepository;
+import com.snail.erp.common.application.repository.NotifyTemplateRepository;
 import com.snail.erp.common.config.CommonContext;
-import com.snail.erp.common.config.CommonPersistence;
 import com.snail.erp.common.config.CommonProperties;
 import com.snail.erp.common.config.CommonTransactions;
 import com.snail.erp.common.infrastructure.event.CommonEventPublisher;
 import com.snail.erp.common.infrastructure.event.CommonEventTypes;
-import com.snail.erp.common.infrastructure.persistence.mapper.notify.NotifyDeliveryMapper;
-import com.snail.erp.common.infrastructure.persistence.mapper.notify.NotifyMessageMapper;
-import com.snail.erp.common.infrastructure.persistence.mapper.notify.NotifyPreferenceMapper;
-import com.snail.erp.common.infrastructure.persistence.mapper.notify.NotifyTemplateI18nMapper;
-import com.snail.erp.common.infrastructure.persistence.mapper.notify.NotifyTemplateMapper;
-import com.snail.erp.common.infrastructure.persistence.mapper.notify.NotifyTemplateVersionMapper;
-import com.snail.erp.common.infrastructure.persistence.po.notify.NotifyDeliveryPo;
-import com.snail.erp.common.infrastructure.persistence.po.notify.NotifyMessagePo;
-import com.snail.erp.common.infrastructure.persistence.po.notify.NotifyTemplateI18nPo;
-import com.snail.erp.common.infrastructure.persistence.po.notify.NotifyTemplatePo;
-import com.snail.erp.common.infrastructure.persistence.po.notify.NotifyTemplateVersionPo;
 import com.snail.platform.framework.core.error.BizException;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -63,8 +60,14 @@ public class NotificationApplicationService {
     /** 幂等键最大长度。 */
     private static final int MAX_DEDUPE_LENGTH = 128;
 
-    /** 持久化入口。 */
-    private final CommonPersistence persistence;
+    /** 模板持久化仓库。 */
+    private final NotifyTemplateRepository templateRepository;
+    /** 消息持久化仓库。 */
+    private final NotifyMessageRepository messageRepository;
+    /** 投递持久化仓库。 */
+    private final NotifyDeliveryRepository deliveryRepository;
+    /** 偏好持久化仓库。 */
+    private final NotifyPreferenceRepository preferenceRepository;
     /** 模块事务模板。 */
     private final CommonTransactions transactions;
     /** 可信上下文。 */
@@ -81,7 +84,10 @@ public class NotificationApplicationService {
     /**
      * 创建通知发送应用服务。
      *
-     * @param persistence 持久化入口
+     * @param templateRepository 模板持久化仓库
+     * @param messageRepository 消息持久化仓库
+     * @param deliveryRepository 投递持久化仓库
+     * @param preferenceRepository 偏好持久化仓库
      * @param transactions 模块事务模板
      * @param context 可信上下文
      * @param properties 配置属性
@@ -89,11 +95,18 @@ public class NotificationApplicationService {
      * @param linkValidator 链接校验器
      * @param eventPublisher 事件发布适配器
      */
-    public NotificationApplicationService(CommonPersistence persistence, CommonTransactions transactions,
+    public NotificationApplicationService(NotifyTemplateRepository templateRepository,
+                                          NotifyMessageRepository messageRepository,
+                                          NotifyDeliveryRepository deliveryRepository,
+                                          NotifyPreferenceRepository preferenceRepository,
+                                          CommonTransactions transactions,
                                           CommonContext context, CommonProperties properties,
                                           TemplateRenderer renderer, NotifyLinkValidator linkValidator,
                                           CommonEventPublisher eventPublisher) {
-        this.persistence = persistence;
+        this.templateRepository = templateRepository;
+        this.messageRepository = messageRepository;
+        this.deliveryRepository = deliveryRepository;
+        this.preferenceRepository = preferenceRepository;
         this.transactions = transactions;
         this.context = context;
         this.properties = properties;
@@ -153,19 +166,19 @@ public class NotificationApplicationService {
         }
 
         // 1. 模板头启用且 active_version 指向 PUBLISHED 版本
-        NotifyTemplatePo template = templateMapper().selectByCodeAndChannel(tenantId, templateCode, channel);
+        NotifyTemplateData template = templateRepository.selectByCodeAndChannel(tenantId, templateCode, channel);
         if (template == null) {
             throw new BizException(CommonErrorCode.COMMON_NOTIFY_TEMPLATE_NOT_FOUND);
         }
         if (!TEMPLATE_ENABLED.equals(template.status) || template.activeVersion == null) {
             throw new BizException(CommonErrorCode.COMMON_NOTIFY_TEMPLATE_NOT_ACTIVE);
         }
-        NotifyTemplateVersionPo version = versionMapper().selectByTemplateAndNo(tenantId, template.id,
+        NotifyTemplateVersionData version = templateRepository.selectVersionByTemplateAndNo(tenantId, template.id,
                 template.activeVersion);
         if (version == null || !VERSION_PUBLISHED.equals(version.status)) {
             throw new BizException(CommonErrorCode.COMMON_NOTIFY_TEMPLATE_NOT_ACTIVE);
         }
-        List<NotifyTemplateI18nPo> contents = i18nMapper().selectByVersion(tenantId, version.id);
+        List<NotifyTemplateI18nData> contents = templateRepository.listI18nByVersion(tenantId, version.id);
         List<String> availableLocales = contents.stream().map(c -> c.locale).toList();
         String requestedLocale = NotifyLocaleSupport.resolveRequestLocale(command.locale(), cfg);
         String contentLocale = NotifyLocaleSupport.resolveContentLocale(availableLocales, requestedLocale,
@@ -174,12 +187,12 @@ public class NotificationApplicationService {
             throw new BizException(com.snail.platform.framework.core.error.CommonErrorCode.VALIDATION_ERROR,
                     "locale");
         }
-        NotifyTemplateI18nPo content = contents.stream()
+        NotifyTemplateI18nData content = contents.stream()
                 .filter(c -> c.locale.equalsIgnoreCase(contentLocale)).findFirst().orElseThrow();
 
         // 2. 幂等查重：命中已有消息直接返回其状态，不重渲染、不重复创建投递
         if (dedupeKey != null) {
-            NotifyMessagePo existing = messageMapper().selectByDedupe(tenantId, channel, dedupeKey,
+            NotifyMessageData existing = messageRepository.selectByDedupe(tenantId, channel, dedupeKey,
                     content.locale);
             if (existing != null) {
                 return new SendNotificationResult(List.of(new MessageRef(existing.id, existing.channel,
@@ -209,14 +222,14 @@ public class NotificationApplicationService {
         return transactions.execute(() -> {
             // 事务内再次查重，配合唯一键兜底并发的重复请求
             if (finalDedupeKey != null) {
-                NotifyMessagePo existing = messageMapper().selectByDedupe(tenantId, channel, finalDedupeKey,
+                NotifyMessageData existing = messageRepository.selectByDedupe(tenantId, channel, finalDedupeKey,
                         content.locale);
                 if (existing != null) {
                     return new SendNotificationResult(List.of(new MessageRef(existing.id, existing.channel,
                             existing.locale, existing.status)));
                 }
             }
-            NotifyMessagePo message = new NotifyMessagePo();
+            NotifyMessageData message = new NotifyMessageData();
             message.tenantId = tenantId;
             message.templateCode = template.templateCode;
             message.templateVersion = version.versionNo;
@@ -240,11 +253,11 @@ public class NotificationApplicationService {
             message.updateTime = now;
             message.version = 0;
             try {
-                messageMapper().insert(message);
+                messageRepository.insertMessage(message);
             } catch (DuplicateKeyException ex) {
                 // 并发同幂等键：回查已创建消息并返回其真实状态
                 if (finalDedupeKey != null) {
-                    NotifyMessagePo existing = messageMapper().selectByDedupe(tenantId, channel, finalDedupeKey,
+                    NotifyMessageData existing = messageRepository.selectByDedupe(tenantId, channel, finalDedupeKey,
                             content.locale);
                     if (existing != null) {
                         return new SendNotificationResult(List.of(new MessageRef(existing.id, existing.channel,
@@ -254,7 +267,7 @@ public class NotificationApplicationService {
                 throw ex;
             }
             for (Long recipientUserId : effectiveRecipients) {
-                NotifyDeliveryPo delivery = new NotifyDeliveryPo();
+                NotifyDeliveryData delivery = new NotifyDeliveryData();
                 delivery.tenantId = tenantId;
                 delivery.messageId = message.id;
                 delivery.recipientUserId = recipientUserId;
@@ -264,7 +277,7 @@ public class NotificationApplicationService {
                 delivery.createTime = now;
                 delivery.updateTime = now;
                 delivery.version = 0;
-                deliveryMapper().insert(delivery);
+                deliveryRepository.insertDelivery(delivery);
             }
             // 立即发送才发布分发事件；定时消息由调度器到点置 PENDING 后再发布
             if (!scheduled) {
@@ -329,42 +342,12 @@ public class NotificationApplicationService {
         if (MANDATORY_CATEGORIES.contains(category)) {
             return recipients;
         }
-        List<Long> disabled = preferenceMapper().selectDisabledUserIds(tenantId,
+        List<Long> disabled = preferenceRepository.selectDisabledUserIds(tenantId,
                 category == null ? "" : category.toUpperCase(Locale.ROOT));
         if (disabled == null || disabled.isEmpty()) {
             return recipients;
         }
         Set<Long> disabledSet = new HashSet<>(disabled);
         return recipients.stream().filter(id -> !disabledSet.contains(id)).toList();
-    }
-
-    /** @return 模板头 Mapper */
-    private NotifyTemplateMapper templateMapper() {
-        return persistence.mapper(NotifyTemplateMapper.class);
-    }
-
-    /** @return 模板版本 Mapper */
-    private NotifyTemplateVersionMapper versionMapper() {
-        return persistence.mapper(NotifyTemplateVersionMapper.class);
-    }
-
-    /** @return 模板多语言 Mapper */
-    private NotifyTemplateI18nMapper i18nMapper() {
-        return persistence.mapper(NotifyTemplateI18nMapper.class);
-    }
-
-    /** @return 通知消息 Mapper */
-    private NotifyMessageMapper messageMapper() {
-        return persistence.mapper(NotifyMessageMapper.class);
-    }
-
-    /** @return 通知投递 Mapper */
-    private NotifyDeliveryMapper deliveryMapper() {
-        return persistence.mapper(NotifyDeliveryMapper.class);
-    }
-
-    /** @return 用户通知偏好 Mapper */
-    private NotifyPreferenceMapper preferenceMapper() {
-        return persistence.mapper(NotifyPreferenceMapper.class);
     }
 }

@@ -1,15 +1,14 @@
 package com.snail.erp.common.application.notify;
 
+import com.snail.erp.common.application.notify.model.NotifyDeliveryData;
+import com.snail.erp.common.application.notify.model.NotifyInboxData;
+import com.snail.erp.common.application.notify.model.NotifyMessageData;
+import com.snail.erp.common.application.repository.NotifyDeliveryRepository;
+import com.snail.erp.common.application.repository.NotifyInboxRepository;
+import com.snail.erp.common.application.repository.NotifyMessageRepository;
 import com.snail.erp.common.config.CommonContext;
-import com.snail.erp.common.config.CommonPersistence;
 import com.snail.erp.common.config.CommonProperties;
 import com.snail.erp.common.config.CommonTransactions;
-import com.snail.erp.common.infrastructure.persistence.mapper.notify.NotifyDeliveryMapper;
-import com.snail.erp.common.infrastructure.persistence.mapper.notify.NotifyInboxMapper;
-import com.snail.erp.common.infrastructure.persistence.mapper.notify.NotifyMessageMapper;
-import com.snail.erp.common.infrastructure.persistence.po.notify.NotifyDeliveryPo;
-import com.snail.erp.common.infrastructure.persistence.po.notify.NotifyInboxPo;
-import com.snail.erp.common.infrastructure.persistence.po.notify.NotifyMessagePo;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
@@ -56,8 +55,12 @@ public class NotificationDispatchService {
     /** 失败摘要最大长度。 */
     private static final int MAX_ERROR_LENGTH = 200;
 
-    /** 持久化入口。 */
-    private final CommonPersistence persistence;
+    /** 消息持久化仓库。 */
+    private final NotifyMessageRepository messageRepository;
+    /** 投递持久化仓库。 */
+    private final NotifyDeliveryRepository deliveryRepository;
+    /** 收件箱持久化仓库。 */
+    private final NotifyInboxRepository inboxRepository;
     /** 模块事务模板。 */
     private final CommonTransactions transactions;
     /** 可信上下文。 */
@@ -68,14 +71,21 @@ public class NotificationDispatchService {
     /**
      * 创建分发服务。
      *
-     * @param persistence 持久化入口
+     * @param messageRepository 消息持久化仓库
+     * @param deliveryRepository 投递持久化仓库
+     * @param inboxRepository 收件箱持久化仓库
      * @param transactions 模块事务模板
      * @param context 可信上下文
      * @param properties 配置属性
      */
-    public NotificationDispatchService(CommonPersistence persistence, CommonTransactions transactions,
+    public NotificationDispatchService(NotifyMessageRepository messageRepository,
+                                       NotifyDeliveryRepository deliveryRepository,
+                                       NotifyInboxRepository inboxRepository,
+                                       CommonTransactions transactions,
                                        CommonContext context, CommonProperties properties) {
-        this.persistence = persistence;
+        this.messageRepository = messageRepository;
+        this.deliveryRepository = deliveryRepository;
+        this.inboxRepository = inboxRepository;
         this.transactions = transactions;
         this.context = context;
         this.properties = properties;
@@ -90,7 +100,7 @@ public class NotificationDispatchService {
         long tenantId = context.requireTenantId();
         Instant now = context.now();
         transactions.execute(() -> {
-            NotifyMessagePo message = messageMapper().selectByIdAndTenant(tenantId, messageId);
+            NotifyMessageData message = messageRepository.selectByIdAndTenant(tenantId, messageId);
             if (message == null) {
                 LOGGER.warn("notify dispatch skipped: message not found, messageId={}", messageId);
                 return null;
@@ -102,8 +112,8 @@ public class NotificationDispatchService {
                 // 未到计划时间的消息不应被分发（事件早到或人工触发时直接跳过）
                 return null;
             }
-            List<NotifyDeliveryPo> deliveries = deliveryMapper().selectDispatchable(tenantId, messageId, now);
-            for (NotifyDeliveryPo delivery : deliveries) {
+            List<NotifyDeliveryData> deliveries = deliveryRepository.selectDispatchable(tenantId, messageId, now);
+            for (NotifyDeliveryData delivery : deliveries) {
                 deliverOne(tenantId, message, delivery, now);
             }
             aggregateMessageStatus(tenantId, messageId, now);
@@ -119,8 +129,8 @@ public class NotificationDispatchService {
      * @param delivery 待分发投递
      * @param now 当前时刻
      */
-    private void deliverOne(long tenantId, NotifyMessagePo message, NotifyDeliveryPo delivery, Instant now) {
-        int claimed = deliveryMapper().casToSending(tenantId, delivery.id, delivery.status, delivery.version, now);
+    private void deliverOne(long tenantId, NotifyMessageData message, NotifyDeliveryData delivery, Instant now) {
+        int claimed = deliveryRepository.casToSending(tenantId, delivery.id, delivery.status, delivery.version, now);
         if (claimed == 0) {
             // 已被其他消费者/并发事件抢占，跳过避免重复入箱
             return;
@@ -129,7 +139,7 @@ public class NotificationDispatchService {
             if (CHANNEL_IN_APP.equals(delivery.channel)) {
                 deliverInApp(tenantId, message, delivery.recipientUserId, now);
             }
-            deliveryMapper().markSent(tenantId, delivery.id, now);
+            deliveryRepository.markSent(tenantId, delivery.id, now);
         } catch (RuntimeException ex) {
             // 失败隔离：记录脱敏摘要并置 RETRY_WAIT 或 DEAD，不影响该消息其他收件人
             int attempts = (delivery.attemptCount == null ? 0 : delivery.attemptCount) + 1;
@@ -137,7 +147,7 @@ public class NotificationDispatchService {
             boolean dead = attempts >= maxAttempts;
             Instant nextRetryAt = dead ? null : now.plus(retryBackoff(attempts));
             String error = summarizeError(ex);
-            deliveryMapper().markFailed(tenantId, delivery.id, dead ? DELIVERY_DEAD : "RETRY_WAIT",
+            deliveryRepository.markFailed(tenantId, delivery.id, dead ? DELIVERY_DEAD : "RETRY_WAIT",
                     nextRetryAt, error, now);
             LOGGER.warn("notify delivery failed, deliveryId={} attempt={} dead={} error={}", delivery.id, attempts,
                     dead, error);
@@ -152,19 +162,19 @@ public class NotificationDispatchService {
      * @param recipientUserId 收件用户 ID
      * @param now 当前时刻
      */
-    private void deliverInApp(long tenantId, NotifyMessagePo message, Long recipientUserId, Instant now) {
-        NotifyInboxPo existing = inboxMapper().selectByMessageAndUser(tenantId, message.id, recipientUserId);
+    private void deliverInApp(long tenantId, NotifyMessageData message, Long recipientUserId, Instant now) {
+        NotifyInboxData existing = inboxRepository.selectByMessageAndUser(tenantId, message.id, recipientUserId);
         if (existing != null) {
             return;
         }
-        NotifyInboxPo inbox = new NotifyInboxPo();
+        NotifyInboxData inbox = new NotifyInboxData();
         inbox.tenantId = tenantId;
         inbox.messageId = message.id;
         inbox.recipientUserId = recipientUserId;
         inbox.createTime = now;
         inbox.updateTime = now;
         try {
-            inboxMapper().insert(inbox);
+            inboxRepository.insertInbox(inbox);
         } catch (DuplicateKeyException ex) {
             // 并发/重复事件导致唯一键冲突：视为已入箱，保持幂等
             LOGGER.debug("notify inbox already exists, messageId={} userId={}", message.id, recipientUserId);
@@ -179,14 +189,14 @@ public class NotificationDispatchService {
      * @param now 当前时刻
      */
     private void aggregateMessageStatus(long tenantId, long messageId, Instant now) {
-        long total = deliveryMapper().countByMessage(tenantId, messageId);
+        long total = deliveryRepository.countByMessage(tenantId, messageId);
         if (total == 0) {
             return;
         }
-        long sent = deliveryMapper().countByMessageAndStatus(tenantId, messageId, DELIVERY_SENT);
-        long dead = deliveryMapper().countByMessageAndStatus(tenantId, messageId, DELIVERY_DEAD);
-        long failed = deliveryMapper().countByMessageAndStatus(tenantId, messageId, DELIVERY_FAILED);
-        long cancelled = deliveryMapper().countByMessageAndStatus(tenantId, messageId, DELIVERY_CANCELLED);
+        long sent = deliveryRepository.countByMessageAndStatus(tenantId, messageId, DELIVERY_SENT);
+        long dead = deliveryRepository.countByMessageAndStatus(tenantId, messageId, DELIVERY_DEAD);
+        long failed = deliveryRepository.countByMessageAndStatus(tenantId, messageId, DELIVERY_FAILED);
+        long cancelled = deliveryRepository.countByMessageAndStatus(tenantId, messageId, DELIVERY_CANCELLED);
         String target;
         if (sent == total) {
             target = MSG_SENT;
@@ -197,9 +207,9 @@ public class NotificationDispatchService {
         } else {
             target = MSG_PENDING;
         }
-        NotifyMessagePo message = messageMapper().selectByIdAndTenant(tenantId, messageId);
+        NotifyMessageData message = messageRepository.selectByIdAndTenant(tenantId, messageId);
         if (message != null && !target.equals(message.status)) {
-            messageMapper().updateStatus(tenantId, messageId, target, now);
+            messageRepository.updateStatus(tenantId, messageId, target, now);
         }
     }
 
@@ -240,20 +250,5 @@ public class NotificationDispatchService {
      */
     public boolean isInApp(String channel) {
         return channel != null && CHANNEL_IN_APP.equals(channel.toUpperCase(Locale.ROOT));
-    }
-
-    /** @return 通知消息 Mapper */
-    private NotifyMessageMapper messageMapper() {
-        return persistence.mapper(NotifyMessageMapper.class);
-    }
-
-    /** @return 通知投递 Mapper */
-    private NotifyDeliveryMapper deliveryMapper() {
-        return persistence.mapper(NotifyDeliveryMapper.class);
-    }
-
-    /** @return 收件箱 Mapper */
-    private NotifyInboxMapper inboxMapper() {
-        return persistence.mapper(NotifyInboxMapper.class);
     }
 }

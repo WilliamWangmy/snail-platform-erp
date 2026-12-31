@@ -15,6 +15,7 @@
     <description>通用支撑服务（编号/文件/通知）</description>
     <modules>
         <module>snail-erp-common-api</module>
+        <module>snail-erp-common-client</module>
         <module>snail-erp-common-core</module>
         <module>snail-erp-common-starter</module>
     </modules>

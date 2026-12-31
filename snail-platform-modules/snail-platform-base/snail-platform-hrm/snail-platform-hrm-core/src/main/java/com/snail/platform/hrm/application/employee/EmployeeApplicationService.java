@@ -1,9 +1,7 @@
 package com.snail.platform.hrm.application.employee;
 
 import com.snail.platform.framework.core.error.BizException;
-import com.snail.platform.framework.core.query.PageQuery;
 import com.snail.platform.framework.core.response.PageResult;
-import com.snail.platform.framework.data.mybatis.PageAssembler;
 import com.snail.platform.framework.i18n.I18nMessageResolver;
 import com.snail.platform.hrm.api.dto.employee.AssignmentView;
 import com.snail.platform.hrm.api.dto.change.ChangeQuery;
@@ -24,6 +22,19 @@ import com.snail.platform.hrm.api.error.HrmErrorCode;
 import com.snail.platform.hrm.api.event.employee.EmployeeBasicSnapshot;
 import com.snail.platform.hrm.api.event.HrmEventTypes;
 import com.snail.platform.hrm.application.common.HrmNameAssembler;
+import com.snail.platform.hrm.application.common.HrmPages;
+import com.snail.platform.hrm.application.common.HrmPersistenceErrors;
+import com.snail.platform.hrm.application.domain.AssignmentData;
+import com.snail.platform.hrm.application.domain.EmployeeChangeData;
+import com.snail.platform.hrm.application.domain.EmployeeData;
+import com.snail.platform.hrm.application.domain.EmployeeProfileData;
+import com.snail.platform.hrm.application.domain.EmployeeSummaryData;
+import com.snail.platform.hrm.application.domain.EmploymentData;
+import com.snail.platform.hrm.application.repository.AssignmentRepository;
+import com.snail.platform.hrm.application.repository.EmployeeChangeRepository;
+import com.snail.platform.hrm.application.repository.EmployeeProfileRepository;
+import com.snail.platform.hrm.application.repository.EmployeeRepository;
+import com.snail.platform.hrm.application.repository.EmploymentRepository;
 import com.snail.platform.hrm.config.BusinessDateProvider;
 import com.snail.platform.hrm.config.HrmAuditContext;
 import com.snail.platform.hrm.config.HrmLocaleSupport;
@@ -33,19 +44,6 @@ import com.snail.platform.hrm.domain.employee.AssignmentPolicy;
 import com.snail.platform.hrm.domain.common.HrmInputPolicy;
 import com.snail.platform.hrm.domain.employee.ProfileInputPolicy;
 import com.snail.platform.hrm.infrastructure.event.HrmEventPublisher;
-import com.snail.platform.hrm.infrastructure.persistence.HrmPersistence;
-import com.snail.platform.hrm.infrastructure.persistence.HrmPersistenceErrors;
-import com.snail.platform.hrm.infrastructure.persistence.mapper.employee.AssignmentMapper;
-import com.snail.platform.hrm.infrastructure.persistence.mapper.change.EmployeeChangeMapper;
-import com.snail.platform.hrm.infrastructure.persistence.mapper.employee.EmployeeMapper;
-import com.snail.platform.hrm.infrastructure.persistence.mapper.employee.EmployeeProfileMapper;
-import com.snail.platform.hrm.infrastructure.persistence.mapper.employee.EmploymentMapper;
-import com.snail.platform.hrm.infrastructure.persistence.po.employee.AssignmentPo;
-import com.snail.platform.hrm.infrastructure.persistence.po.change.EmployeeChangePo;
-import com.snail.platform.hrm.infrastructure.persistence.po.employee.EmployeePo;
-import com.snail.platform.hrm.infrastructure.persistence.po.employee.EmployeeProfilePo;
-import com.snail.platform.hrm.infrastructure.persistence.po.employee.EmploymentPo;
-import com.snail.platform.hrm.infrastructure.persistence.row.employee.EmployeeSummaryRow;
 import com.snail.platform.hrm.infrastructure.security.HrmCryptoService;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -72,8 +70,16 @@ public class EmployeeApplicationService {
     /** 资料查看安全审计结果：解密失败。 */
     private static final String AUDIT_FAILURE = "failure";
 
-    /** HRM Mapper 获取入口。 */
-    private final HrmPersistence persistence;
+    /** 员工主档仓库。 */
+    private final EmployeeRepository employees;
+    /** 员工敏感资料仓库。 */
+    private final EmployeeProfileRepository profiles;
+    /** 雇佣关系仓库。 */
+    private final EmploymentRepository employments;
+    /** 任职关系仓库。 */
+    private final AssignmentRepository assignments;
+    /** 异动流水仓库。 */
+    private final EmployeeChangeRepository changes;
     /** 名称装配组件。 */
     private final HrmNameAssembler names;
     /** HRM 模块事务入口。 */
@@ -96,7 +102,11 @@ public class EmployeeApplicationService {
     /**
      * 创建员工应用服务。
      *
-     * @param persistence Mapper 入口
+     * @param employees 员工主档仓库
+     * @param profiles 员工敏感资料仓库
+     * @param employments 雇佣关系仓库
+     * @param assignments 任职关系仓库
+     * @param changes 异动流水仓库
      * @param names 名称装配组件
      * @param transactions 模块事务入口
      * @param tenantContext 可信租户上下文
@@ -107,12 +117,18 @@ public class EmployeeApplicationService {
      * @param crypto 证件号加解密组件
      * @param messageResolvers 国际化消息解析器
      */
-    public EmployeeApplicationService(HrmPersistence persistence, HrmNameAssembler names,
+    public EmployeeApplicationService(EmployeeRepository employees, EmployeeProfileRepository profiles,
+                                      EmploymentRepository employments, AssignmentRepository assignments,
+                                      EmployeeChangeRepository changes, HrmNameAssembler names,
                                       HrmTransactions transactions, HrmTenantContext tenantContext,
                                       HrmLocaleSupport localeSupport, HrmAuditContext audit,
                                       BusinessDateProvider dates, HrmEventPublisher events,
                                       HrmCryptoService crypto, ObjectProvider<I18nMessageResolver> messageResolvers) {
-        this.persistence = persistence;
+        this.employees = employees;
+        this.profiles = profiles;
+        this.employments = employments;
+        this.assignments = assignments;
+        this.changes = changes;
         this.names = names;
         this.transactions = transactions;
         this.tenantContext = tenantContext;
@@ -139,22 +155,20 @@ public class EmployeeApplicationService {
         return HrmPersistenceErrors.translate(() -> transactions.read(() -> {
             long tenantId = tenantContext.requireTenantId();
             Locale locale = localeSupport.currentLocale();
-            EmployeeMapper mapper = persistence.mapper(EmployeeMapper.class);
-            var page = PageAssembler.<EmployeeSummaryRow>toPage((PageQuery) query);
-            var result = mapper.selectEmployeePage(page, tenantId, keyword, query.orgId(), asOf);
+            var result = employees.page(tenantId, keyword, query.orgId(), asOf, query);
             // 先收集当前页组织与岗位 ID 批量装配显示名，避免逐行回表。
-            List<Long> orgIds = result.getRecords().stream().map(EmployeeSummaryRow::getOrgId).toList();
-            List<Long> positionIds = result.getRecords().stream().map(EmployeeSummaryRow::getPositionId).toList();
+            List<Long> orgIds = result.items().stream().map(EmployeeSummaryData::orgId).toList();
+            List<Long> positionIds = result.items().stream().map(EmployeeSummaryData::positionId).toList();
             Map<Long, String> orgDisplay = names.resolveOrgDisplayNames(
                     tenantId, orgIds, locale, localeSupport.defaultLocale());
             Map<Long, String> positionDisplay = names.resolvePositionDisplayNames(
                     tenantId, positionIds, locale, localeSupport.defaultLocale());
-            return PageAssembler.toResult(result, query, row -> new EmployeeSummary(
-                    row.getId(), row.getEmployeeNo(), row.getName(),
-                    row.getOrgId(), orgDisplay.get(row.getOrgId()),
-                    row.getPositionId(), positionDisplay.get(row.getPositionId()),
-                    row.getEmploymentId(), EmploymentStatus.valueOf(row.getEmploymentStatus()),
-                    row.getValidFrom()));
+            return HrmPages.map(result, row -> new EmployeeSummary(
+                    row.id(), row.employeeNo(), row.name(),
+                    row.orgId(), orgDisplay.get(row.orgId()),
+                    row.positionId(), positionDisplay.get(row.positionId()),
+                    row.employmentId(), EmploymentStatus.valueOf(row.employmentStatus()),
+                    row.validFrom()));
         }));
     }
 
@@ -167,7 +181,7 @@ public class EmployeeApplicationService {
     public EmployeeView get(long id) {
         return HrmPersistenceErrors.translate(() -> transactions.read(() -> {
             long tenantId = tenantContext.requireTenantId();
-            EmployeePo employee = persistence.mapper(EmployeeMapper.class).selectCurrentById(tenantId, id);
+            EmployeeData employee = employees.findById(tenantId, id);
             if (employee == null) {
                 throw new BizException(HrmErrorCode.EMPLOYEE_NOT_FOUND);
             }
@@ -189,9 +203,8 @@ public class EmployeeApplicationService {
         String name = HrmInputPolicy.normalizeEmployeeName(request.name());
         return HrmPersistenceErrors.translate(() -> transactions.execute(() -> {
             long tenantId = tenantContext.requireTenantId();
-            EmployeeMapper mapper = persistence.mapper(EmployeeMapper.class);
             // 先锁员工行再校验版本，名称未变化时直接返回，不增版本也不发事件。
-            EmployeePo employee = mapper.selectCurrentByIdForUpdate(tenantId, id);
+            EmployeeData employee = employees.lockById(tenantId, id);
             if (employee == null) {
                 throw new BizException(HrmErrorCode.EMPLOYEE_NOT_FOUND);
             }
@@ -202,7 +215,7 @@ public class EmployeeApplicationService {
             // 自定义 SQL 不会触发实体审计填充，必须显式传入可信操作者与时刻。
             long actorId = audit.requireActorId();
             Instant now = audit.now();
-            int updated = mapper.updateName(tenantId, id, request.version(), name, actorId, now, null);
+            int updated = employees.updateName(tenantId, id, request.version(), name, actorId, now);
             if (updated != 1) {
                 throw new BizException(HrmErrorCode.PERSISTENCE_CONCURRENT_CONFLICT);
             }
@@ -227,12 +240,10 @@ public class EmployeeApplicationService {
     public EmployeeProfileView getProfile(long id) {
         return HrmPersistenceErrors.translate(() -> transactions.read(() -> {
             long tenantId = tenantContext.requireTenantId();
-            EmployeeMapper employeeMapper = persistence.mapper(EmployeeMapper.class);
-            if (employeeMapper.selectCurrentById(tenantId, id) == null) {
+            if (employees.findById(tenantId, id) == null) {
                 throw new BizException(HrmErrorCode.EMPLOYEE_NOT_FOUND);
             }
-            EmployeeProfilePo profile = persistence.mapper(EmployeeProfileMapper.class)
-                    .selectByEmployeeId(tenantId, id);
+            EmployeeProfileData profile = profiles.findByEmployeeId(tenantId, id);
             if (profile == null) {
                 throw new BizException(HrmErrorCode.PROFILE_NOT_FOUND);
             }
@@ -269,13 +280,11 @@ public class EmployeeApplicationService {
                 request.idType(), request.idNo()));
         return HrmPersistenceErrors.translate(() -> transactions.execute(() -> {
             long tenantId = tenantContext.requireTenantId();
-            EmployeeMapper employeeMapper = persistence.mapper(EmployeeMapper.class);
             // 固定加锁顺序：先锁员工主行再锁资料行，避免与异动流程交叉死锁。
-            if (employeeMapper.selectCurrentByIdForUpdate(tenantId, id) == null) {
+            if (employees.lockById(tenantId, id) == null) {
                 throw new BizException(HrmErrorCode.EMPLOYEE_NOT_FOUND);
             }
-            EmployeeProfileMapper mapper = persistence.mapper(EmployeeProfileMapper.class);
-            EmployeeProfilePo existing = mapper.selectByEmployeeIdForUpdate(tenantId, id);
+            EmployeeProfileData existing = profiles.lockByEmployeeId(tenantId, id);
             // 进入持久化前完成证件号加密与摘要生成；未提供证件号时两者均为空。
             byte[] cipher = null;
             String hash = null;
@@ -289,7 +298,7 @@ public class EmployeeApplicationService {
                 if (request.version() != null && request.version() != 0) {
                     throw new BizException(HrmErrorCode.PERSISTENCE_CONCURRENT_CONFLICT);
                 }
-                EmployeeProfilePo po = new EmployeeProfilePo();
+                EmployeeProfileData po = new EmployeeProfileData();
                 po.setTenantId(tenantId);
                 po.setEmployeeId(id);
                 po.setGenderCode(input.genderCode());
@@ -300,7 +309,7 @@ public class EmployeeApplicationService {
                 po.setIdNoCipher(cipher);
                 po.setIdNoHash(hash);
                 try {
-                    mapper.insert(po);
+                    po = profiles.insert(po);
                 } catch (DuplicateKeyException ex) {
                     throw new BizException(HrmErrorCode.PERSISTENCE_CONCURRENT_CONFLICT);
                 }
@@ -313,9 +322,9 @@ public class EmployeeApplicationService {
             }
             long actorId = audit.requireActorId();
             Instant now = audit.now();
-            int updated = mapper.updateProfile(tenantId, existing.getId(), request.version(),
+            int updated = profiles.updateProfile(tenantId, existing.getId(), request.version(),
                     input.genderCode(), input.birthDate(), input.mobile(), input.email(),
-                    input.idType(), cipher, hash, actorId, now, null);
+                    input.idType(), cipher, hash, actorId, now);
             if (updated != 1) {
                 throw new BizException(HrmErrorCode.PERSISTENCE_CONCURRENT_CONFLICT);
             }
@@ -335,17 +344,16 @@ public class EmployeeApplicationService {
     public List<EmploymentView> employments(long employeeId) {
         return HrmPersistenceErrors.translate(() -> transactions.read(() -> {
             long tenantId = tenantContext.requireTenantId();
-            if (persistence.mapper(EmployeeMapper.class).selectCurrentById(tenantId, employeeId) == null) {
+            if (employees.findById(tenantId, employeeId) == null) {
                 throw new BizException(HrmErrorCode.EMPLOYEE_NOT_FOUND);
             }
-            List<EmploymentPo> rows = persistence.mapper(EmploymentMapper.class)
-                    .selectByEmployeeId(tenantId, employeeId);
+            List<EmploymentData> rows = employments.findByEmployeeId(tenantId, employeeId);
             Locale locale = localeSupport.currentLocale();
             Map<Long, String> legalNames = names.resolveOrgDisplayNames(tenantId,
-                    rows.stream().map(EmploymentPo::getLegalEntityId).toList(),
+                    rows.stream().map(EmploymentData::getLegalEntityId).toList(),
                     locale, localeSupport.defaultLocale());
             List<EmploymentView> result = new ArrayList<>();
-            for (EmploymentPo row : rows) {
+            for (EmploymentData row : rows) {
                 result.add(new EmploymentView(row.getId(), row.getEmployeeId(), row.getLegalEntityId(),
                         legalNames.get(row.getLegalEntityId()),
                         EmploymentType.valueOf(row.getEmploymentType()),
@@ -367,13 +375,12 @@ public class EmployeeApplicationService {
     public List<AssignmentView> assignments(long employeeId, LocalDate asOf) {
         return HrmPersistenceErrors.translate(() -> transactions.read(() -> {
             long tenantId = tenantContext.requireTenantId();
-            if (persistence.mapper(EmployeeMapper.class).selectCurrentById(tenantId, employeeId) == null) {
+            if (employees.findById(tenantId, employeeId) == null) {
                 throw new BizException(HrmErrorCode.EMPLOYEE_NOT_FOUND);
             }
-            List<AssignmentPo> rows = persistence.mapper(AssignmentMapper.class)
-                    .selectByEmployeeId(tenantId, employeeId);
-            List<AssignmentPo> selected = new ArrayList<>();
-            for (AssignmentPo row : rows) {
+            List<AssignmentData> rows = assignments.findByEmployeeId(tenantId, employeeId);
+            List<AssignmentData> selected = new ArrayList<>();
+            for (AssignmentData row : rows) {
                 // asOf 非空时仅保留该日有效的主任职，按半开区间判断。
                 if (asOf != null && !(Boolean.TRUE.equals(row.getIsPrimary())
                         && AssignmentPolicy.isEffective(row.getValidFrom(), row.getValidTo(), asOf))) {
@@ -383,13 +390,13 @@ public class EmployeeApplicationService {
             }
             Locale locale = localeSupport.currentLocale();
             Map<Long, String> orgNames = names.resolveOrgDisplayNames(tenantId,
-                    selected.stream().map(AssignmentPo::getOrgId).toList(),
+                    selected.stream().map(AssignmentData::getOrgId).toList(),
                     locale, localeSupport.defaultLocale());
             Map<Long, String> positionNames = names.resolvePositionDisplayNames(tenantId,
-                    selected.stream().map(AssignmentPo::getPositionId).toList(),
+                    selected.stream().map(AssignmentData::getPositionId).toList(),
                     locale, localeSupport.defaultLocale());
             List<AssignmentView> result = new ArrayList<>();
-            for (AssignmentPo row : selected) {
+            for (AssignmentData row : selected) {
                 result.add(new AssignmentView(row.getId(), row.getEmployeeId(), row.getEmploymentId(),
                         row.getOrgId(), orgNames.get(row.getOrgId()), row.getPositionId(),
                         positionNames.get(row.getPositionId()), row.getReportToAssignmentId(),
@@ -416,17 +423,14 @@ public class EmployeeApplicationService {
         }
         return HrmPersistenceErrors.translate(() -> transactions.read(() -> {
             long tenantId = tenantContext.requireTenantId();
-            if (persistence.mapper(EmployeeMapper.class).selectCurrentById(tenantId, employeeId) == null) {
+            if (employees.findById(tenantId, employeeId) == null) {
                 throw new BizException(HrmErrorCode.EMPLOYEE_NOT_FOUND);
             }
             Locale locale = localeSupport.currentLocale();
             I18nMessageResolver resolver = messageResolvers.getIfAvailable();
             String changeType = query.changeType() == null ? null : query.changeType().name();
-            var page = PageAssembler.<EmployeeChangePo>toPage((PageQuery) query);
-            var result = persistence.mapper(EmployeeChangeMapper.class)
-                    .selectChangePage(page, tenantId, employeeId, changeType,
-                            query.fromDate(), query.toDate());
-            return PageAssembler.toResult(result, query, row -> new ChangeView(
+            var result = changes.page(tenantId, employeeId, changeType, query.fromDate(), query.toDate(), query);
+            return HrmPages.map(result, row -> new ChangeView(
                     row.getId(), ChangeType.valueOf(row.getChangeType()), row.getEffectiveDate(),
                     row.getReasonCode(), resolveReasonText(resolver, row.getReasonCode(), locale),
                     row.getRemark(), row.getCreatorId(), row.getCreatorName(), row.getCreateTime(),
@@ -461,7 +465,7 @@ public class EmployeeApplicationService {
      * @param employee 员工主档
      * @return 员工基本档案视图
      */
-    private static EmployeeView toView(EmployeePo employee) {
+    private static EmployeeView toView(EmployeeData employee) {
         return new EmployeeView(employee.getId(), employee.getEmployeeNo(), employee.getName(),
                 safeVersion(employee), employee.getCreatorId(), employee.getCreatorName(),
                 employee.getCreateTime(), employee.getUpdaterId(), employee.getUpdateTime());
@@ -483,7 +487,7 @@ public class EmployeeApplicationService {
      * @param employee 员工主档
      * @return 版本号
      */
-    private static int safeVersion(EmployeePo employee) {
+    private static int safeVersion(EmployeeData employee) {
         return employee.getVersion() == null ? 0 : employee.getVersion();
     }
 
@@ -493,7 +497,7 @@ public class EmployeeApplicationService {
      * @param employee 员工主档
      * @return 当前版本号加 1
      */
-    private static int nextVersion(EmployeePo employee) {
+    private static int nextVersion(EmployeeData employee) {
         return safeVersion(employee) + 1;
     }
 
@@ -503,7 +507,7 @@ public class EmployeeApplicationService {
      * @param requested 请求携带的版本号
      * @param employee 员工主档
      */
-    private static void requireVersion(Integer requested, EmployeePo employee) {
+    private static void requireVersion(Integer requested, EmployeeData employee) {
         if (requested == null) {
             throw new BizException(HrmErrorCode.REQUEST_INVALID);
         }
@@ -518,7 +522,7 @@ public class EmployeeApplicationService {
      * @param profile 敏感资料持久化对象
      * @return 版本号
      */
-    private static int safeVersion(EmployeeProfilePo profile) {
+    private static int safeVersion(EmployeeProfileData profile) {
         return profile.getVersion() == null ? 0 : profile.getVersion();
     }
 }

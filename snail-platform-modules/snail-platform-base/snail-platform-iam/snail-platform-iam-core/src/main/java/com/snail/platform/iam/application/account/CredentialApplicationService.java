@@ -1,6 +1,5 @@
 package com.snail.platform.iam.application.account;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.snail.platform.framework.core.error.BizException;
 import com.snail.platform.iam.api.enums.AccountStatus;
 import com.snail.platform.iam.api.enums.CredentialType;
@@ -13,21 +12,19 @@ import com.snail.platform.iam.application.audit.IamAuditWriter;
 import com.snail.platform.iam.config.IamTenantContext;
 import com.snail.platform.iam.config.IamTransactions;
 import com.snail.platform.iam.domain.PasswordPolicy;
+import com.snail.platform.iam.domain.model.AccountCredentialData;
+import com.snail.platform.iam.domain.model.AccountData;
+import com.snail.platform.iam.domain.model.PasswordHistoryData;
 import com.snail.platform.iam.infrastructure.event.IamEventPublisher;
 import com.snail.platform.iam.infrastructure.keycloak.KeycloakAdminClient;
-import com.snail.platform.iam.infrastructure.persistence.mapper.account.AccountCredentialMapper;
-import com.snail.platform.iam.infrastructure.persistence.mapper.account.AccountMapper;
-import com.snail.platform.iam.infrastructure.persistence.mapper.account.PasswordHistoryMapper;
-import com.snail.platform.iam.infrastructure.persistence.po.account.AccountCredentialPo;
-import com.snail.platform.iam.infrastructure.persistence.po.account.AccountPo;
-import com.snail.platform.iam.infrastructure.persistence.po.account.PasswordHistoryPo;
+import com.snail.platform.iam.domain.repository.AccountRepository;
+import com.snail.platform.iam.domain.repository.CredentialRepository;
 import com.snail.platform.iam.infrastructure.security.IamCryptoService;
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
 import org.springframework.stereotype.Component;
-import com.snail.platform.iam.infrastructure.persistence.IamPersistence;
 
 /**
  * 凭据应用服务：初始凭据创建、本人改密、管理员重置、失败锁定与强改密状态机（详细设计 §4.2 / §6.1 / §6.2）。
@@ -38,8 +35,10 @@ import com.snail.platform.iam.infrastructure.persistence.IamPersistence;
 @Component
 public class CredentialApplicationService {
 
-    /** 模块级 Mapper 获取入口，所有 Mapper 经 IAM 专属 SqlSessionTemplate 代理访问。 */
-    private final IamPersistence persistence;
+    /** 账号凭据持久化仓库。 */
+    private final CredentialRepository credentialRepository;
+    /** 账号持久化仓库（Keycloak 主体回写与锁定状态同步）。 */
+    private final AccountRepository accountRepository;
 
     /** 密码策略。 */
     private final PasswordPolicy passwordPolicy;
@@ -70,10 +69,12 @@ public class CredentialApplicationService {
      * @param events 事件发布
      * @param keycloak Keycloak 适配
      * @param audit 审计写入器
-     * @param persistence 模块级 Mapper 获取入口
+     * @param credentialRepository 账号凭据持久化仓库
+     * @param accountRepository 账号持久化仓库
      * @param accounts 账号应用服务
      */
-    public CredentialApplicationService(IamPersistence persistence,
+    public CredentialApplicationService(CredentialRepository credentialRepository,
+                        AccountRepository accountRepository,
                         PasswordPolicy passwordPolicy,
                         IamCryptoService crypto,
                         IamTransactions transactions,
@@ -82,8 +83,9 @@ public class CredentialApplicationService {
                         KeycloakAdminClient keycloak,
                         IamAuditWriter audit,
                         AccountApplicationService accounts) {
-        this.persistence = persistence;
-                    this.passwordPolicy = passwordPolicy;
+        this.credentialRepository = credentialRepository;
+        this.accountRepository = accountRepository;
+        this.passwordPolicy = passwordPolicy;
         this.crypto = crypto;
         this.transactions = transactions;
         this.tenantContext = tenantContext;
@@ -91,33 +93,6 @@ public class CredentialApplicationService {
         this.keycloak = keycloak;
         this.audit = audit;
         this.accounts = accounts;
-    }
-
-    /**
-     * 获取账号凭据 Mapper 代理，随调用绑定当前 IAM 模块事务。
-     *
-     * @return AccountCredentialMapper 代理
-     */
-    private AccountCredentialMapper credentialMapper() {
-        return persistence.mapper(AccountCredentialMapper.class);
-    }
-
-    /**
-     * 获取密码历史 Mapper 代理，随调用绑定当前 IAM 模块事务。
-     *
-     * @return PasswordHistoryMapper 代理
-     */
-    private PasswordHistoryMapper historyMapper() {
-        return persistence.mapper(PasswordHistoryMapper.class);
-    }
-
-    /**
-     * 获取账号 Mapper 代理，随调用绑定当前 IAM 模块事务。
-     *
-     * @return AccountMapper 代理
-     */
-    private AccountMapper accountMapper() {
-        return persistence.mapper(AccountMapper.class);
     }
 
     /**
@@ -133,7 +108,7 @@ public class CredentialApplicationService {
             passwordPolicy.validateStrength(initialPassword);
             IamCryptoService.EncryptedSecret secret = crypto.encryptSecret(initialPassword);
             Instant now = Instant.now();
-            AccountCredentialPo po = new AccountCredentialPo();
+            AccountCredentialData po = new AccountCredentialData();
             po.setTenantId(tenantId);
             po.setAccountId(accountId);
             po.setCredentialType(CredentialType.PASSWORD.name());
@@ -150,27 +125,27 @@ public class CredentialApplicationService {
             po.setVersion(1);
             po.setCreateTime(now);
             po.setUpdateTime(now);
-            credentialMapper().insert(po);
+            AccountCredentialData created = credentialRepository.insert(po);
             // 初始摘要进入历史链，作为防复用窗口起点
-            PasswordHistoryPo history = new PasswordHistoryPo();
+            PasswordHistoryData history = new PasswordHistoryData();
             history.setTenantId(tenantId);
             history.setAccountId(accountId);
-            history.setCredentialId(po.getId());
+            history.setCredentialId(created.getId());
             history.setSecretHash(secret.hash());
             history.setKeyVersion(secret.keyVersion());
             history.setChangeSource(PasswordSetSource.INITIAL.name());
             history.setChangedAt(now);
-            historyMapper().insert(history);
+            credentialRepository.insertHistory(history);
             audit.writeTenantEvent("PASSWORD_INITIAL_SET", accountId, null, null, "SUCCESS",
                     "{\"accountId\":" + accountId + ",\"source\":\"INITIAL\"}");
             // Keycloak 联动：创建用户并置 UPDATE_PASSWORD Required Action（未启用时降级）
-            AccountPo account = accountMapper().selectById(accountId);
+            AccountData account = accountRepository.findById(accountId);
             String keycloakSub = keycloak.createUserWithRequiredAction(
                     account.getUsername(), account.getEmail(), account.getDisplayName(), initialPassword);
             if (keycloakSub != null && !keycloakSub.isBlank()) {
                 // 回写 Keycloak 主体标识，后续 SSO 回调按 sub 精确对账
                 int expectedVersion = account.getVersion() == null ? 0 : account.getVersion();
-                if (accountMapper().updateKeycloakSub(tenantId, accountId, expectedVersion, keycloakSub,
+                if (accountRepository.updateKeycloakSub(tenantId, accountId, expectedVersion, keycloakSub,
                         account.getUpdaterId(), now) != 1) {
                     throw new BizException(com.snail.platform.iam.api.error.IamErrorCode.VERSION_CONFLICT);
                 }
@@ -191,7 +166,7 @@ public class CredentialApplicationService {
         long tenantId = tenantContext.requireTenantId();
         return transactions.execute(() -> {
             // 加锁读取凭据，串行化并发改密
-            AccountCredentialPo credential = requireCredentialForUpdate(tenantId, accountId);
+            AccountCredentialData credential = requireCredentialForUpdate(tenantId, accountId);
             verifyOldPassword(credential, oldPassword);
             passwordPolicy.validateStrength(newPassword);
             passwordPolicy.validateNotReused(newPassword, recentHashes(tenantId, accountId));
@@ -218,7 +193,7 @@ public class CredentialApplicationService {
     public String adminReset(long accountId, Integer expectedVersion) {
         long tenantId = tenantContext.requireTenantId();
         return transactions.execute(() -> {
-            AccountCredentialPo credential = credentialMapper().selectByAccountForUpdate(tenantId, accountId);
+            AccountCredentialData credential = credentialRepository.findForUpdate(tenantId, accountId);
             if (expectedVersion != null) {
                 // 凭据缺失视为版本 0（创建路径）；已存在凭据按当前版本比对，防止过期请求覆盖凭据
                 int current = credential == null ? 0 : readVersion(credential);
@@ -240,8 +215,7 @@ public class CredentialApplicationService {
                     "{\"accountId\":" + accountId + ",\"source\":\"ADMIN_RESET\"}");
             publishPasswordChanged(tenantId, accountId, "ADMIN_RESET");
             // 联动 Keycloak 置 Required Action；未启用时由 IAM 表状态兜底
-            AccountPo account = accountMapper().selectOne(new LambdaQueryWrapper<AccountPo>()
-                    .eq(AccountPo::getTenantId, tenantId).eq(AccountPo::getId, accountId));
+            AccountData account = accountRepository.findInTenant(tenantId, accountId);
             if (account != null && account.getKeycloakSub() != null) {
                 keycloak.setUserEnabled(account.getKeycloakSub(), true);
             }
@@ -258,10 +232,7 @@ public class CredentialApplicationService {
      */
     public boolean markExpiredIfNeeded(long tenantId, long accountId) {
         return transactions.execute(() -> {
-            AccountCredentialPo credential = credentialMapper().selectOne(new LambdaQueryWrapper<AccountCredentialPo>()
-                    .eq(AccountCredentialPo::getTenantId, tenantId)
-                    .eq(AccountCredentialPo::getAccountId, accountId)
-                    .eq(AccountCredentialPo::getCredentialType, CredentialType.PASSWORD.name()));
+            AccountCredentialData credential = credentialRepository.findPassword(tenantId, accountId);
             if (credential == null || credential.getMustChangePassword() == 1) {
                 return credential != null && credential.getMustChangePassword() == 1;
             }
@@ -269,7 +240,7 @@ public class CredentialApplicationService {
                 return false;
             }
             // 过期改走乐观锁轮换：仅翻转强改密标记，不轮换密文
-            AccountCredentialPo locked = requireCredentialForUpdate(tenantId, accountId);
+            AccountCredentialData locked = requireCredentialForUpdate(tenantId, accountId);
             rotate(locked, null, locked.getPasswordSetSource(), ForcedChangeReason.POLICY_EXPIRED);
             return true;
         });
@@ -283,24 +254,23 @@ public class CredentialApplicationService {
      */
     public void recordFailure(long tenantId, long accountId) {
         transactions.execute(() -> {
-            AccountCredentialPo credential = requireCredentialForUpdate(tenantId, accountId);
+            AccountCredentialData credential = requireCredentialForUpdate(tenantId, accountId);
             int attempts = (credential.getFailedAttempts() == null ? 0 : credential.getFailedAttempts()) + 1;
             credential.setFailedAttempts(attempts);
             credential.setUpdateTime(Instant.now());
             if (attempts >= passwordPolicy.maxFailedAttempts()) {
                 // 达到阈值：置锁定截止时刻并同步账号状态为 LOCKED
                 credential.setLockedUntil(passwordPolicy.lockUntil(Instant.now()));
-                credentialMapper().updateById(credential);
-                AccountPo account = accountMapper().selectOne(new LambdaQueryWrapper<AccountPo>()
-                        .eq(AccountPo::getTenantId, tenantId).eq(AccountPo::getId, accountId));
+                credentialRepository.updateById(credential);
+                AccountData account = accountRepository.findInTenant(tenantId, accountId);
                 if (account != null) {
-                    if (accountMapper().updateStatus(tenantId, account.getId(), account.getVersion(),
+                    if (accountRepository.updateStatus(tenantId, account.getId(), account.getVersion(),
                             AccountStatus.LOCKED.name(), null, Instant.now()) != 1) {
                         throw new BizException(IamErrorCode.VERSION_CONFLICT);
                     }
                 }
             } else {
-                credentialMapper().updateById(credential);
+                credentialRepository.updateById(credential);
             }
             return null;
         });
@@ -316,18 +286,11 @@ public class CredentialApplicationService {
         transactions.execute(() -> {
             // 解锁必须显式置空 locked_until：MP updateById 默认忽略 null 字段，
             // 若走实体更新锁定时刻永远清不掉，解锁后登录仍被判锁定
-            credentialMapper().update(null,
-                    new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<AccountCredentialPo>()
-                            .eq(AccountCredentialPo::getTenantId, tenantId)
-                            .eq(AccountCredentialPo::getAccountId, accountId)
-                            .set(AccountCredentialPo::getFailedAttempts, 0)
-                            .set(AccountCredentialPo::getLockedUntil, null)
-                            .set(AccountCredentialPo::getUpdateTime, Instant.now()));
+            credentialRepository.clearFailureState(tenantId, accountId, Instant.now());
             // 锁定窗口到期或管理员解锁后，账号主档状态必须同步回到 ACTIVE
-            AccountPo account = accountMapper().selectOne(new LambdaQueryWrapper<AccountPo>()
-                    .eq(AccountPo::getTenantId, tenantId).eq(AccountPo::getId, accountId));
+            AccountData account = accountRepository.findInTenant(tenantId, accountId);
             if (account != null && AccountStatus.LOCKED.name().equals(account.getStatus())) {
-                if (accountMapper().updateStatus(tenantId, accountId, account.getVersion(),
+                if (accountRepository.updateStatus(tenantId, accountId, account.getVersion(),
                         AccountStatus.ACTIVE.name(), null, Instant.now()) != 1) {
                     throw new BizException(IamErrorCode.VERSION_CONFLICT);
                 }
@@ -344,10 +307,7 @@ public class CredentialApplicationService {
      * @return true 表示须先完成改密
      */
     public boolean mustChangePassword(long tenantId, long accountId) {
-        AccountCredentialPo credential = credentialMapper().selectOne(new LambdaQueryWrapper<AccountCredentialPo>()
-                .eq(AccountCredentialPo::getTenantId, tenantId)
-                .eq(AccountCredentialPo::getAccountId, accountId)
-                .eq(AccountCredentialPo::getCredentialType, CredentialType.PASSWORD.name()));
+        AccountCredentialData credential = credentialRepository.findPassword(tenantId, accountId);
         return credential != null && credential.getMustChangePassword() == 1;
     }
 
@@ -356,10 +316,10 @@ public class CredentialApplicationService {
      *
      * @param tenantId 租户 ID
      * @param accountId 账号 ID
-     * @return 凭据 PO
+     * @return 凭据数据
      */
-    private AccountCredentialPo requireCredentialForUpdate(long tenantId, long accountId) {
-        AccountCredentialPo po = credentialMapper().selectByAccountForUpdate(tenantId, accountId);
+    private AccountCredentialData requireCredentialForUpdate(long tenantId, long accountId) {
+        AccountCredentialData po = credentialRepository.findForUpdate(tenantId, accountId);
         if (po == null || !"ACTIVE".equals(po.getStatus())) {
             throw new BizException(IamErrorCode.CREDENTIAL_INVALID);
         }
@@ -369,10 +329,10 @@ public class CredentialApplicationService {
     /**
      * 校验旧密码：解密当前密文比对，失败按 IAM_CREDENTIAL_INVALID 拒绝。
      *
-     * @param credential 凭据 PO
+     * @param credential 凭据数据
      * @param oldPassword 用户提交的旧密码
      */
-    private void verifyOldPassword(AccountCredentialPo credential, String oldPassword) {
+    private void verifyOldPassword(AccountCredentialData credential, String oldPassword) {
         String current = crypto.decryptSecret(credential.getSecretCipher());
         // 字符串比较使用常量时间方式，避免时序侧信道
         if (!MessageDigestEquals.equalsUtf8(current, oldPassword)) {
@@ -383,12 +343,12 @@ public class CredentialApplicationService {
     /**
      * 轮换凭据：加密新密码、更新凭据行并追加历史摘要。
      *
-     * @param credential 凭据 PO（已加锁）
+     * @param credential 凭据数据（已加锁）
      * @param newPassword 新密码；null 表示仅翻转强改密标记（过期场景）
      * @param source 新密码来源；null 保持原值
      * @param reason 强改密原因；null 表示清除强改密
      */
-    private void rotate(AccountCredentialPo credential, String newPassword, Object source, ForcedChangeReason reason) {
+    private void rotate(AccountCredentialData credential, String newPassword, Object source, ForcedChangeReason reason) {
         Instant now = Instant.now();
         byte[] cipher = credential.getSecretCipher();
         String hash = credential.getSecretHash();
@@ -399,7 +359,7 @@ public class CredentialApplicationService {
             hash = secret.hash();
             keyVersion = secret.keyVersion();
             // 新摘要进入历史链
-            PasswordHistoryPo history = new PasswordHistoryPo();
+            PasswordHistoryData history = new PasswordHistoryData();
             history.setTenantId(credential.getTenantId());
             history.setAccountId(credential.getAccountId());
             history.setCredentialId(credential.getId());
@@ -407,7 +367,7 @@ public class CredentialApplicationService {
             history.setKeyVersion(keyVersion);
             history.setChangeSource(source instanceof PasswordSetSource ps ? ps.name() : (String) source);
             history.setChangedAt(now);
-            historyMapper().insert(history);
+            credentialRepository.insertHistory(history);
         }
         int mustChange = reason == null ? 0 : 1;
         // CHECK 约束要求 reason 与 must_change 严格成对
@@ -418,8 +378,8 @@ public class CredentialApplicationService {
         Instant expiresAt = newPassword != null
                 ? now.plusSeconds((long) passwordPolicy.expiryDays() * 86400L)
                 : credential.getPasswordExpiresAt();
-        int updated = credentialMapper().rotate(credential.getTenantId(), credential.getId(),
-                credential.getId().intValue() >= 0 ? readVersion(credential) : 0,
+        int updated = credentialRepository.rotate(credential.getTenantId(), credential.getId(),
+                readVersion(credential),
                 cipher, hash, keyVersion, mustChange, reasonText, sourceText, changedAt, expiresAt,
                 null, now);
         if (updated == 0) {
@@ -430,10 +390,10 @@ public class CredentialApplicationService {
     /**
      * 读取凭据版本号；凭据表无独立 version 列时以 update_time 兜底（P0 使用 update_time 幂等）。
      *
-     * @param credential 凭据 PO
+     * @param credential 凭据数据
      * @return 版本号
      */
-    private int readVersion(AccountCredentialPo credential) {
+    private int readVersion(AccountCredentialData credential) {
         // DDL 凭据表有 version 列且已映射；兜底 0（首次轮换时版本为默认 0）
         return credential.getVersion() == null ? 0 : credential.getVersion();
     }
@@ -446,7 +406,7 @@ public class CredentialApplicationService {
      * @return 摘要列表
      */
     private List<String> recentHashes(long tenantId, long accountId) {
-        return historyMapper().selectRecentHashes(tenantId, accountId, passwordPolicy.historyCount());
+        return credentialRepository.recentHashes(tenantId, accountId, passwordPolicy.historyCount());
     }
 
     /**

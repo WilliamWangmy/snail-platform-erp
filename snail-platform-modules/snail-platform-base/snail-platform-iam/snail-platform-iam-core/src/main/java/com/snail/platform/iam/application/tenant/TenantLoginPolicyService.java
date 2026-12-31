@@ -6,9 +6,8 @@ import com.snail.platform.iam.api.dto.auth.LoginPolicyView;
 import com.snail.platform.iam.api.error.IamErrorCode;
 import com.snail.platform.iam.application.audit.IamAuditWriter;
 import com.snail.platform.iam.config.IamProperties;
-import com.snail.platform.iam.infrastructure.persistence.IamPersistence;
-import com.snail.platform.iam.infrastructure.persistence.mapper.tenant.TenantMapper;
-import com.snail.platform.iam.infrastructure.persistence.po.tenant.TenantPo;
+import com.snail.platform.iam.domain.model.TenantData;
+import com.snail.platform.iam.domain.repository.TenantRepository;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -22,8 +21,8 @@ import org.springframework.stereotype.Component;
 @Component
 public class TenantLoginPolicyService {
 
-    /** 模块级 Mapper 获取入口。 */
-    private final IamPersistence persistence;
+    /** 租户持久化仓库。 */
+    private final TenantRepository tenantRepository;
     /** 审计写入器。 */
     private final IamAuditWriter audit;
     /** IAM 配置，OIDC 模式可用性判定用。 */
@@ -32,23 +31,14 @@ public class TenantLoginPolicyService {
     /**
      * 创建租户登录策略服务。
      *
-     * @param persistence 模块级 Mapper 获取入口
+     * @param tenantRepository 租户持久化仓库
      * @param audit 审计写入器
      * @param properties IAM 配置
      */
-    public TenantLoginPolicyService(IamPersistence persistence, IamAuditWriter audit, IamProperties properties) {
-        this.persistence = persistence;
+    public TenantLoginPolicyService(TenantRepository tenantRepository, IamAuditWriter audit, IamProperties properties) {
+        this.tenantRepository = tenantRepository;
         this.audit = audit;
         this.properties = properties;
-    }
-
-    /**
-     * 获取租户 Mapper 代理，随调用绑定当前 IAM 模块事务。
-     *
-     * @return TenantMapper 代理
-     */
-    private TenantMapper tenantMapper() {
-        return persistence.mapper(TenantMapper.class);
     }
 
     /**
@@ -56,7 +46,7 @@ public class TenantLoginPolicyService {
      *
      * @param tenant 目标租户
      */
-    public void requireLocalLoginEnabled(TenantPo tenant) {
+    public void requireLocalLoginEnabled(TenantData tenant) {
         boolean enabled = tenant.getLocalLoginEnabled() != null && tenant.getLocalLoginEnabled() == 1
                 && "ENABLED".equals(tenant.getStatus());
         if (!enabled) {
@@ -71,11 +61,9 @@ public class TenantLoginPolicyService {
      * @return 模式清单响应
      */
     public LoginMethodsResponse loginMethods(String tenantCode) {
-        TenantPo tenant = null;
+        TenantData tenant = null;
         if (tenantCode != null && !tenantCode.isBlank()) {
-            tenant = tenantMapper().selectOne(
-                    new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<TenantPo>()
-                            .eq(TenantPo::getCode, tenantCode));
+            tenant = tenantRepository.findByCode(tenantCode);
         }
         List<LoginMethodsResponse.LoginMethod> methods = new ArrayList<>();
         if (tenant != null) {
@@ -100,7 +88,7 @@ public class TenantLoginPolicyService {
      * @return 策略视图
      */
     public LoginPolicyView view(long tenantId) {
-        TenantPo tenant = requireTenant(tenantId);
+        TenantData tenant = requireTenant(tenantId);
         boolean enabled = tenant.getLocalLoginEnabled() != null && tenant.getLocalLoginEnabled() == 1;
         return new LoginPolicyView(tenantId, enabled, tenant.getVersion() == null ? 0 : tenant.getVersion());
     }
@@ -115,9 +103,9 @@ public class TenantLoginPolicyService {
      * @return 新版本号；租户不存在返回 -1
      */
     public int updatePolicy(long tenantId, boolean localLoginEnabled, Long operatorId, String operatorName) {
-        TenantPo tenant = requireTenant(tenantId);
+        TenantData tenant = requireTenant(tenantId);
         int expectedVersion = tenant.getVersion() == null ? 0 : tenant.getVersion();
-        int updated = tenantMapper().updateLoginPolicy(tenantId, expectedVersion,
+        int updated = tenantRepository.updateLoginPolicy(tenantId, expectedVersion,
                 localLoginEnabled ? 1 : 0, operatorId, Instant.now());
         if (updated == 0) {
             throw new BizException(IamErrorCode.VERSION_CONFLICT);
@@ -133,10 +121,10 @@ public class TenantLoginPolicyService {
      * 加载租户；不存在或已删除抛 404 语义错误。
      *
      * @param tenantId 租户 ID
-     * @return 租户 PO
+     * @return 租户数据
      */
-    private TenantPo requireTenant(long tenantId) {
-        TenantPo tenant = tenantMapper().selectById(tenantId);
+    private TenantData requireTenant(long tenantId) {
+        TenantData tenant = tenantRepository.findById(tenantId);
         if (tenant == null) {
             throw new BizException(IamErrorCode.ACCOUNT_NOT_FOUND);
         }

@@ -2,7 +2,6 @@ package com.snail.platform.iam.application.auth;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.snail.platform.framework.core.error.BizException;
 import com.snail.platform.framework.security.task.IdentityScope;
 import com.snail.platform.framework.security.task.SystemIdentityManager;
@@ -24,18 +23,17 @@ import com.snail.platform.iam.application.permission.IamPermissionAssembler;
 import com.snail.platform.iam.config.IamProperties;
 import com.snail.platform.iam.config.IamTenantContext;
 import com.snail.platform.iam.config.IamTransactions;
+import com.snail.platform.iam.domain.model.AccountData;
+import com.snail.platform.iam.domain.model.ClientData;
+import com.snail.platform.iam.domain.model.SsoSessionData;
+import com.snail.platform.iam.domain.model.TenantData;
 import com.snail.platform.iam.infrastructure.auth.AccountTokenRevocationStore;
 import com.snail.platform.iam.infrastructure.auth.PkceSessionStore;
 import com.snail.platform.iam.infrastructure.event.IamEventPublisher;
-import com.snail.platform.iam.infrastructure.persistence.IamPersistence;
-import com.snail.platform.iam.infrastructure.persistence.mapper.account.AccountMapper;
-import com.snail.platform.iam.infrastructure.persistence.mapper.sso.ClientMapper;
-import com.snail.platform.iam.infrastructure.persistence.mapper.sso.SsoSessionMapper;
-import com.snail.platform.iam.infrastructure.persistence.mapper.tenant.TenantMapper;
-import com.snail.platform.iam.infrastructure.persistence.po.account.AccountPo;
-import com.snail.platform.iam.infrastructure.persistence.po.sso.ClientPo;
-import com.snail.platform.iam.infrastructure.persistence.po.sso.SsoSessionPo;
-import com.snail.platform.iam.infrastructure.persistence.po.tenant.TenantPo;
+import com.snail.platform.iam.domain.repository.AccountRepository;
+import com.snail.platform.iam.domain.repository.ClientRepository;
+import com.snail.platform.iam.domain.repository.SsoSessionRepository;
+import com.snail.platform.iam.domain.repository.TenantRepository;
 import com.snail.platform.iam.infrastructure.security.IamCryptoService;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -65,8 +63,14 @@ import org.springframework.web.client.RestClientException;
 @Component
 public class AuthApplicationService {
 
-    /** 模块级 Mapper 获取入口，所有 Mapper 经 IAM 专属 SqlSessionTemplate 代理访问。 */
-    private final IamPersistence persistence;
+    /** OAuth 客户端持久化仓库。 */
+    private final ClientRepository clientRepository;
+    /** 账号持久化仓库。 */
+    private final AccountRepository accountRepository;
+    /** SSO 会话持久化仓库。 */
+    private final SsoSessionRepository sessionRepository;
+    /** 租户持久化仓库。 */
+    private final TenantRepository tenantRepository;
 
     /** PKCE 会话存储。 */
     private final PkceSessionStore pkceStore;
@@ -98,7 +102,10 @@ public class AuthApplicationService {
     /**
      * 创建认证应用服务。
      *
-     * @param persistence 模块级 Mapper 获取入口
+     * @param clientRepository OAuth 客户端持久化仓库
+     * @param accountRepository 账号持久化仓库
+     * @param sessionRepository SSO 会话持久化仓库
+     * @param tenantRepository 租户持久化仓库
      * @param pkceStore PKCE 会话存储
      * @param credentials 凭据服务
      * @param passwordLogin 账号密码登录服务
@@ -113,7 +120,10 @@ public class AuthApplicationService {
      * @param properties IAM 配置
      * @param tokenRevocations 账号访问令牌吊销存储
      */
-    public AuthApplicationService(IamPersistence persistence,
+    public AuthApplicationService(ClientRepository clientRepository,
+                                  AccountRepository accountRepository,
+                                  SsoSessionRepository sessionRepository,
+                                  TenantRepository tenantRepository,
                                   PkceSessionStore pkceStore,
                                   CredentialApplicationService credentials,
                                   PasswordLoginService passwordLogin,
@@ -127,7 +137,10 @@ public class AuthApplicationService {
                                   IamTenantContext tenantContext,
                                   IamProperties properties,
                                   AccountTokenRevocationStore tokenRevocations) {
-        this.persistence = persistence;
+        this.clientRepository = clientRepository;
+        this.accountRepository = accountRepository;
+        this.sessionRepository = sessionRepository;
+        this.tenantRepository = tenantRepository;
         this.pkceStore = pkceStore;
         this.credentials = credentials;
         this.passwordLogin = passwordLogin;
@@ -143,26 +156,6 @@ public class AuthApplicationService {
         this.tokenRevocations = tokenRevocations;
     }
 
-    /** 获取 SSO 客户端 Mapper 代理。 */
-    private ClientMapper clientMapper() {
-        return persistence.mapper(ClientMapper.class);
-    }
-
-    /** 获取账号 Mapper 代理。 */
-    private AccountMapper accountMapper() {
-        return persistence.mapper(AccountMapper.class);
-    }
-
-    /** 获取 SSO 会话 Mapper 代理。 */
-    private SsoSessionMapper sessionMapper() {
-        return persistence.mapper(SsoSessionMapper.class);
-    }
-
-    /** 获取租户 Mapper 代理。 */
-    private TenantMapper tenantMapper() {
-        return persistence.mapper(TenantMapper.class);
-    }
-
     /**
      * 生成 Keycloak 授权 URL：校验客户端与回调白名单后创建服务端 PKCE 会话。
      *
@@ -172,7 +165,7 @@ public class AuthApplicationService {
      * @throws BizException 客户端未注册 / 白名单未命中 / 已停用
      */
     public LoginUrlResponse buildLoginUrl(String clientId, String redirectUri) {
-        ClientPo client = requireClient(clientId);
+        ClientData client = requireClient(clientId);
         // 回调地址必须精确命中白名单，禁止前缀/通配匹配
         if (!client.redirectUriList().contains(redirectUri)) {
             throw new BizException(IamErrorCode.CLIENT_NOT_REGISTERED);
@@ -200,13 +193,13 @@ public class AuthApplicationService {
         // 1) 单次消费 PKCE 会话：state/clientId 不匹配或已消费直接拒绝
         PkceSessionStore.ConsumedSession session =
                 pkceStore.consume(request.sessionRef(), request.state(), request.clientId());
-        ClientPo client = requireClient(request.clientId());
+        ClientData client = requireClient(request.clientId());
         // 2) 服务端交换授权码并校验 ID Token（签名、iss、aud、nonce、exp、sub）
         String idToken = exchangeIdToken(client, session, request.code());
         Jwt idClaims = verifyIdToken(idToken, client, session.nonce());
         String subject = idClaims.getSubject();
         // 3) 外部身份按 sub 跨租户精确对账；无法唯一确定账号时拒绝自动登录
-        List<AccountPo> candidates = findAccountsBySubject(subject);
+        List<AccountData> candidates = findAccountsBySubject(subject);
         if (candidates.isEmpty()) {
             audit.writeTenantEvent("LOGIN_FAILURE", null, subject, client.getClientId(),
                     "DENIED", "{\"mode\":\"sso\",\"reason\":\"ACCOUNT_NOT_FOUND\"}");
@@ -217,11 +210,11 @@ public class AuthApplicationService {
                     "DENIED", "{\"mode\":\"sso\",\"reason\":\"ACCOUNT_AMBIGUOUS\"}");
             throw new BizException(IamErrorCode.SSO_ACCOUNT_AMBIGUOUS);
         }
-        AccountPo located = candidates.get(0);
+        AccountData located = candidates.get(0);
         // 4) 目标租户作用域内复核账号状态、签发令牌并登记 SSO 会话
         try (IdentityScope scope = identityManager.openForTenant(located.getTenantId())) {
-            TenantPo tenant = tenantMapper().selectById(located.getTenantId());
-            AccountPo account = accountMapper().selectById(located.getId());
+            TenantData tenant = tenantRepository.findById(located.getTenantId());
+            AccountData account = accountRepository.findById(located.getId());
             if (account == null) {
                 throw new BizException(IamErrorCode.ACCOUNT_NOT_FOUND);
             }
@@ -236,7 +229,7 @@ public class AuthApplicationService {
             }
             LoginResponse login = transactions.execute(() -> {
                 LoginResponse issued = passwordLogin.issueToken(account, tenant, client.getClientId(), "sso");
-                SsoSessionPo sessionPo = new SsoSessionPo();
+                SsoSessionData sessionPo = new SsoSessionData();
                 Instant now = Instant.now();
                 sessionPo.setTenantId(account.getTenantId());
                 sessionPo.setAccountId(account.getId());
@@ -248,7 +241,7 @@ public class AuthApplicationService {
                 sessionPo.setLoginAt(now);
                 sessionPo.setExpiresAt(now.plusSeconds(issued.expiresIn()));
                 sessionPo.setIdTokenHash(crypto.hmacHex(idToken));
-                sessionMapper().insert(sessionPo);
+                sessionRepository.insert(sessionPo);
                 return issued;
             });
             return new CallbackResponse(account.getId(), account.getDisplayName(), login.mustChangePassword(),
@@ -264,7 +257,7 @@ public class AuthApplicationService {
      * @param code 授权码
      * @return ID Token 原始字符串
      */
-    private String exchangeIdToken(ClientPo client, PkceSessionStore.ConsumedSession session, String code) {
+    private String exchangeIdToken(ClientData client, PkceSessionStore.ConsumedSession session, String code) {
         String tokenUri = properties.getAuth().getTokenUri();
         if (code == null || code.isBlank() || tokenUri == null || tokenUri.isBlank()) {
             throw new BizException(IamErrorCode.SSO_TOKEN_EXCHANGE_FAILED);
@@ -300,7 +293,7 @@ public class AuthApplicationService {
      * @param expectedNonce 服务端保存的 nonce
      * @return 已验证的 JWT 声明
      */
-    private Jwt verifyIdToken(String idToken, ClientPo client, String expectedNonce) {
+    private Jwt verifyIdToken(String idToken, ClientData client, String expectedNonce) {
         String issuerUri = properties.getAuth().getIssuerUri();
         String jwkSetUri = properties.getAuth().getJwkSetUri();
         if (issuerUri == null || issuerUri.isBlank() || jwkSetUri == null || jwkSetUri.isBlank()) {
@@ -347,23 +340,19 @@ public class AuthApplicationService {
      * @param subject ID Token sub
      * @return 命中的账号列表
      */
-    private List<AccountPo> findAccountsBySubject(String subject) {
-        List<AccountPo> matches = new ArrayList<>();
-        List<TenantPo> tenants = tenantMapper().selectList(new LambdaQueryWrapper<TenantPo>()
-                .eq(TenantPo::getStatus, "ENABLED")
-                .orderByAsc(TenantPo::getId));
-        for (TenantPo tenant : tenants) {
+    private List<AccountData> findAccountsBySubject(String subject) {
+        List<AccountData> matches = new ArrayList<>();
+        List<TenantData> tenants = tenantRepository.listEnabled();
+        for (TenantData tenant : tenants) {
             try (IdentityScope scope = identityManager.openForTenant(tenant.getId())) {
-                matches.addAll(accountMapper().selectList(new LambdaQueryWrapper<AccountPo>()
-                        .eq(AccountPo::getKeycloakSub, subject)
-                        .orderByAsc(AccountPo::getId)));
+                matches.addAll(accountRepository.listByKeycloakSub(subject));
             }
         }
         return matches;
     }
 
     /** 返回账号拒绝原因；空表示允许登录。 */
-    private String deniedReason(AccountPo account) {
+    private String deniedReason(AccountData account) {
         if (AccountStatus.DISABLED.name().equals(account.getStatus())) {
             return "DISABLED";
         }
@@ -387,7 +376,7 @@ public class AuthApplicationService {
     }
 
     /** 写 SSO 登录拒绝审计（不含令牌）。 */
-    private void auditSsoFailure(AccountPo account, ClientPo client, String reason) {
+    private void auditSsoFailure(AccountData account, ClientData client, String reason) {
         audit.writeTenantEvent("LOGIN_FAILURE", account.getId(), account.getUsername(), client.getClientId(),
                 "DENIED", "{\"mode\":\"sso\",\"reason\":\"" + reason + "\"}");
     }
@@ -404,21 +393,19 @@ public class AuthApplicationService {
      * @return Keycloak end_session URL
      */
     public String logout(LogoutRequest request) {
-        ClientPo client = clientMapper().selectOne(new LambdaQueryWrapper<ClientPo>()
-                .eq(ClientPo::getStatus, "ENABLED")
-                .likeRight(ClientPo::getPostLogoutRedirectUris, "["));
+        ClientData client = clientRepository.findEnabledForLogout();
         String clientHint = client == null ? "" : client.getClientId();
         // 跳转地址必须命中该客户端白名单，禁止开放跳转
         requireLogoutRedirect(client, request.postLogoutRedirectUri());
-        SsoSessionPo revokedSession = transactions.execute(() -> {
-            SsoSessionPo session = locateSession(request.sid(), request.idTokenHint());
+        SsoSessionData revokedSession = transactions.execute(() -> {
+            SsoSessionData session = locateSession(request.sid(), request.idTokenHint());
             if (session != null) {
                 Instant now = Instant.now();
                 // 终态字段必须成对（CHECK 约束）
                 session.setStatus(SsoSessionStatus.LOGGED_OUT.name());
                 session.setLogoutReason("USER_LOGOUT");
                 session.setLogoutAt(now);
-                sessionMapper().updateById(session);
+                sessionRepository.update(session);
                 events.publish(IamEventTypes.SESSION_REVOKED, session.getTenantId(), session.getAccountId(),
                         new SessionRevokedPayload(session.getAccountId(), session.getSid(), "USER_LOGOUT", now));
             }
@@ -450,7 +437,7 @@ public class AuthApplicationService {
      */
     public MeView me(com.snail.platform.framework.security.principal.PlatformPrincipal principal) {
         long tenantId = tenantContext.requireTenantId();
-        AccountPo account = accounts.requireAccount(tenantId, principal.userId());
+        AccountData account = accounts.requireAccount(tenantId, principal.userId());
         // 令牌 permissions 即当前生效集合；仅做展示，不参与判定
         List<String> permissions = List.copyOf(principal.permissions());
         boolean forceChange = credentials.mustChangePassword(tenantId, principal.userId());
@@ -476,7 +463,7 @@ public class AuthApplicationService {
      * @param client 客户端 PO，可空
      * @param postLogoutRedirectUri 跳转地址
      */
-    private void requireLogoutRedirect(ClientPo client, String postLogoutRedirectUri) {
+    private void requireLogoutRedirect(ClientData client, String postLogoutRedirectUri) {
         if (client == null || !client.postLogoutRedirectUriList().contains(postLogoutRedirectUri)) {
             throw new BizException(IamErrorCode.CLIENT_NOT_REGISTERED);
         }
@@ -487,20 +474,16 @@ public class AuthApplicationService {
      *
      * @param sid 会话标识，可空
      * @param idTokenHint id_token，可空
-     * @return 会话 PO，可空
+     * @return 会话数据，可空
      */
-    private SsoSessionPo locateSession(String sid, String idTokenHint) {
+    private SsoSessionData locateSession(String sid, String idTokenHint) {
         if (sid != null && !sid.isBlank()) {
-            return sessionMapper().selectOne(new LambdaQueryWrapper<SsoSessionPo>()
-                    .eq(SsoSessionPo::getSid, sid)
-                    .eq(SsoSessionPo::getStatus, SsoSessionStatus.ACTIVE.name()));
+            return sessionRepository.findActiveBySid(sid);
         }
         if (idTokenHint != null && !idTokenHint.isBlank()) {
             // id_token 不落库，仅以 HMAC 摘要对账
             String hash = crypto.hmacHex(idTokenHint);
-            return sessionMapper().selectOne(new LambdaQueryWrapper<SsoSessionPo>()
-                    .eq(SsoSessionPo::getIdTokenHash, hash)
-                    .eq(SsoSessionPo::getStatus, SsoSessionStatus.ACTIVE.name()));
+            return sessionRepository.findActiveByIdTokenHash(hash);
         }
         return null;
     }
@@ -509,12 +492,10 @@ public class AuthApplicationService {
      * 加载启用状态的客户端；未注册或停用统一拒绝。
      *
      * @param clientId 客户端标识
-     * @return 客户端 PO
+     * @return 客户端数据
      */
-    private ClientPo requireClient(String clientId) {
-        ClientPo client = clientMapper().selectOne(new LambdaQueryWrapper<ClientPo>()
-                .eq(ClientPo::getClientId, clientId)
-                .eq(ClientPo::getStatus, "ENABLED"));
+    private ClientData requireClient(String clientId) {
+        ClientData client = clientRepository.findEnabled(clientId);
         if (client == null) {
             throw new BizException(IamErrorCode.CLIENT_NOT_REGISTERED);
         }

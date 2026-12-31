@@ -1,8 +1,5 @@
 package com.snail.platform.iam.application.datapermission;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.baomidou.mybatisplus.core.metadata.IPage;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.snail.platform.framework.core.error.BizException;
 import com.snail.platform.iam.api.dto.datarule.DataRuleSaveRequest;
 import com.snail.platform.iam.api.dto.datarule.DataRuleView;
@@ -15,14 +12,11 @@ import com.snail.platform.iam.application.audit.IamAuditJson;
 import com.snail.platform.iam.config.IamTenantContext;
 import com.snail.platform.iam.config.IamTransactions;
 import com.snail.platform.iam.domain.DataScopeResolver;
-import com.snail.platform.iam.infrastructure.convert.DataRuleConverter;
+import com.snail.platform.iam.domain.model.DataPermissionRuleData;
 import com.snail.platform.iam.infrastructure.event.IamEventPublisher;
-import com.snail.platform.iam.infrastructure.persistence.mapper.datarule.DataPermissionRuleMapper;
-import com.snail.platform.iam.infrastructure.persistence.po.datarule.DataPermissionRulePo;
+import com.snail.platform.iam.domain.repository.DataPermissionRuleRepository;
 import java.time.Instant;
-import java.util.List;
 import org.springframework.stereotype.Component;
-import com.snail.platform.iam.infrastructure.persistence.IamPersistence;
 
 /**
  * 数据权限规则应用服务：规则维护、scope_ids 校验与变更事件发布（详细设计 §4.6）。
@@ -30,8 +24,8 @@ import com.snail.platform.iam.infrastructure.persistence.IamPersistence;
 @Component
 public class DataPermissionRuleApplicationService {
 
-    /** 模块级 Mapper 获取入口，所有 Mapper 经 IAM 专属 SqlSessionTemplate 代理访问。 */
-    private final IamPersistence persistence;
+    /** 数据权限规则持久化仓库。 */
+    private final DataPermissionRuleRepository ruleRepository;
 
     /** 范围裁决器（scope_ids 校验复用）。 */
     private final DataScopeResolver resolver;
@@ -41,8 +35,6 @@ public class DataPermissionRuleApplicationService {
     private final IamTenantContext tenantContext;
     /** 事件发布。 */
     private final IamEventPublisher events;
-    /** 规则 PO → 视图映射器。 */
-    private final DataRuleConverter ruleConverter;
     /** 审计写入器。 */
     private final IamAuditWriter audit;
 
@@ -53,33 +45,21 @@ public class DataPermissionRuleApplicationService {
      * @param transactions 事务模板
      * @param tenantContext 租户上下文
      * @param events 事件发布
-     * @param ruleConverter 规则映射器
      * @param audit 审计写入器
-     * @param persistence 模块级 Mapper 获取入口
+     * @param ruleRepository 数据权限规则持久化仓库
      */
-    public DataPermissionRuleApplicationService(IamPersistence persistence,
+    public DataPermissionRuleApplicationService(DataPermissionRuleRepository ruleRepository,
                         DataScopeResolver resolver,
                         IamTransactions transactions,
                         IamTenantContext tenantContext,
                         IamEventPublisher events,
-                        DataRuleConverter ruleConverter,
                         IamAuditWriter audit) {
-        this.persistence = persistence;
+        this.ruleRepository = ruleRepository;
         this.resolver = resolver;
         this.transactions = transactions;
         this.tenantContext = tenantContext;
         this.events = events;
-        this.ruleConverter = ruleConverter;
         this.audit = audit;
-    }
-
-    /**
-     * 获取数据权限规则 Mapper 代理，随调用绑定当前 IAM 模块事务。
-     *
-     * @return DataPermissionRuleMapper 代理
-     */
-    private DataPermissionRuleMapper ruleMapper() {
-        return persistence.mapper(DataPermissionRuleMapper.class);
     }
 
     /**
@@ -92,7 +72,7 @@ public class DataPermissionRuleApplicationService {
         long tenantId = tenantContext.requireTenantId();
         return transactions.execute(() -> {
             validateScopes(request);
-            DataPermissionRulePo po = new DataPermissionRulePo();
+            DataPermissionRuleData po = new DataPermissionRuleData();
             po.setTenantId(tenantId);
             po.setPrincipalType(request.principalType());
             po.setPrincipalId(request.principalId());
@@ -102,14 +82,14 @@ public class DataPermissionRuleApplicationService {
             po.setScopeIdsFromList(request.scopeIds());
             po.setPriority(request.priority() == null ? 100 : request.priority());
             po.setStatus("ENABLED");
-            ruleMapper().insert(po);
+            DataPermissionRuleData created = ruleRepository.insert(po);
             audit.writeTenantEvent("DATA_RULE_CREATED", null, null, null, "SUCCESS",
-                    "{\"ruleId\":" + po.getId() + ",\"domain\":\"" + IamAuditJson.escape(po.getDomain())
-                    + "\",\"resourceType\":\"" + IamAuditJson.escape(po.getResourceType())
-                    + "\",\"principalType\":\"" + IamAuditJson.escape(po.getPrincipalType())
-                    + "\",\"principalId\":" + po.getPrincipalId() + "}");
-            publishChanged(tenantId, po);
-            return ruleConverter.toView(po);
+                    "{\"ruleId\":" + created.getId() + ",\"domain\":\"" + IamAuditJson.escape(created.getDomain())
+                    + "\",\"resourceType\":\"" + IamAuditJson.escape(created.getResourceType())
+                    + "\",\"principalType\":\"" + IamAuditJson.escape(created.getPrincipalType())
+                    + "\",\"principalId\":" + created.getPrincipalId() + "}");
+            publishChanged(tenantId, created);
+            return ruleRepository.toView(created);
         });
     }
 
@@ -124,7 +104,7 @@ public class DataPermissionRuleApplicationService {
         long tenantId = tenantContext.requireTenantId();
         return transactions.execute(() -> {
             validateScopes(request);
-            DataPermissionRulePo po = requireRule(tenantId, id);
+            DataPermissionRuleData po = requireRule(tenantId, id);
             po.setPrincipalType(request.principalType());
             po.setPrincipalId(request.principalId());
             po.setDomain(request.domain().trim());
@@ -133,14 +113,14 @@ public class DataPermissionRuleApplicationService {
             po.setScopeIdsFromList(request.scopeIds());
             po.setPriority(request.priority());
             po.setVersion(request.version());
-            if (ruleMapper().updateById(po) == 0) {
+            if (!ruleRepository.updateOptimistic(po, request.version())) {
                 throw new BizException(IamErrorCode.VERSION_CONFLICT);
             }
             audit.writeTenantEvent("DATA_RULE_UPDATED", null, null, null, "SUCCESS",
                     "{\"ruleId\":" + id + ",\"domain\":\"" + IamAuditJson.escape(po.getDomain())
                     + "\",\"resourceType\":\"" + IamAuditJson.escape(po.getResourceType()) + "\"}");
             publishChanged(tenantId, requireRule(tenantId, id));
-            return ruleConverter.toView(requireRule(tenantId, id));
+            return ruleRepository.toView(requireRule(tenantId, id));
         });
     }
 
@@ -154,15 +134,7 @@ public class DataPermissionRuleApplicationService {
      */
     public com.snail.platform.framework.core.response.PageResult<DataRuleView> list(int page, int size, String domain) {
         long tenantId = tenantContext.requireTenantId();
-        LambdaQueryWrapper<DataPermissionRulePo> wrapper = new LambdaQueryWrapper<DataPermissionRulePo>()
-                .eq(DataPermissionRulePo::getTenantId, tenantId)
-                .eq(DataPermissionRulePo::getDeleted, 0)
-                .eq(domain != null && !domain.isBlank(), DataPermissionRulePo::getDomain, domain)
-                .orderByAsc(DataPermissionRulePo::getPriority)
-                .orderByAsc(DataPermissionRulePo::getId);
-        IPage<DataPermissionRulePo> result = ruleMapper().selectPage(Page.of(page, size), wrapper);
-        List<DataRuleView> items = result.getRecords().stream().map(ruleConverter::toView).toList();
-        return com.snail.platform.framework.core.response.PageResult.of(items, result.getTotal(), page, size);
+        return ruleRepository.page(tenantId, page, size, domain);
     }
 
     /**
@@ -193,7 +165,7 @@ public class DataPermissionRuleApplicationService {
      * @param tenantId 租户 ID
      * @param po 规则 PO
      */
-    private void publishChanged(long tenantId, DataPermissionRulePo po) {
+    private void publishChanged(long tenantId, DataPermissionRuleData po) {
         events.publish(IamEventTypes.DATA_RULE_CHANGED, tenantId, po.getId(),
                 new DataRuleChangedPayload(tenantId, po.getDomain(), po.getResourceType(),
                         po.getId(), po.getVersion() == null ? 1 : po.getVersion(), Instant.now()));
@@ -204,13 +176,10 @@ public class DataPermissionRuleApplicationService {
      *
      * @param tenantId 租户 ID
      * @param id 规则 ID
-     * @return 规则 PO
+     * @return 规则数据
      */
-    private DataPermissionRulePo requireRule(long tenantId, long id) {
-        DataPermissionRulePo po = ruleMapper().selectOne(new LambdaQueryWrapper<DataPermissionRulePo>()
-                .eq(DataPermissionRulePo::getTenantId, tenantId)
-                .eq(DataPermissionRulePo::getId, id)
-                .eq(DataPermissionRulePo::getDeleted, 0));
+    private DataPermissionRuleData requireRule(long tenantId, long id) {
+        DataPermissionRuleData po = ruleRepository.findInTenant(tenantId, id);
         if (po == null) {
             throw new BizException(IamErrorCode.DATA_RULE_NOT_FOUND);
         }

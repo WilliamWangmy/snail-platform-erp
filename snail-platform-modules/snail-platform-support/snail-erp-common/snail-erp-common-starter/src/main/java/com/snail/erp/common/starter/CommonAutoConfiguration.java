@@ -1,7 +1,16 @@
 package com.snail.erp.common.starter;
 
+import com.snail.erp.common.api.client.FileClient;
+import com.snail.erp.common.api.client.IdClient;
+import com.snail.erp.common.api.client.NotificationClient;
+import com.snail.erp.common.application.file.FileApplicationService;
+import com.snail.erp.common.application.id.IdService;
+import com.snail.erp.common.application.notify.NotificationApplicationService;
 import com.snail.erp.common.config.CommonModule;
 import com.snail.erp.common.config.CommonProperties;
+import com.snail.erp.common.infrastructure.client.FileLocalClientAdapter;
+import com.snail.erp.common.infrastructure.client.IdLocalClientAdapter;
+import com.snail.erp.common.infrastructure.client.NotificationLocalClientAdapter;
 import com.snail.platform.framework.data.DataAutoConfiguration;
 import com.snail.platform.framework.data.SnailMybatisAutoConfiguration;
 import com.snail.platform.framework.data.mybatis.ModuleMapperDefinition;
@@ -9,6 +18,8 @@ import com.snail.platform.framework.event.config.SnailEventAutoConfiguration;
 import com.snail.platform.framework.i18n.I18nAutoConfiguration;
 import com.snail.platform.framework.security.SecurityAutoConfiguration;
 import java.util.List;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -41,5 +52,48 @@ public class CommonAutoConfiguration {
                 List.of("com.snail.erp.common.infrastructure.persistence.mapper"),
                 List.of("classpath*:mapper/common/**/*.xml"),
                 List.of());
+    }
+
+    /**
+     * 本地调用模式的文件业务客户端：直接委托同进程应用服务，不经过 HTTP。
+     *
+     * @param fileApplicationService 文件应用服务
+     * @return 文件业务客户端
+     */
+    @Bean
+    @ConditionalOnProperty(prefix = "snail.common.integration", name = "mode",
+            havingValue = "LOCAL", matchIfMissing = true)
+    @ConditionalOnMissingBean(FileClient.class)
+    public FileClient commonFileLocalClient(FileApplicationService fileApplicationService) {
+        return new FileLocalClientAdapter(fileApplicationService);
+    }
+
+    /**
+     * 本地调用模式的取号业务客户端。
+     *
+     * @param idService 编号应用服务
+     * @return 取号业务客户端
+     */
+    @Bean
+    @ConditionalOnProperty(prefix = "snail.common.integration", name = "mode",
+            havingValue = "LOCAL", matchIfMissing = true)
+    @ConditionalOnMissingBean(IdClient.class)
+    public IdClient commonIdLocalClient(IdService idService) {
+        return new IdLocalClientAdapter(idService);
+    }
+
+    /**
+     * 本地调用模式的通知业务客户端。
+     *
+     * @param notificationApplicationService 通知应用服务
+     * @return 通知业务客户端
+     */
+    @Bean
+    @ConditionalOnProperty(prefix = "snail.common.integration", name = "mode",
+            havingValue = "LOCAL", matchIfMissing = true)
+    @ConditionalOnMissingBean(NotificationClient.class)
+    public NotificationClient commonNotificationLocalClient(
+            NotificationApplicationService notificationApplicationService) {
+        return new NotificationLocalClientAdapter(notificationApplicationService);
     }
 }

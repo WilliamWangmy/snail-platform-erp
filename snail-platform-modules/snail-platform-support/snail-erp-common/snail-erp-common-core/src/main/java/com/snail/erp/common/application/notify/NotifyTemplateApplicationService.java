@@ -1,6 +1,5 @@
 package com.snail.erp.common.application.notify;
 
-import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.snail.erp.common.api.error.CommonErrorCode;
 import com.snail.erp.common.api.notify.CreateTemplateRequest;
 import com.snail.erp.common.api.notify.CreateTemplateVersionRequest;
@@ -15,16 +14,13 @@ import com.snail.erp.common.api.notify.TemplateVersionSummaryDto;
 import com.snail.erp.common.api.notify.UpdateTemplateRequest;
 import com.snail.erp.common.api.notify.UpdateTemplateVersionRequest;
 import com.snail.erp.common.application.notify.TemplateRenderer.RenderedTemplate;
+import com.snail.erp.common.application.notify.model.NotifyTemplateData;
+import com.snail.erp.common.application.notify.model.NotifyTemplateI18nData;
+import com.snail.erp.common.application.notify.model.NotifyTemplateVersionData;
+import com.snail.erp.common.application.repository.NotifyTemplateRepository;
 import com.snail.erp.common.config.CommonContext;
-import com.snail.erp.common.config.CommonPersistence;
 import com.snail.erp.common.config.CommonProperties;
 import com.snail.erp.common.config.CommonTransactions;
-import com.snail.erp.common.infrastructure.persistence.mapper.notify.NotifyTemplateI18nMapper;
-import com.snail.erp.common.infrastructure.persistence.mapper.notify.NotifyTemplateMapper;
-import com.snail.erp.common.infrastructure.persistence.mapper.notify.NotifyTemplateVersionMapper;
-import com.snail.erp.common.infrastructure.persistence.po.notify.NotifyTemplateI18nPo;
-import com.snail.erp.common.infrastructure.persistence.po.notify.NotifyTemplatePo;
-import com.snail.erp.common.infrastructure.persistence.po.notify.NotifyTemplateVersionPo;
 import com.snail.platform.framework.core.error.BizException;
 import com.snail.platform.framework.core.response.PageResult;
 import java.time.Instant;
@@ -66,8 +62,8 @@ public class NotifyTemplateApplicationService {
     /** 模板名称最大长度。 */
     private static final int MAX_NAME_LENGTH = 128;
 
-    /** 持久化入口。 */
-    private final CommonPersistence persistence;
+    /** 模板持久化仓库。 */
+    private final NotifyTemplateRepository repository;
     /** 模块事务模板。 */
     private final CommonTransactions transactions;
     /** 可信上下文。 */
@@ -80,16 +76,16 @@ public class NotifyTemplateApplicationService {
     /**
      * 创建模板应用服务。
      *
-     * @param persistence 持久化入口
+     * @param repository 模板持久化仓库
      * @param transactions 模块事务模板
      * @param context 可信上下文
      * @param properties 配置属性
      * @param renderer 模板渲染器
      */
-    public NotifyTemplateApplicationService(CommonPersistence persistence, CommonTransactions transactions,
+    public NotifyTemplateApplicationService(NotifyTemplateRepository repository, CommonTransactions transactions,
                                             CommonContext context, CommonProperties properties,
                                             TemplateRenderer renderer) {
-        this.persistence = persistence;
+        this.repository = repository;
         this.transactions = transactions;
         this.context = context;
         this.properties = properties;
@@ -127,7 +123,7 @@ public class NotifyTemplateApplicationService {
         Instant now = context.now();
         long actorId = context.actorId();
         String actorName = context.actorName();
-        NotifyTemplatePo po = new NotifyTemplatePo();
+        NotifyTemplateData po = new NotifyTemplateData();
         po.tenantId = tenantId;
         po.templateCode = templateCode;
         po.channel = channel;
@@ -144,10 +140,10 @@ public class NotifyTemplateApplicationService {
         po.version = 0;
         try {
             transactions.execute(() -> {
-                if (templateMapper().selectByCodeAndChannel(tenantId, templateCode, channel) != null) {
+                if (repository.selectByCodeAndChannel(tenantId, templateCode, channel) != null) {
                     throw new BizException(CommonErrorCode.COMMON_NOTIFY_TEMPLATE_CODE_CONFLICT);
                 }
-                templateMapper().insert(po);
+                repository.insertTemplate(po);
                 return null;
             });
         } catch (DuplicateKeyException ex) {
@@ -173,25 +169,10 @@ public class NotifyTemplateApplicationService {
         int safePage = Math.max(page, 1);
         int safeSize = Math.min(Math.max(size, 1), 200);
         return transactions.read(() -> {
-            QueryWrapper<NotifyTemplatePo> wrapper = new QueryWrapper<>();
-            wrapper.eq("tenant_id", tenantId);
-            if (templateCode != null && !templateCode.isBlank()) {
-                wrapper.like("template_code", templateCode.trim());
-            }
-            if (channel != null && !channel.isBlank()) {
-                wrapper.eq("channel", channel.trim());
-            }
-            if (category != null && !category.isBlank()) {
-                wrapper.eq("category", category.trim());
-            }
-            if (status != null && !status.isBlank()) {
-                wrapper.eq("status", status.trim());
-            }
-            long total = templateMapper().selectCount(wrapper);
-            wrapper.orderByDesc("id").last("LIMIT " + safeSize + " OFFSET " + ((long) (safePage - 1) * safeSize));
-            List<NotifyTemplateDto> items = templateMapper().selectList(wrapper).stream()
-                    .map(this::toHeaderDto).toList();
-            return PageResult.of(items, total, safePage, safeSize);
+            PageResult<NotifyTemplateData> pageResult = repository.pageTemplates(tenantId, templateCode, channel,
+                    category, status, safePage, safeSize);
+            List<NotifyTemplateDto> items = pageResult.items().stream().map(this::toHeaderDto).toList();
+            return PageResult.of(items, pageResult.total(), pageResult.page(), pageResult.size());
         });
     }
 
@@ -204,14 +185,14 @@ public class NotifyTemplateApplicationService {
     public NotifyTemplateDetailDto get(long id) {
         long tenantId = context.requireTenantId();
         return transactions.read(() -> {
-            NotifyTemplatePo po = templateMapper().selectByIdAndTenant(tenantId, id);
+            NotifyTemplateData po = repository.selectByIdAndTenant(tenantId, id);
             if (po == null) {
                 throw new BizException(CommonErrorCode.COMMON_NOTIFY_TEMPLATE_NOT_FOUND);
             }
-            List<NotifyTemplateVersionPo> versions = versionMapper().selectListByTemplate(tenantId, id);
+            List<NotifyTemplateVersionData> versions = repository.listVersionsByTemplate(tenantId, id);
             List<TemplateVersionSummaryDto> summaries = new ArrayList<>();
             for (int i = versions.size() - 1; i >= 0; i--) {
-                NotifyTemplateVersionPo v = versions.get(i);
+                NotifyTemplateVersionData v = versions.get(i);
                 summaries.add(new TemplateVersionSummaryDto(v.id, v.versionNo, v.status, v.publishedById,
                         v.publishedByName, v.publishedAt, v.updateTime));
             }
@@ -237,7 +218,7 @@ public class NotifyTemplateApplicationService {
         long actorId = context.actorId();
         String actorName = context.actorName();
         return transactions.execute(() -> {
-            NotifyTemplatePo po = templateMapper().selectByIdAndTenantForUpdate(tenantId, id);
+            NotifyTemplateData po = repository.selectByIdAndTenantForUpdate(tenantId, id);
             if (po == null) {
                 throw new BizException(CommonErrorCode.COMMON_NOTIFY_TEMPLATE_NOT_FOUND);
             }
@@ -249,7 +230,7 @@ public class NotifyTemplateApplicationService {
             po.updaterName = actorName;
             po.updateTime = now;
             po.version = po.version + 1;
-            templateMapper().updateById(po);
+            repository.updateTemplate(po);
             return toHeaderDto(po);
         });
     }
@@ -269,12 +250,12 @@ public class NotifyTemplateApplicationService {
         long actorId = context.actorId();
         String actorName = context.actorName();
         return transactions.execute(() -> {
-            NotifyTemplatePo template = templateMapper().selectByIdAndTenantForUpdate(tenantId, templateId);
+            NotifyTemplateData template = repository.selectByIdAndTenantForUpdate(tenantId, templateId);
             if (template == null) {
                 throw new BizException(CommonErrorCode.COMMON_NOTIFY_TEMPLATE_NOT_FOUND);
             }
-            int nextNo = versionMapper().selectMaxVersionNo(tenantId, templateId) + 1;
-            NotifyTemplateVersionPo version = new NotifyTemplateVersionPo();
+            int nextNo = repository.selectMaxVersionNo(tenantId, templateId) + 1;
+            NotifyTemplateVersionData version = new NotifyTemplateVersionData();
             version.tenantId = tenantId;
             version.templateId = templateId;
             version.versionNo = nextNo;
@@ -288,13 +269,13 @@ public class NotifyTemplateApplicationService {
             version.updateTime = now;
             version.version = 0;
             try {
-                versionMapper().insert(version);
+                repository.insertVersion(version);
             } catch (DuplicateKeyException ex) {
                 // 行锁外仍出现重复版本号说明并发异常，统一按发布冲突返回
                 throw new BizException(CommonErrorCode.COMMON_NOTIFY_TEMPLATE_PUBLISH_CONFLICT);
             }
             for (TemplateContentRequest content : contents) {
-                NotifyTemplateI18nPo i18n = new NotifyTemplateI18nPo();
+                NotifyTemplateI18nData i18n = new NotifyTemplateI18nData();
                 i18n.tenantId = tenantId;
                 i18n.versionId = version.id;
                 i18n.locale = content.locale().trim();
@@ -302,9 +283,9 @@ public class NotifyTemplateApplicationService {
                 i18n.content = content.content();
                 i18n.createTime = now;
                 i18n.updateTime = now;
-                i18nMapper().insert(i18n);
+                repository.insertI18n(i18n);
             }
-            return toVersionDto(version, i18nMapper().selectByVersion(tenantId, version.id));
+            return toVersionDto(version, repository.listI18nByVersion(tenantId, version.id));
         });
     }
 
@@ -317,11 +298,11 @@ public class NotifyTemplateApplicationService {
     public List<TemplateVersionSummaryDto> listVersions(long templateId) {
         long tenantId = context.requireTenantId();
         return transactions.read(() -> {
-            NotifyTemplatePo template = templateMapper().selectByIdAndTenant(tenantId, templateId);
+            NotifyTemplateData template = repository.selectByIdAndTenant(tenantId, templateId);
             if (template == null) {
                 throw new BizException(CommonErrorCode.COMMON_NOTIFY_TEMPLATE_NOT_FOUND);
             }
-            return versionMapper().selectListByTemplate(tenantId, templateId).stream()
+            return repository.listVersionsByTemplate(tenantId, templateId).stream()
                     .sorted((a, b) -> Integer.compare(b.versionNo, a.versionNo))
                     .map(v -> new TemplateVersionSummaryDto(v.id, v.versionNo, v.status, v.publishedById,
                             v.publishedByName, v.publishedAt, v.updateTime))
@@ -339,8 +320,8 @@ public class NotifyTemplateApplicationService {
     public TemplateVersionDto getVersion(long templateId, long versionNo) {
         long tenantId = context.requireTenantId();
         return transactions.read(() -> {
-            NotifyTemplateVersionPo version = requireVersion(tenantId, templateId, versionNo);
-            return toVersionDto(version, i18nMapper().selectByVersion(tenantId, version.id));
+            NotifyTemplateVersionData version = requireVersion(tenantId, templateId, versionNo);
+            return toVersionDto(version, repository.listI18nByVersion(tenantId, version.id));
         });
     }
 
@@ -360,22 +341,22 @@ public class NotifyTemplateApplicationService {
         long actorId = context.actorId();
         String actorName = context.actorName();
         return transactions.execute(() -> {
-            NotifyTemplatePo template = templateMapper().selectByIdAndTenantForUpdate(tenantId, templateId);
+            NotifyTemplateData template = repository.selectByIdAndTenantForUpdate(tenantId, templateId);
             if (template == null) {
                 throw new BizException(CommonErrorCode.COMMON_NOTIFY_TEMPLATE_NOT_FOUND);
             }
-            NotifyTemplateVersionPo version = requireVersion(tenantId, templateId, versionNo);
+            NotifyTemplateVersionData version = requireVersion(tenantId, templateId, versionNo);
             if (!STATUS_DRAFT.equals(version.status)) {
                 throw new BizException(CommonErrorCode.COMMON_NOTIFY_VERSION_IMMUTABLE);
             }
-            int updated = versionMapper().updateDraft(tenantId, version.id, schema, version.version, actorId,
+            int updated = repository.updateDraftVersion(tenantId, version.id, schema, version.version, actorId,
                     actorName, now);
             if (updated == 0) {
                 throw new BizException(CommonErrorCode.COMMON_NOTIFY_TEMPLATE_PUBLISH_CONFLICT);
             }
-            i18nMapper().deleteByVersion(tenantId, version.id);
+            repository.deleteI18nByVersion(tenantId, version.id);
             for (TemplateContentRequest content : contents) {
-                NotifyTemplateI18nPo i18n = new NotifyTemplateI18nPo();
+                NotifyTemplateI18nData i18n = new NotifyTemplateI18nData();
                 i18n.tenantId = tenantId;
                 i18n.versionId = version.id;
                 i18n.locale = content.locale().trim();
@@ -383,10 +364,10 @@ public class NotifyTemplateApplicationService {
                 i18n.content = content.content();
                 i18n.createTime = now;
                 i18n.updateTime = now;
-                i18nMapper().insert(i18n);
+                repository.insertI18n(i18n);
             }
-            NotifyTemplateVersionPo fresh = versionMapper().selectByIdAndTenant(tenantId, version.id);
-            return toVersionDto(fresh, i18nMapper().selectByVersion(tenantId, version.id));
+            NotifyTemplateVersionData fresh = repository.selectVersionByIdAndTenant(tenantId, version.id);
+            return toVersionDto(fresh, repository.listI18nByVersion(tenantId, version.id));
         });
     }
 
@@ -403,18 +384,18 @@ public class NotifyTemplateApplicationService {
         long actorId = context.actorId();
         String actorName = context.actorName();
         return transactions.execute(() -> {
-            NotifyTemplatePo template = templateMapper().selectByIdAndTenantForUpdate(tenantId, templateId);
+            NotifyTemplateData template = repository.selectByIdAndTenantForUpdate(tenantId, templateId);
             if (template == null) {
                 throw new BizException(CommonErrorCode.COMMON_NOTIFY_TEMPLATE_NOT_FOUND);
             }
-            NotifyTemplateVersionPo version = requireVersion(tenantId, templateId, versionNo);
+            NotifyTemplateVersionData version = requireVersion(tenantId, templateId, versionNo);
             if (!STATUS_DRAFT.equals(version.status)) {
                 throw new BizException(CommonErrorCode.COMMON_NOTIFY_TEMPLATE_PUBLISH_CONFLICT);
             }
             // 校验默认 locale 内容存在且非空，schema 必须合法
-            List<NotifyTemplateI18nPo> contents = i18nMapper().selectByVersion(tenantId, version.id);
+            List<NotifyTemplateI18nData> contents = repository.listI18nByVersion(tenantId, version.id);
             String defaultLocale = properties.getNotify().getDefaultLocale();
-            NotifyTemplateI18nPo defaultContent = contents.stream()
+            NotifyTemplateI18nData defaultContent = contents.stream()
                     .filter(c -> defaultLocale.equalsIgnoreCase(c.locale)).findFirst().orElse(null);
             if (defaultContent == null || defaultContent.subject == null || defaultContent.subject.isBlank()
                     || defaultContent.content == null || defaultContent.content.isBlank()) {
@@ -422,8 +403,8 @@ public class NotifyTemplateApplicationService {
             }
             renderer.validateSchema(version.variableSchema);
             // 先退役旧版本，再 CAS 发布当前草稿
-            versionMapper().retirePublished(tenantId, templateId, actorId, actorName, now);
-            int published = versionMapper().publishDraft(tenantId, version.id, version.version, actorId, actorName, now);
+            repository.retirePublishedVersions(tenantId, templateId, actorId, actorName, now);
+            int published = repository.publishDraftVersion(tenantId, version.id, version.version, actorId, actorName, now);
             if (published == 0) {
                 throw new BizException(CommonErrorCode.COMMON_NOTIFY_TEMPLATE_PUBLISH_CONFLICT);
             }
@@ -435,8 +416,8 @@ public class NotifyTemplateApplicationService {
             template.updaterName = actorName;
             template.updateTime = now;
             template.version = template.version + 1;
-            templateMapper().updateById(template);
-            NotifyTemplateVersionPo fresh = versionMapper().selectByIdAndTenant(tenantId, version.id);
+            repository.updateTemplate(template);
+            NotifyTemplateVersionData fresh = repository.selectVersionByIdAndTenant(tenantId, version.id);
             return toVersionDto(fresh, contents);
         });
     }
@@ -453,8 +434,8 @@ public class NotifyTemplateApplicationService {
         long tenantId = context.requireTenantId();
         CommonProperties.Notify cfg = properties.getNotify();
         return transactions.read(() -> {
-            NotifyTemplateVersionPo version = requireVersion(tenantId, templateId, versionNo);
-            List<NotifyTemplateI18nPo> contents = i18nMapper().selectByVersion(tenantId, version.id);
+            NotifyTemplateVersionData version = requireVersion(tenantId, templateId, versionNo);
+            List<NotifyTemplateI18nData> contents = repository.listI18nByVersion(tenantId, version.id);
             List<String> available = contents.stream().map(c -> c.locale).toList();
             String requested = request == null ? null : request.locale();
             String resolved = NotifyLocaleSupport.resolveContentLocale(available, requested, cfg.getDefaultLocale());
@@ -462,7 +443,7 @@ public class NotifyTemplateApplicationService {
                 throw new BizException(com.snail.platform.framework.core.error.CommonErrorCode.VALIDATION_ERROR,
                         "locale");
             }
-            NotifyTemplateI18nPo content = contents.stream()
+            NotifyTemplateI18nData content = contents.stream()
                     .filter(c -> c.locale.equalsIgnoreCase(resolved)).findFirst().orElseThrow();
             Map<String, Object> variables = request == null || request.variables() == null
                     ? Map.of() : request.variables();
@@ -485,14 +466,14 @@ public class NotifyTemplateApplicationService {
         long actorId = context.actorId();
         String actorName = context.actorName();
         return transactions.execute(() -> {
-            NotifyTemplatePo po = templateMapper().selectByIdAndTenantForUpdate(tenantId, id);
+            NotifyTemplateData po = repository.selectByIdAndTenantForUpdate(tenantId, id);
             if (po == null) {
                 throw new BizException(CommonErrorCode.COMMON_NOTIFY_TEMPLATE_NOT_FOUND);
             }
             if (po.activeVersion == null) {
                 throw new BizException(CommonErrorCode.COMMON_NOTIFY_TEMPLATE_NOT_ACTIVE);
             }
-            NotifyTemplateVersionPo active = versionMapper().selectByTemplateAndNo(tenantId, id, po.activeVersion);
+            NotifyTemplateVersionData active = repository.selectVersionByTemplateAndNo(tenantId, id, po.activeVersion);
             if (active == null || !VERSION_PUBLISHED.equals(active.status)) {
                 throw new BizException(CommonErrorCode.COMMON_NOTIFY_TEMPLATE_NOT_ACTIVE);
             }
@@ -502,7 +483,7 @@ public class NotifyTemplateApplicationService {
                 po.updaterName = actorName;
                 po.updateTime = now;
                 po.version = po.version + 1;
-                templateMapper().updateById(po);
+                repository.updateTemplate(po);
             }
             return toHeaderDto(po);
         });
@@ -520,7 +501,7 @@ public class NotifyTemplateApplicationService {
         long actorId = context.actorId();
         String actorName = context.actorName();
         return transactions.execute(() -> {
-            NotifyTemplatePo po = templateMapper().selectByIdAndTenantForUpdate(tenantId, id);
+            NotifyTemplateData po = repository.selectByIdAndTenantForUpdate(tenantId, id);
             if (po == null) {
                 throw new BizException(CommonErrorCode.COMMON_NOTIFY_TEMPLATE_NOT_FOUND);
             }
@@ -530,7 +511,7 @@ public class NotifyTemplateApplicationService {
                 po.updaterName = actorName;
                 po.updateTime = now;
                 po.version = po.version + 1;
-                templateMapper().updateById(po);
+                repository.updateTemplate(po);
             }
             return toHeaderDto(po);
         });
@@ -609,8 +590,8 @@ public class NotifyTemplateApplicationService {
      * @param versionNo 版本号
      * @return 版本 PO
      */
-    private NotifyTemplateVersionPo requireVersion(long tenantId, long templateId, long versionNo) {
-        NotifyTemplateVersionPo version = versionMapper().selectByTemplateAndNo(tenantId, templateId, (int) versionNo);
+    private NotifyTemplateVersionData requireVersion(long tenantId, long templateId, long versionNo) {
+        NotifyTemplateVersionData version = repository.selectVersionByTemplateAndNo(tenantId, templateId, (int) versionNo);
         if (version == null || version.templateId == null || version.templateId != templateId) {
             throw new BizException(CommonErrorCode.COMMON_NOTIFY_TEMPLATE_NOT_FOUND);
         }
@@ -623,7 +604,7 @@ public class NotifyTemplateApplicationService {
      * @param po 模板 PO
      * @return 模板视图
      */
-    private NotifyTemplateDto toHeaderDto(NotifyTemplatePo po) {
+    private NotifyTemplateDto toHeaderDto(NotifyTemplateData po) {
         return new NotifyTemplateDto(po.id, po.templateCode, po.channel, po.category, po.name, po.status,
                 po.activeVersion, po.version, po.createTime, po.updateTime);
     }
@@ -635,39 +616,24 @@ public class NotifyTemplateApplicationService {
      * @param contents 语言内容 PO 列表
      * @return 版本详情
      */
-    private TemplateVersionDto toVersionDto(NotifyTemplateVersionPo version, List<NotifyTemplateI18nPo> contents) {
+    private TemplateVersionDto toVersionDto(NotifyTemplateVersionData version, List<NotifyTemplateI18nData> contents) {
         List<TemplateContentDto> dtos = new ArrayList<>();
         // 默认 locale 置前，其余按 locale 升序，便于前端展示
         String defaultLocale = properties.getNotify().getDefaultLocale();
-        Map<String, NotifyTemplateI18nPo> ordered = new LinkedHashMap<>();
-        for (NotifyTemplateI18nPo c : contents) {
+        Map<String, NotifyTemplateI18nData> ordered = new LinkedHashMap<>();
+        for (NotifyTemplateI18nData c : contents) {
             if (defaultLocale.equalsIgnoreCase(c.locale)) {
                 ordered.put(c.locale, c);
             }
         }
-        for (NotifyTemplateI18nPo c : contents) {
+        for (NotifyTemplateI18nData c : contents) {
             ordered.putIfAbsent(c.locale, c);
         }
-        for (NotifyTemplateI18nPo c : ordered.values()) {
+        for (NotifyTemplateI18nData c : ordered.values()) {
             dtos.add(new TemplateContentDto(c.locale, c.subject, c.content));
         }
         return new TemplateVersionDto(version.id, version.templateId, version.versionNo, version.status,
                 version.variableSchema, dtos, version.publishedById, version.publishedByName, version.publishedAt,
                 version.version, version.createTime, version.updateTime);
-    }
-
-    /** @return 模板头 Mapper */
-    private NotifyTemplateMapper templateMapper() {
-        return persistence.mapper(NotifyTemplateMapper.class);
-    }
-
-    /** @return 模板版本 Mapper */
-    private NotifyTemplateVersionMapper versionMapper() {
-        return persistence.mapper(NotifyTemplateVersionMapper.class);
-    }
-
-    /** @return 模板多语言 Mapper */
-    private NotifyTemplateI18nMapper i18nMapper() {
-        return persistence.mapper(NotifyTemplateI18nMapper.class);
     }
 }

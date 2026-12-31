@@ -6,12 +6,11 @@ import com.snail.erp.common.api.notify.InboxMessageDetailDto;
 import com.snail.erp.common.api.notify.InboxMessageDto;
 import com.snail.erp.common.api.notify.ReadAllResponse;
 import com.snail.erp.common.api.notify.UnreadSummaryDto;
+import com.snail.erp.common.application.notify.model.InboxMessageData;
+import com.snail.erp.common.application.repository.AnnouncementRepository;
+import com.snail.erp.common.application.repository.NotifyInboxRepository;
 import com.snail.erp.common.config.CommonContext;
-import com.snail.erp.common.config.CommonPersistence;
 import com.snail.erp.common.config.CommonTransactions;
-import com.snail.erp.common.infrastructure.persistence.mapper.notify.NotifyAnnouncementMapper;
-import com.snail.erp.common.infrastructure.persistence.mapper.notify.NotifyInboxMapper;
-import com.snail.erp.common.infrastructure.persistence.po.notify.row.InboxMessageRow;
 import com.snail.platform.framework.core.error.BizException;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -38,8 +37,10 @@ public class NotificationInboxService {
     /** 连续空白压缩。 */
     private static final Pattern WHITESPACE = Pattern.compile("\\s+");
 
-    /** 持久化入口。 */
-    private final CommonPersistence persistence;
+    /** 收件箱持久化仓库。 */
+    private final NotifyInboxRepository inboxRepository;
+    /** 公告持久化仓库。 */
+    private final AnnouncementRepository announcementRepository;
     /** 模块事务模板。 */
     private final CommonTransactions transactions;
     /** 可信上下文。 */
@@ -48,13 +49,17 @@ public class NotificationInboxService {
     /**
      * 创建收件箱服务。
      *
-     * @param persistence 持久化入口
+     * @param inboxRepository 收件箱持久化仓库
+     * @param announcementRepository 公告持久化仓库
      * @param transactions 模块事务模板
      * @param context 可信上下文
      */
-    public NotificationInboxService(CommonPersistence persistence, CommonTransactions transactions,
+    public NotificationInboxService(NotifyInboxRepository inboxRepository,
+                                    AnnouncementRepository announcementRepository,
+                                    CommonTransactions transactions,
                                     CommonContext context) {
-        this.persistence = persistence;
+        this.inboxRepository = inboxRepository;
+        this.announcementRepository = announcementRepository;
         this.transactions = transactions;
         this.context = context;
     }
@@ -77,18 +82,18 @@ public class NotificationInboxService {
         String cat = upperOrNull(category);
         InboxCursor decoded = decodeCursor(cursor);
         return transactions.read(() -> {
-            List<InboxMessageRow> rows = inboxMapper().selectInboxMessages(tenantId, userId, now, unreadOnly, cat,
+            List<InboxMessageData> rows = inboxRepository.selectInboxMessages(tenantId, userId, now, unreadOnly, cat,
                     decoded != null, decoded == null ? null : Instant.ofEpochMilli(decoded.timeMillis),
                     decoded == null ? 0L : decoded.id, pageSize + 1);
             boolean hasMore = rows.size() > pageSize;
-            List<InboxMessageRow> pageRows = hasMore ? rows.subList(0, pageSize) : rows;
+            List<InboxMessageData> pageRows = hasMore ? rows.subList(0, pageSize) : rows;
             List<InboxMessageDto> items = new ArrayList<>();
-            for (InboxMessageRow row : pageRows) {
+            for (InboxMessageData row : pageRows) {
                 items.add(toDto(row));
             }
             String nextCursor = null;
             if (hasMore && !pageRows.isEmpty()) {
-                InboxMessageRow last = pageRows.get(pageRows.size() - 1);
+                InboxMessageData last = pageRows.get(pageRows.size() - 1);
                 nextCursor = encodeCursor(last.createTime, last.id);
             }
             return new CursorPageResult<>(items, nextCursor, hasMore);
@@ -106,7 +111,7 @@ public class NotificationInboxService {
         long userId = NotifyUserSupport.requireUserId(context);
         Instant now = context.now();
         return transactions.read(() -> {
-            InboxMessageRow row = inboxMapper().selectOwnMessage(tenantId, userId, id, now);
+            InboxMessageData row = inboxRepository.selectOwnMessage(tenantId, userId, id, now);
             if (row == null) {
                 throw new BizException(CommonErrorCode.COMMON_NOTIFY_MESSAGE_NOT_FOUND);
             }
@@ -126,13 +131,13 @@ public class NotificationInboxService {
         long userId = NotifyUserSupport.requireUserId(context);
         Instant now = context.now();
         return transactions.execute(() -> {
-            InboxMessageRow row = inboxMapper().selectOwnMessage(tenantId, userId, id, now);
+            InboxMessageData row = inboxRepository.selectOwnMessage(tenantId, userId, id, now);
             if (row == null) {
                 throw new BizException(CommonErrorCode.COMMON_NOTIFY_MESSAGE_NOT_FOUND);
             }
             if (row.readAt == null) {
-                inboxMapper().markRead(tenantId, userId, id, now);
-                row = inboxMapper().selectOwnMessage(tenantId, userId, id, now);
+                inboxRepository.markRead(tenantId, userId, id, now);
+                row = inboxRepository.selectOwnMessage(tenantId, userId, id, now);
             }
             return toDto(row);
         });
@@ -150,7 +155,7 @@ public class NotificationInboxService {
         Instant now = context.now();
         String cat = upperOrNull(category);
         return transactions.execute(() -> {
-            int updated = inboxMapper().markAllRead(tenantId, userId, cat, now);
+            int updated = inboxRepository.markAllRead(tenantId, userId, cat, now);
             return new ReadAllResponse(updated);
         });
     }
@@ -166,12 +171,12 @@ public class NotificationInboxService {
         long userId = NotifyUserSupport.requireUserId(context);
         Instant now = context.now();
         return transactions.execute(() -> {
-            InboxMessageRow row = inboxMapper().selectOwnMessage(tenantId, userId, id, now);
+            InboxMessageData row = inboxRepository.selectOwnMessage(tenantId, userId, id, now);
             if (row == null) {
                 throw new BizException(CommonErrorCode.COMMON_NOTIFY_MESSAGE_NOT_FOUND);
             }
-            inboxMapper().archive(tenantId, userId, id, now);
-            return toDto(inboxMapper().selectOwnMessage(tenantId, userId, id, now));
+            inboxRepository.archive(tenantId, userId, id, now);
+            return toDto(inboxRepository.selectOwnMessage(tenantId, userId, id, now));
         });
     }
 
@@ -185,9 +190,9 @@ public class NotificationInboxService {
         long userId = NotifyUserSupport.requireUserId(context);
         Instant now = context.now();
         transactions.execute(() -> {
-            int updated = inboxMapper().softDelete(tenantId, userId, id, now);
+            int updated = inboxRepository.softDelete(tenantId, userId, id, now);
             // 更新 0 行有两种可能：条目根本不存在（报错）或已软删除（幂等成功）；用计数区分
-            if (updated == 0 && inboxMapper().countOwnRow(tenantId, userId, id) == 0) {
+            if (updated == 0 && inboxRepository.countOwnRow(tenantId, userId, id) == 0) {
                 throw new BizException(CommonErrorCode.COMMON_NOTIFY_MESSAGE_NOT_FOUND);
             }
             // 已软删除的行再次删除视为幂等成功
@@ -205,9 +210,8 @@ public class NotificationInboxService {
         long userId = NotifyUserSupport.requireUserId(context);
         Instant now = context.now();
         return transactions.read(() -> {
-            long notificationUnread = inboxMapper().countUnread(tenantId, userId, now);
-            long announcementUnread = persistence.mapper(NotifyAnnouncementMapper.class)
-                    .countVisibleUnread(tenantId, userId, now);
+            long notificationUnread = inboxRepository.countUnread(tenantId, userId, now);
+            long announcementUnread = announcementRepository.countVisibleUnread(tenantId, userId, now);
             return new UnreadSummaryDto(notificationUnread, announcementUnread, notificationUnread + announcementUnread);
         });
     }
@@ -218,7 +222,7 @@ public class NotificationInboxService {
      * @param row 收件箱联表行
      * @return 列表 DTO
      */
-    private static InboxMessageDto toDto(InboxMessageRow row) {
+    private static InboxMessageDto toDto(InboxMessageData row) {
         return new InboxMessageDto(row.id, row.messageId, row.title, summarize(row.content), row.linkUrl,
                 row.category, row.priority, row.readAt != null, row.readAt, row.createTime, row.expireAt);
     }
@@ -306,11 +310,6 @@ public class NotificationInboxService {
             return null;
         }
         return value.trim().toUpperCase(Locale.ROOT);
-    }
-
-    /** @return 收件箱 Mapper */
-    private NotifyInboxMapper inboxMapper() {
-        return persistence.mapper(NotifyInboxMapper.class);
     }
 
     /**

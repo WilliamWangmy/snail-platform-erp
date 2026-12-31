@@ -8,19 +8,13 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.baomidou.mybatisplus.core.MybatisConfiguration;
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.snail.platform.framework.core.error.BizException;
+import com.snail.platform.framework.core.response.PageResult;
 import com.snail.platform.iam.api.error.IamErrorCode;
 import com.snail.platform.iam.config.IamTenantContext;
-import com.snail.platform.iam.infrastructure.convert.AuditConverter;
-import com.snail.platform.iam.infrastructure.persistence.IamPersistence;
-import com.snail.platform.iam.infrastructure.persistence.mapper.audit.AuditLogMapper;
-import com.snail.platform.iam.infrastructure.persistence.po.audit.AuditLogPo;
-import org.apache.ibatis.builder.MapperBuilderAssistant;
-import org.junit.jupiter.api.BeforeAll;
+import com.snail.platform.iam.domain.model.AuditLogQuery;
+import com.snail.platform.iam.domain.repository.AuditLogRepository;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -30,32 +24,20 @@ import org.mockito.ArgumentCaptor;
  */
 class AuditControllerTest {
 
-    private AuditLogMapper auditLogMapper;
+    private AuditLogRepository auditLogRepository;
     private IamTenantContext tenantContext;
     private AuditController controller;
-
-    /**
-     * 初始化审计日志 Lambda 列缓存。
-     */
-    @BeforeAll
-    static void initLambdaCache() {
-        MybatisConfiguration configuration = new MybatisConfiguration();
-        MapperBuilderAssistant assistant = new MapperBuilderAssistant(configuration, "");
-        TableInfoHelper.initTableInfo(assistant, AuditLogPo.class);
-    }
 
     /**
      * 构造控制器并让分页查询返回空页。
      */
     @BeforeEach
     void setUp() {
-        IamPersistence persistence = mock(IamPersistence.class);
-        auditLogMapper = mock(AuditLogMapper.class);
+        auditLogRepository = mock(AuditLogRepository.class);
         tenantContext = mock(IamTenantContext.class);
-        when(persistence.mapper(AuditLogMapper.class)).thenReturn(auditLogMapper);
         when(tenantContext.requireTenantId()).thenReturn(7L);
-        when(auditLogMapper.selectPage(any(Page.class), any())).thenReturn(new Page<AuditLogPo>(1, 20, 0));
-        controller = new AuditController(persistence, tenantContext, mock(AuditConverter.class));
+        when(auditLogRepository.page(any())).thenReturn(PageResult.of(List.of(), 0L, 1, 20));
+        controller = new AuditController(auditLogRepository, tenantContext);
     }
 
     /**
@@ -65,10 +47,10 @@ class AuditControllerTest {
     void platformScopeFiltersNullTenant() {
         controller.list("LOGIN_POLICY_CHANGE", null, null, null, null, "platform", 1, 20);
 
-        LambdaQueryWrapper<AuditLogPo> wrapper = captureWrapper();
-        assertThat(wrapper.getSqlSegment()).contains("event_type", "tenant_id IS NULL");
-        assertThat(wrapper.getParamNameValuePairs().values()).contains("LOGIN_POLICY_CHANGE");
-        assertThat(wrapper.getParamNameValuePairs().values()).doesNotContain(7L);
+        AuditLogQuery query = captureQuery();
+        assertThat(query.platformScope()).isTrue();
+        assertThat(query.tenantId()).isNull();
+        assertThat(query.eventType()).isEqualTo("LOGIN_POLICY_CHANGE");
         verify(tenantContext, never()).requireTenantId();
     }
 
@@ -79,10 +61,10 @@ class AuditControllerTest {
     void tenantScopeFiltersCurrentTenant() {
         controller.list("LOGIN_SUCCESS", null, null, null, null, " TENANT ", 1, 20);
 
-        LambdaQueryWrapper<AuditLogPo> wrapper = captureWrapper();
-        assertThat(wrapper.getSqlSegment()).contains("tenant_id", "event_type");
-        assertThat(wrapper.getSqlSegment()).doesNotContain("tenant_id IS NULL");
-        assertThat(wrapper.getParamNameValuePairs().values()).contains(7L, "LOGIN_SUCCESS");
+        AuditLogQuery query = captureQuery();
+        assertThat(query.platformScope()).isFalse();
+        assertThat(query.tenantId()).isEqualTo(7L);
+        assertThat(query.eventType()).isEqualTo("LOGIN_SUCCESS");
     }
 
     /**
@@ -95,7 +77,7 @@ class AuditControllerTest {
                 BizException.class);
 
         assertThat(error.getErrorCode()).isEqualTo(IamErrorCode.REQUEST_INVALID);
-        verify(auditLogMapper, never()).selectPage(any(), any());
+        verify(auditLogRepository, never()).page(any());
     }
 
     /**
@@ -108,19 +90,17 @@ class AuditControllerTest {
                 BizException.class);
 
         assertThat(error.getErrorCode()).isEqualTo(IamErrorCode.REQUEST_INVALID);
-        verify(auditLogMapper, never()).selectPage(any(), any());
+        verify(auditLogRepository, never()).page(any());
     }
 
     /**
-     * 捕获控制器传给 Mapper 的查询包装器。
+     * 捕获控制器传给仓库的查询条件。
      *
-     * @return 审计查询包装器
+     * @return 审计查询条件
      */
-    @SuppressWarnings("unchecked")
-    private LambdaQueryWrapper<AuditLogPo> captureWrapper() {
-        ArgumentCaptor<LambdaQueryWrapper<AuditLogPo>> captor =
-                ArgumentCaptor.forClass(LambdaQueryWrapper.class);
-        verify(auditLogMapper).selectPage(any(Page.class), captor.capture());
+    private AuditLogQuery captureQuery() {
+        ArgumentCaptor<AuditLogQuery> captor = ArgumentCaptor.forClass(AuditLogQuery.class);
+        verify(auditLogRepository).page(captor.capture());
         return captor.getValue();
     }
 }

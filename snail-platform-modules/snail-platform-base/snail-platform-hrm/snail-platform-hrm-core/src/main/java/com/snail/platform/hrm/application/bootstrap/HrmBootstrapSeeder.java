@@ -1,12 +1,10 @@
 package com.snail.platform.hrm.application.bootstrap;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.snail.platform.framework.security.task.IdentityScope;
 import com.snail.platform.framework.security.task.SystemIdentityManager;
+import com.snail.platform.hrm.application.domain.OrganizationData;
+import com.snail.platform.hrm.application.repository.OrganizationRepository;
 import com.snail.platform.hrm.config.HrmProperties;
-import com.snail.platform.hrm.infrastructure.persistence.HrmPersistence;
-import com.snail.platform.hrm.infrastructure.persistence.mapper.organization.OrganizationMapper;
-import com.snail.platform.hrm.infrastructure.persistence.po.organization.OrganizationPo;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -32,21 +30,21 @@ public class HrmBootstrapSeeder implements ApplicationRunner, Ordered {
     private final HrmProperties properties;
     /** 系统主体管理器：为种子写入打开受控租户作用域。 */
     private final SystemIdentityManager identityManager;
-    /** HRM 持久化门面：只访问 HRM 模块自己的数据源。 */
-    private final HrmPersistence persistence;
+    /** 组织主数据仓库。 */
+    private final OrganizationRepository organizations;
 
     /**
      * 创建 HRM 启动种子执行器。
      *
      * @param properties HRM 配置
      * @param identityManager 系统主体管理器
-     * @param persistence HRM 持久化门面
+     * @param organizations 组织主数据仓库
      */
     public HrmBootstrapSeeder(HrmProperties properties, SystemIdentityManager identityManager,
-                              HrmPersistence persistence) {
+                              OrganizationRepository organizations) {
         this.properties = properties;
         this.identityManager = identityManager;
-        this.persistence = persistence;
+        this.organizations = organizations;
     }
 
     /**
@@ -66,24 +64,19 @@ public class HrmBootstrapSeeder implements ApplicationRunner, Ordered {
             return;
         }
         try (IdentityScope scope = identityManager.openForTenant(cfg.getTenantId())) {
-            OrganizationMapper mapper = persistence.mapper(OrganizationMapper.class);
-            List<OrganizationPo> existing = mapper.selectList(new LambdaQueryWrapper<OrganizationPo>()
-                    .eq(OrganizationPo::getTenantId, cfg.getTenantId())
-                    .eq(OrganizationPo::getOrgType, "LEGAL_ENTITY")
-                    .eq(OrganizationPo::getDeleted, 0)
-                    .orderByAsc(OrganizationPo::getId));
+            List<Long> existing = organizations.findIdsByOrgType(cfg.getTenantId(), "LEGAL_ENTITY");
             if (!existing.isEmpty()) {
                 return;
             }
-            OrganizationPo po = new OrganizationPo();
-            po.setTenantId(cfg.getTenantId());
-            po.setOrgType("LEGAL_ENTITY");
-            po.setCode(cfg.getLegalEntityCode());
-            po.setStatus("ENABLED");
-            po.setSortOrder(0);
-            mapper.insert(po);
+            OrganizationData organization = new OrganizationData();
+            organization.setTenantId(cfg.getTenantId());
+            organization.setOrgType("LEGAL_ENTITY");
+            organization.setCode(cfg.getLegalEntityCode());
+            organization.setStatus("ENABLED");
+            organization.setSortOrder(0);
+            OrganizationData created = organizations.insert(organization);
             LOGGER.info("hrm bootstrap legal entity created: id={}, tenantId={}, code={}",
-                    po.getId(), cfg.getTenantId(), cfg.getLegalEntityCode());
+                    created.getId(), cfg.getTenantId(), cfg.getLegalEntityCode());
         }
     }
 

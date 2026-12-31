@@ -1,6 +1,5 @@
 package com.snail.platform.iam.application.auth;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.snail.platform.framework.core.error.BizException;
 import com.snail.platform.iam.api.dto.auth.LoginRequest;
 import com.snail.platform.iam.api.dto.auth.LoginResponse;
@@ -11,16 +10,13 @@ import com.snail.platform.iam.application.audit.IamAuditWriter;
 import com.snail.platform.iam.application.permission.IamPermissionAssembler;
 import com.snail.platform.iam.application.tenant.TenantLoginPolicyService;
 import com.snail.platform.iam.config.IamProperties;
+import com.snail.platform.iam.domain.model.AccountCredentialData;
+import com.snail.platform.iam.domain.model.AccountData;
+import com.snail.platform.iam.domain.model.TenantData;
 import com.snail.platform.iam.infrastructure.auth.PlatformTokenIssuer;
-import com.snail.platform.iam.infrastructure.persistence.IamPersistence;
-import com.snail.platform.iam.infrastructure.persistence.mapper.account.AccountCredentialMapper;
-import com.snail.platform.iam.infrastructure.persistence.mapper.account.AccountMapper;
-import com.snail.platform.iam.infrastructure.persistence.mapper.account.AccountTenantMapper;
-import com.snail.platform.iam.infrastructure.persistence.mapper.tenant.TenantMapper;
-import com.snail.platform.iam.infrastructure.persistence.po.account.AccountCredentialPo;
-import com.snail.platform.iam.infrastructure.persistence.po.account.AccountPo;
-import com.snail.platform.iam.infrastructure.persistence.po.account.AccountTenantPo;
-import com.snail.platform.iam.infrastructure.persistence.po.tenant.TenantPo;
+import com.snail.platform.iam.domain.repository.AccountRepository;
+import com.snail.platform.iam.domain.repository.CredentialRepository;
+import com.snail.platform.iam.domain.repository.TenantRepository;
 import com.snail.platform.iam.infrastructure.security.IamCryptoService;
 import com.snail.platform.framework.security.task.IdentityScope;
 import com.snail.platform.framework.security.task.SystemIdentityManager;
@@ -39,8 +35,12 @@ import org.springframework.stereotype.Component;
 @Component
 public class PasswordLoginService {
 
-    /** 模块级 Mapper 获取入口。 */
-    private final IamPersistence persistence;
+    /** 账号持久化仓库。 */
+    private final AccountRepository accountRepository;
+    /** 租户持久化仓库。 */
+    private final TenantRepository tenantRepository;
+    /** 账号凭据持久化仓库。 */
+    private final CredentialRepository credentialRepository;
     /** 凭据服务：失败计数、锁定、过期标记与强改密判定。 */
     private final CredentialApplicationService credentials;
     /** 租户登录策略服务。 */
@@ -65,7 +65,9 @@ public class PasswordLoginService {
     /**
      * 创建账号密码登录应用服务。
      *
-     * @param persistence 模块级 Mapper 获取入口
+     * @param accountRepository 账号持久化仓库
+     * @param tenantRepository 租户持久化仓库
+     * @param credentialRepository 账号凭据持久化仓库
      * @param credentials 凭据服务
      * @param policyService 租户登录策略服务
      * @param permissionAssembler 权限组装器
@@ -76,7 +78,9 @@ public class PasswordLoginService {
      * @param identityManager 系统身份管理器
      * @param rateLimiter 登录尝试限流器
      */
-    public PasswordLoginService(IamPersistence persistence,
+    public PasswordLoginService(AccountRepository accountRepository,
+                                TenantRepository tenantRepository,
+                                CredentialRepository credentialRepository,
                                 CredentialApplicationService credentials,
                                 TenantLoginPolicyService policyService,
                                 IamPermissionAssembler permissionAssembler,
@@ -86,7 +90,9 @@ public class PasswordLoginService {
                                  IamProperties properties,
                                  SystemIdentityManager identityManager,
                                  LoginRateLimiter rateLimiter) {
-        this.persistence = persistence;
+        this.accountRepository = accountRepository;
+        this.tenantRepository = tenantRepository;
+        this.credentialRepository = credentialRepository;
         this.credentials = credentials;
         this.policyService = policyService;
         this.permissionAssembler = permissionAssembler;
@@ -112,14 +118,14 @@ public class PasswordLoginService {
         }
         rateLimiter.checkAndRecord(clientIp, request.username());
         // 消歧：permit 登录无令牌，候选检索按租户逐个以系统主体作用域执行（租户拦截器要求具体租户 ID）
-        AccountPo account = resolveAccount(request);
+        AccountData account = resolveAccount(request);
         // 状态机全程绑定目标租户作用域：凭据读写、失败计数与权限组装均为租户表访问
         try (IdentityScope scope = identityManager.openForTenant(account.getTenantId())) {
-            TenantPo tenant = requireTenant(account.getTenantId());
+            TenantData tenant = requireTenant(account.getTenantId());
             // 模式开关 → 账号状态 → 锁定 → 凭据 → 密码
             policyService.requireLocalLoginEnabled(tenant);
             requireUsableStatus(account, clientIp);
-            AccountCredentialPo credential = requireCredential(account, clientIp);
+            AccountCredentialData credential = requireCredential(account, clientIp);
             verifyOrThrow(credential, request.password(), account, clientIp);
             LoginResponse response = issueToken(account, tenant, "PASSWORD", "password");
             rateLimiter.reset(clientIp, request.username());
@@ -133,12 +139,11 @@ public class PasswordLoginService {
      * @param request 登录请求
      * @return 唯一目标账号
      */
-    private AccountPo resolveAccount(LoginRequest request) {
-        List<AccountPo> candidates = collectCandidates(request.username());
+    private AccountData resolveAccount(LoginRequest request) {
+        List<AccountData> candidates = collectCandidates(request.username());
         if (request.tenantCode() != null && !request.tenantCode().isBlank()) {
             // 显式租户直接过滤，命中即唯一目标，不触发消歧流程
-            TenantPo tenant = tenantMapper().selectOne(new LambdaQueryWrapper<TenantPo>()
-                    .eq(TenantPo::getCode, request.tenantCode()));
+            TenantData tenant = tenantRepository.findByCode(request.tenantCode());
             return candidates.stream()
                     .filter(a -> tenant != null && tenant.getId().equals(a.getTenantId()))
                     .findFirst()
@@ -163,13 +168,12 @@ public class PasswordLoginService {
      * @param username 登录名
      * @return 全部租户下的候选账号
      */
-    private List<AccountPo> collectCandidates(String username) {
-        List<AccountPo> candidates = new java.util.ArrayList<>();
-        for (TenantPo tenant : tenantMapper().selectList(null)) {
+    private List<AccountData> collectCandidates(String username) {
+        List<AccountData> candidates = new java.util.ArrayList<>();
+        for (TenantData tenant : tenantRepository.listAll()) {
             // 单租户作用域内查询，租户拦截器自动追加 tenant_id 谓词
             try (IdentityScope scope = identityManager.openForTenant(tenant.getId())) {
-                candidates.addAll(accountMapper().selectList(new LambdaQueryWrapper<AccountPo>()
-                        .eq(AccountPo::getUsername, username)));
+                candidates.addAll(accountRepository.listByUsername(username));
             }
         }
         return candidates;
@@ -181,7 +185,7 @@ public class PasswordLoginService {
      * @param request 登录请求
      * @return 永不返回，恒抛出
      */
-    private AccountPo rejectUnknownIdentity(LoginRequest request) {
+    private AccountData rejectUnknownIdentity(LoginRequest request) {
         pseudoVerify(request.password());
         throw new BizException(IamErrorCode.CREDENTIAL_INVALID);
     }
@@ -217,10 +221,10 @@ public class PasswordLoginService {
      * 加载目标租户；租户不存在或已删除按账号不可见处理。
      *
      * @param tenantId 租户 ID
-     * @return 租户 PO
+     * @return 租户数据
      */
-    private TenantPo requireTenant(long tenantId) {
-        TenantPo tenant = tenantMapper().selectById(tenantId);
+    private TenantData requireTenant(long tenantId) {
+        TenantData tenant = tenantRepository.findById(tenantId);
         if (tenant == null) {
             throw new BizException(IamErrorCode.CREDENTIAL_INVALID);
         }
@@ -233,7 +237,7 @@ public class PasswordLoginService {
      * @param account 目标账号
      * @param clientIp 客户端 IP 摘要
      */
-    private void requireUsableStatus(AccountPo account, String clientIp) {
+    private void requireUsableStatus(AccountData account, String clientIp) {
         if (AccountStatus.DISABLED.name().equals(account.getStatus())) {
             auditFailure(account, "DISABLED", clientIp);
             throw new BizException(IamErrorCode.CREDENTIAL_INVALID);
@@ -251,11 +255,9 @@ public class PasswordLoginService {
      * @param clientIp 客户端 IP 摘要
      * @return ACTIVE 凭据
      */
-    private AccountCredentialPo requireCredential(AccountPo account, String clientIp) {
-        AccountCredentialPo credential = credentialMapper().selectOne(new LambdaQueryWrapper<AccountCredentialPo>()
-                .eq(AccountCredentialPo::getTenantId, account.getTenantId())
-                .eq(AccountCredentialPo::getAccountId, account.getId())
-                .eq(AccountCredentialPo::getCredentialType, "PASSWORD"));
+    private AccountCredentialData requireCredential(AccountData account, String clientIp) {
+        AccountCredentialData credential = credentialRepository.findPassword(account.getTenantId(),
+                account.getId());
         // 凭据缺失或非 ACTIVE 与密码错误同码，不泄露账号凭据状态
         if (credential == null || !"ACTIVE".equals(credential.getStatus())) {
             auditFailure(account, "NO_CREDENTIAL", clientIp);
@@ -277,7 +279,8 @@ public class PasswordLoginService {
      * @param account 目标账号
      * @param clientIp 客户端 IP 摘要
      */
-    private void verifyOrThrow(AccountCredentialPo credential, String password, AccountPo account, String clientIp) {
+    private void verifyOrThrow(AccountCredentialData credential, String password, AccountData account,
+                               String clientIp) {
         String expected = crypto.decryptSecret(credential.getSecretCipher());
         // MessageDigest.isEqual 为常量时间实现，防时序侧信道
         if (MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8),
@@ -299,7 +302,7 @@ public class PasswordLoginService {
      * @param mode 审计 detail 中的登录模式（password/sso）
      * @return 登录响应
      */
-    public LoginResponse issueToken(AccountPo account, TenantPo tenant, String auditClientId, String mode) {
+    public LoginResponse issueToken(AccountData account, TenantData tenant, String auditClientId, String mode) {
         // 成功登录清零失败计数并解除锁定窗口
         credentials.clearLockOnUnlock(account.getId());
         // 过期检查可能翻转强改密标记，必须先于判定执行
@@ -330,14 +333,10 @@ public class PasswordLoginService {
      * @param tenant 目标租户
      * @return 法人 ID；均缺失时抛签发错误
      */
-    private long resolveLegalEntityId(AccountPo account, TenantPo tenant) {
-        AccountTenantPo binding = accountTenantMapper().selectOne(new LambdaQueryWrapper<AccountTenantPo>()
-                .eq(AccountTenantPo::getTenantId, account.getTenantId())
-                .eq(AccountTenantPo::getAccountId, account.getId())
-                .eq(AccountTenantPo::getIsPrimary, 1)
-                .eq(AccountTenantPo::getStatus, "ENABLED"));
-        if (binding != null && binding.getLegalEntityId() != null) {
-            return binding.getLegalEntityId();
+    private long resolveLegalEntityId(AccountData account, TenantData tenant) {
+        Long legalEntityId = accountRepository.findPrimaryLegalEntityId(account.getTenantId(), account.getId());
+        if (legalEntityId != null) {
+            return legalEntityId;
         }
         if (tenant.getDefaultLegalEntityId() != null) {
             return tenant.getDefaultLegalEntityId();
@@ -352,45 +351,10 @@ public class PasswordLoginService {
      * @param reason 拒绝原因：DISABLED/PENDING_ACTIVATION/INVALID/LOCKED
      * @param clientIp 客户端 IP 摘要
      */
-    private void auditFailure(AccountPo account, String reason, String clientIp) {
+    private void auditFailure(AccountData account, String reason, String clientIp) {
         audit.writeTenantEvent("LOGIN_FAILURE", account.getId(), account.getUsername(),
                 "PASSWORD", "DENIED", "{\"mode\":\"password\",\"reason\":\"" + reason
                         + "\",\"clientIp\":\"" + clientIp + "\"}");
     }
 
-    /**
-     * 获取账号 Mapper 代理，随调用绑定当前 IAM 模块事务。
-     *
-     * @return AccountMapper 代理
-     */
-    private AccountMapper accountMapper() {
-        return persistence.mapper(AccountMapper.class);
-    }
-
-    /**
-     * 获取租户 Mapper 代理，随调用绑定当前 IAM 模块事务。
-     *
-     * @return TenantMapper 代理
-     */
-    private TenantMapper tenantMapper() {
-        return persistence.mapper(TenantMapper.class);
-    }
-
-    /**
-     * 获取凭据 Mapper 代理，随调用绑定当前 IAM 模块事务。
-     *
-     * @return AccountCredentialMapper 代理
-     */
-    private AccountCredentialMapper credentialMapper() {
-        return persistence.mapper(AccountCredentialMapper.class);
-    }
-
-    /**
-     * 获取账号租户 Mapper 代理，随调用绑定当前 IAM 模块事务。
-     *
-     * @return AccountTenantMapper 代理
-     */
-    private AccountTenantMapper accountTenantMapper() {
-        return persistence.mapper(AccountTenantMapper.class);
-    }
 }

@@ -2,11 +2,10 @@ package com.snail.platform.iam.application.audit;
 
 import com.snail.platform.framework.core.context.TraceContext;
 import com.snail.platform.iam.config.IamTenantContext;
-import com.snail.platform.iam.infrastructure.persistence.mapper.audit.AuditLogMapper;
-import com.snail.platform.iam.infrastructure.persistence.po.audit.AuditLogPo;
+import com.snail.platform.iam.domain.model.AuditLogEntry;
+import com.snail.platform.iam.domain.repository.AuditLogRepository;
 import java.time.Instant;
 import org.springframework.stereotype.Component;
-import com.snail.platform.iam.infrastructure.persistence.IamPersistence;
 
 /**
  * IAM 审计写入器；审计与业务写入同事务，detail 只写受控摘要（详细设计 §4.7）。
@@ -17,8 +16,8 @@ import com.snail.platform.iam.infrastructure.persistence.IamPersistence;
 @Component
 public class IamAuditWriter {
 
-    /** 模块级 Mapper 获取入口，所有 Mapper 经 IAM 专属 SqlSessionTemplate 代理访问。 */
-    private final IamPersistence persistence;
+    /** 审计日志持久化仓库。 */
+    private final AuditLogRepository auditLogRepository;
 
     /** 可信租户上下文，租户级动作取租户 ID 用。 */
     private final IamTenantContext tenantContext;
@@ -27,21 +26,12 @@ public class IamAuditWriter {
      * 创建审计写入器。
      *
      * @param tenantContext 可信租户上下文
-     * @param persistence 模块级 Mapper 获取入口
+     * @param auditLogRepository 审计日志持久化仓库
      */
-    public IamAuditWriter(IamPersistence persistence,
+    public IamAuditWriter(AuditLogRepository auditLogRepository,
                         IamTenantContext tenantContext) {
-        this.persistence = persistence;
+        this.auditLogRepository = auditLogRepository;
         this.tenantContext = tenantContext;
-    }
-
-    /**
-     * 获取审计日志 Mapper 代理，随调用绑定当前 IAM 模块事务。
-     *
-     * @return AuditLogMapper 代理
-     */
-    private AuditLogMapper auditLogMapper() {
-        return persistence.mapper(AuditLogMapper.class);
     }
 
     /**
@@ -93,21 +83,11 @@ public class IamAuditWriter {
      */
     private void insert(String eventType, Long tenantId, Long accountId, String subject,
                         String clientId, String result, String detail) {
-        AuditLogPo po = new AuditLogPo();
-        po.setTenantId(tenantId);
-        po.setEventType(eventType);
+        Instant occurredAt = Instant.now();
         // 审计主体类型按是否存在账号 ID 粗分；精确类型由调用方 detail 承载
-        po.setPrincipalType(accountId == null ? "CLIENT" : "USER");
-        po.setAccountId(accountId);
-        po.setSubject(subject);
-        po.setClientId(clientId);
-        // traceId 只取链路上下文，不参与判定
-        po.setTraceId(TraceContext.get());
-        po.setResult(result);
-        po.setDetail(detail);
-        po.setOccurredAt(Instant.now());
-        // 审计表无 creator/updater 审计列，不参与审计填充，落库时刻在此显式写入
-        po.setCreatedAt(po.getOccurredAt());
-        auditLogMapper().insert(po);
+        String principalType = accountId == null ? "CLIENT" : "USER";
+        // traceId 只取链路上下文，不参与判定；照表无 creator/updater 列，落库时刻显式写入
+        auditLogRepository.insert(new AuditLogEntry(tenantId, eventType, principalType, accountId, subject,
+                clientId, TraceContext.get(), result, detail, occurredAt, occurredAt));
     }
 }

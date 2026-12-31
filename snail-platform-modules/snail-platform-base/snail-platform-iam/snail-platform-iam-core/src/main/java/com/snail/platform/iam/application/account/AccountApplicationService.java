@@ -1,8 +1,5 @@
 package com.snail.platform.iam.application.account;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.baomidou.mybatisplus.core.metadata.IPage;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.snail.platform.framework.core.error.BizException;
 import com.snail.platform.framework.core.response.PageResult;
 import com.snail.platform.framework.security.context.SecurityContextFacade;
@@ -12,7 +9,6 @@ import com.snail.platform.iam.api.dto.account.AccountQuery;
 import com.snail.platform.iam.api.dto.account.AccountUpdateRequest;
 import com.snail.platform.iam.api.dto.account.AccountView;
 import com.snail.platform.iam.api.enums.AccountStatus;
-import com.snail.platform.iam.api.enums.CredentialType;
 import com.snail.platform.iam.api.error.IamErrorCode;
 import com.snail.platform.iam.api.event.AccountSnapshot;
 import com.snail.platform.iam.api.event.IamEventTypes;
@@ -20,23 +16,15 @@ import com.snail.platform.iam.application.audit.IamAuditWriter;
 import com.snail.platform.iam.application.audit.IamAuditJson;
 import com.snail.platform.iam.config.IamTenantContext;
 import com.snail.platform.iam.config.IamTransactions;
+import com.snail.platform.iam.domain.model.AccountData;
+import com.snail.platform.iam.domain.model.AccountTenantData;
 import com.snail.platform.iam.infrastructure.event.IamEventPublisher;
 import com.snail.platform.iam.infrastructure.auth.AccountTokenRevocationStore;
 import com.snail.platform.iam.infrastructure.keycloak.KeycloakAdminClient;
-import com.snail.platform.iam.infrastructure.convert.AccountConverter;
-import com.snail.platform.iam.infrastructure.persistence.mapper.account.AccountMapper;
-import com.snail.platform.iam.infrastructure.persistence.mapper.account.AccountCredentialMapper;
-import com.snail.platform.iam.infrastructure.persistence.mapper.account.AccountTenantMapper;
-import com.snail.platform.iam.infrastructure.persistence.po.account.AccountPo;
-import com.snail.platform.iam.infrastructure.persistence.po.account.AccountCredentialPo;
-import com.snail.platform.iam.infrastructure.persistence.po.account.AccountTenantPo;
+import com.snail.platform.iam.domain.repository.AccountRepository;
 import java.time.Instant;
-import java.util.List;
-import java.util.Map;
-import java.util.stream.Collectors;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
-import com.snail.platform.iam.infrastructure.persistence.IamPersistence;
 
 /**
  * 账号应用服务：主档 CRUD、启停用/解锁与租户归属维护（详细设计 §2.1 账号与租户归属）。
@@ -47,8 +35,8 @@ import com.snail.platform.iam.infrastructure.persistence.IamPersistence;
 @Component
 public class AccountApplicationService {
 
-    /** 模块级 Mapper 获取入口，所有 Mapper 经 IAM 专属 SqlSessionTemplate 代理访问。 */
-    private final IamPersistence persistence;
+    /** 账号持久化仓库。 */
+    private final AccountRepository accountRepository;
 
     /** 模块事务模板。 */
     private final IamTransactions transactions;
@@ -58,8 +46,6 @@ public class AccountApplicationService {
     private final IamEventPublisher events;
     /** Keycloak Admin 适配。 */
     private final KeycloakAdminClient keycloak;
-    /** 账号 PO → 视图映射器。 */
-    private final AccountConverter accountConverter;
     /** 审计写入器。 */
     private final IamAuditWriter audit;
     /** 安全上下文门面提供者，取当前操作者主体（ObjectProvider 延迟解析）。 */
@@ -74,122 +60,27 @@ public class AccountApplicationService {
      * @param tenantContext 租户上下文
      * @param events 事件发布
      * @param keycloak Keycloak 适配
-     * @param accountConverter 账号映射器
      * @param audit 审计写入器
      * @param securityContextProvider 安全上下文门面提供者
      * @param tokenRevocations 账号令牌吊销存储
-     * @param persistence 模块级 Mapper 获取入口
+     * @param accountRepository 账号持久化仓库
      */
-    public AccountApplicationService(IamPersistence persistence,
+    public AccountApplicationService(AccountRepository accountRepository,
                         IamTransactions transactions,
                         IamTenantContext tenantContext,
                         IamEventPublisher events,
-                        KeycloakAdminClient keycloak,
-                         AccountConverter accountConverter,
+                         KeycloakAdminClient keycloak,
                          IamAuditWriter audit,
                          ObjectProvider<SecurityContextFacade> securityContextProvider,
                          AccountTokenRevocationStore tokenRevocations) {
-        this.persistence = persistence;
+        this.accountRepository = accountRepository;
         this.transactions = transactions;
         this.tenantContext = tenantContext;
         this.events = events;
         this.keycloak = keycloak;
-        this.accountConverter = accountConverter;
         this.audit = audit;
         this.securityContextProvider = securityContextProvider;
         this.tokenRevocations = tokenRevocations;
-    }
-
-    /**
-     * 获取账号 Mapper 代理，随调用绑定当前 IAM 模块事务。
-     *
-     * @return AccountMapper 代理
-     */
-    private AccountMapper accountMapper() {
-        return persistence.mapper(AccountMapper.class);
-    }
-
-    /**
-     * 获取账号租户授权 Mapper 代理，随调用绑定当前 IAM 模块事务。
-     *
-     * @return AccountTenantMapper 代理
-     */
-    private AccountTenantMapper accountTenantMapper() {
-        return persistence.mapper(AccountTenantMapper.class);
-    }
-
-    /**
-     * 获取账号凭据 Mapper 代理，用于向账号视图补充凭据乐观锁版本。
-     *
-     * @return AccountCredentialMapper 代理
-     */
-    private AccountCredentialMapper credentialMapper() {
-        return persistence.mapper(AccountCredentialMapper.class);
-    }
-
-    /**
-     * 查询账号当前 PASSWORD 凭据的版本；无凭据时返回 null。
-     *
-     * @param tenantId 租户 ID
-     * @param accountId 账号 ID
-     * @return 凭据版本，可空
-     */
-    private Integer credentialVersion(long tenantId, long accountId) {
-        AccountCredentialPo credential = credentialMapper().selectOne(new LambdaQueryWrapper<AccountCredentialPo>()
-                .select(AccountCredentialPo::getVersion)
-                .eq(AccountCredentialPo::getTenantId, tenantId)
-                .eq(AccountCredentialPo::getAccountId, accountId)
-                .eq(AccountCredentialPo::getCredentialType, CredentialType.PASSWORD.name()));
-        return credential == null || credential.getVersion() == null ? null : credential.getVersion();
-    }
-
-    /**
-     * 账号视图补充凭据版本，供前端管理员重置密码提交正确的乐观锁版本。
-     *
-     * @param po 账号 PO
-     * @return 账号视图
-     */
-    private AccountView toView(AccountPo po) {
-        long tenantId = tenantContext.requireTenantId();
-        return withCredentialVersion(accountConverter.toView(po), credentialVersion(tenantId, po.getId()));
-    }
-
-    /**
-     * 复制账号视图并附加当前凭据版本，账号主档 version 保持不变。
-     *
-     * @param view 映射后的账号视图
-     * @param credentialVersion PASSWORD 凭据版本，可空
-     * @return 带凭据版本的账号视图
-     */
-    private AccountView withCredentialVersion(AccountView view, Integer credentialVersion) {
-        return new AccountView(view.id(), view.tenantId(), view.username(), view.displayName(), view.accountType(),
-                view.status(), view.keycloakSub(), view.employeeId(), view.employeeNo(), view.email(), view.locale(),
-                view.timeZone(), view.version(), credentialVersion, view.createTime(), view.updateTime());
-    }
-
-    /**
-     * 批量补充列表账号视图的凭据版本，避免逐行查询。
-     *
-     * @param accounts 账号 PO 列表
-     * @return 账号视图列表
-     */
-    private List<AccountView> toViews(long tenantId, List<AccountPo> accounts) {
-        if (accounts.isEmpty()) {
-            return List.of();
-        }
-        List<Long> accountIds = accounts.stream().map(AccountPo::getId).toList();
-        Map<Long, Integer> versions = credentialMapper().selectList(new LambdaQueryWrapper<AccountCredentialPo>()
-                        .select(AccountCredentialPo::getAccountId, AccountCredentialPo::getVersion)
-                        .eq(AccountCredentialPo::getTenantId, tenantId)
-                        .in(AccountCredentialPo::getAccountId, accountIds)
-                        .eq(AccountCredentialPo::getCredentialType, CredentialType.PASSWORD.name()))
-                .stream()
-                .filter(c -> c.getVersion() != null)
-                .collect(Collectors.toMap(AccountCredentialPo::getAccountId,
-                        AccountCredentialPo::getVersion, (left, right) -> left));
-        return accounts.stream()
-                .map(po -> withCredentialVersion(accountConverter.toView(po), versions.get(po.getId())))
-                .toList();
     }
 
     /**
@@ -206,7 +97,7 @@ public class AccountApplicationService {
             if (request.employeeId() != null) {
                 requireEmployeeFree(tenantId, request.employeeId());
             }
-            AccountPo po = new AccountPo();
+            AccountData po = new AccountData();
             po.setTenantId(tenantId);
             po.setUsername(request.username());
             po.setDisplayName(request.displayName().trim());
@@ -216,24 +107,25 @@ public class AccountApplicationService {
             po.setEmployeeId(request.employeeId());
             po.setEmployeeNo(request.employeeNo());
             po.setEmail(request.email());
-            accountMapper().insert(po);
+            AccountData created = accountRepository.insert(po);
             // 可选法人归属：首条归属即主法人
             if (request.legalEntityId() != null) {
-                AccountTenantPo tenantPo = new AccountTenantPo();
+                AccountTenantData tenantPo = new AccountTenantData();
                 tenantPo.setTenantId(tenantId);
-                tenantPo.setAccountId(po.getId());
+                tenantPo.setAccountId(created.getId());
                 tenantPo.setLegalEntityId(request.legalEntityId());
                 tenantPo.setIsPrimary(1);
                 // DDL chk_account_tenant_status 仅允许 ENABLED/DISABLED
                 tenantPo.setStatus("ENABLED");
-                accountTenantMapper().insert(tenantPo);
+                accountRepository.insertTenantBinding(tenantPo);
             }
-            events.publish(IamEventTypes.ACCOUNT_CREATED, tenantId, po.getId(),
-                    new AccountSnapshot(po.getId(), tenantId, po.getStatus(), po.getAccountType(), po.getEmployeeId()));
-            audit.writeTenantEvent("ACCOUNT_CREATED", po.getId(), operatorSubject(), null, "SUCCESS",
+            events.publish(IamEventTypes.ACCOUNT_CREATED, tenantId, created.getId(),
+                    new AccountSnapshot(created.getId(), tenantId, created.getStatus(), created.getAccountType(),
+                            created.getEmployeeId()));
+            audit.writeTenantEvent("ACCOUNT_CREATED", created.getId(), operatorSubject(), null, "SUCCESS",
                     "{\"username\":\"" + IamAuditJson.escape(po.getUsername()) + "\",\"accountType\":\""
                             + IamAuditJson.escape(po.getAccountType()) + "\"}");
-            return accountConverter.toView(po);
+            return accountRepository.toPlainView(created);
         });
     }
 
@@ -246,7 +138,7 @@ public class AccountApplicationService {
      */
     public AccountView get(long id) {
         long tenantId = tenantContext.requireTenantId();
-        return toView(requireAccount(tenantId, id));
+        return accountRepository.toView(requireAccount(tenantId, id));
     }
 
     /**
@@ -257,25 +149,7 @@ public class AccountApplicationService {
      */
     public PageResult<AccountView> list(AccountQuery query) {
         long tenantId = tenantContext.requireTenantId();
-        int page = query.pageNum() == null ? 1 : query.pageNum();
-        int size = query.pageSize() == null ? 20 : query.pageSize();
-        LambdaQueryWrapper<AccountPo> wrapper = new LambdaQueryWrapper<AccountPo>()
-                .eq(AccountPo::getTenantId, tenantId)
-                .eq(query.status() != null && !query.status().isBlank(), AccountPo::getStatus, query.status())
-                .eq(query.accountType() != null && !query.accountType().isBlank(),
-                        AccountPo::getAccountType, query.accountType())
-                .orderByAsc(AccountPo::getId);
-        // 关键字命中登录名 / 显示名 / 员工号 / sub 四个等值与模糊列
-        if (query.keyword() != null && !query.keyword().isBlank()) {
-            String kw = query.keyword().trim();
-            wrapper.and(w -> w.like(AccountPo::getUsername, kw)
-                    .or().like(AccountPo::getDisplayName, kw)
-                    .or().like(AccountPo::getEmployeeNo, kw)
-                    .or().like(AccountPo::getKeycloakSub, kw));
-        }
-        IPage<AccountPo> result = accountMapper().selectPage(Page.of(page, size), wrapper);
-        List<AccountView> items = toViews(tenantId, result.getRecords());
-        return PageResult.of(items, result.getTotal(), page, size);
+        return accountRepository.page(tenantId, query);
     }
 
     /**
@@ -290,15 +164,15 @@ public class AccountApplicationService {
         return transactions.execute(() -> {
             requireAccount(tenantId, id);
             Instant now = Instant.now();
-            int updated = accountMapper().updateProfile(tenantId, id, request.version(),
+            int updated = accountRepository.updateProfile(tenantId, id, request.version(),
                     request.displayName().trim(), request.locale(), request.timeZone(), operatorId(), now);
             if (updated == 0) {
                 throw new BizException(IamErrorCode.VERSION_CONFLICT);
             }
-            AccountPo refreshed = requireAccount(tenantId, id);
+            AccountData refreshed = requireAccount(tenantId, id);
             audit.writeTenantEvent("ACCOUNT_UPDATED", id, operatorSubject(), null, "SUCCESS",
                     "{\"displayName\":\"" + IamAuditJson.escape(request.displayName().trim()) + "\"}");
-            return toView(refreshed);
+            return accountRepository.toView(refreshed);
         });
     }
 
@@ -322,7 +196,7 @@ public class AccountApplicationService {
      */
     public void activateIfPending(long id) {
         long tenantId = tenantContext.requireTenantId();
-        AccountPo po = requireAccount(tenantId, id);
+        AccountData po = requireAccount(tenantId, id);
         if (!AccountStatus.PENDING_ACTIVATION.name().equals(po.getStatus())) {
             return;
         }
@@ -369,9 +243,9 @@ public class AccountApplicationService {
     private AccountView changeStatus(long id, Integer version, AccountStatus target) {
         long tenantId = tenantContext.requireTenantId();
         return transactions.execute(() -> {
-            AccountPo po = requireAccount(tenantId, id);
+            AccountData po = requireAccount(tenantId, id);
             Instant now = Instant.now();
-            int updated = accountMapper().updateStatus(tenantId, id, version, target.name(), operatorId(), now);
+            int updated = accountRepository.updateStatus(tenantId, id, version, target.name(), operatorId(), now);
             if (updated == 0) {
                 throw new BizException(IamErrorCode.VERSION_CONFLICT);
             }
@@ -385,7 +259,7 @@ public class AccountApplicationService {
                     new AccountSnapshot(id, tenantId, target.name(), po.getAccountType(), po.getEmployeeId()));
             audit.writeTenantEvent("ACCOUNT_STATUS_CHANGED", id, operatorSubject(), null, "SUCCESS",
                     "{\"status\":\"" + target.name() + "\"}");
-            return toView(requireAccount(tenantId, id));
+            return accountRepository.toView(requireAccount(tenantId, id));
         });
     }
 
@@ -420,13 +294,10 @@ public class AccountApplicationService {
      *
      * @param tenantId 租户 ID
      * @param id 账号 ID
-     * @return 账号 PO
+     * @return 账号数据
      */
-    public AccountPo requireAccount(long tenantId, long id) {
-        AccountPo po = accountMapper().selectOne(new LambdaQueryWrapper<AccountPo>()
-                .eq(AccountPo::getTenantId, tenantId)
-                .eq(AccountPo::getId, id)
-                .eq(AccountPo::getDeleted, 0));
+    public AccountData requireAccount(long tenantId, long id) {
+        AccountData po = accountRepository.findInTenant(tenantId, id);
         if (po == null) {
             throw new BizException(IamErrorCode.ACCOUNT_NOT_FOUND);
         }
@@ -439,11 +310,7 @@ public class AccountApplicationService {
      * @param username 登录名
      */
     private void requireUsernameFree(long tenantId, String username) {
-        Long count = accountMapper().selectCount(new LambdaQueryWrapper<AccountPo>()
-                .eq(AccountPo::getTenantId, tenantId)
-                .eq(AccountPo::getUsername, username)
-                .eq(AccountPo::getDeleted, 0));
-        if (count != null && count > 0) {
+        if (accountRepository.existsUsername(tenantId, username)) {
             throw new BizException(IamErrorCode.ACCOUNT_DUPLICATE);
         }
     }
@@ -455,11 +322,7 @@ public class AccountApplicationService {
      * @param employeeId 员工 ID
      */
     private void requireEmployeeFree(long tenantId, long employeeId) {
-        Long count = accountMapper().selectCount(new LambdaQueryWrapper<AccountPo>()
-                .eq(AccountPo::getTenantId, tenantId)
-                .eq(AccountPo::getEmployeeId, employeeId)
-                .eq(AccountPo::getDeleted, 0));
-        if (count != null && count > 0) {
+        if (accountRepository.existsEmployee(tenantId, employeeId)) {
             throw new BizException(IamErrorCode.ACCOUNT_DUPLICATE);
         }
     }

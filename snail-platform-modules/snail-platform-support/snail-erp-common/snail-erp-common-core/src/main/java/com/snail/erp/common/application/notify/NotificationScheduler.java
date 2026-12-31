@@ -1,15 +1,14 @@
 package com.snail.erp.common.application.notify;
 
 import com.snail.erp.common.api.notify.MessageDispatchPayload;
+import com.snail.erp.common.application.notify.model.NotifyMessageData;
+import com.snail.erp.common.application.repository.NotifyDeliveryRepository;
+import com.snail.erp.common.application.repository.NotifyMessageRepository;
 import com.snail.erp.common.config.CommonContext;
-import com.snail.erp.common.config.CommonPersistence;
 import com.snail.erp.common.config.CommonProperties;
 import com.snail.erp.common.config.CommonTransactions;
 import com.snail.erp.common.infrastructure.event.CommonEventPublisher;
 import com.snail.erp.common.infrastructure.event.CommonEventTypes;
-import com.snail.erp.common.infrastructure.persistence.mapper.notify.NotifyDeliveryMapper;
-import com.snail.erp.common.infrastructure.persistence.mapper.notify.NotifyMessageMapper;
-import com.snail.erp.common.infrastructure.persistence.po.notify.NotifyMessagePo;
 import java.time.Instant;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -28,8 +27,10 @@ public class NotificationScheduler {
     /** 卡在 SENDING 超过该秒数的投递视为失联并回收为待重试。 */
     private static final long STUCK_SENDING_SECONDS = 300L;
 
-    /** 持久化入口。 */
-    private final CommonPersistence persistence;
+    /** 消息持久化仓库。 */
+    private final NotifyMessageRepository messageRepository;
+    /** 投递持久化仓库。 */
+    private final NotifyDeliveryRepository deliveryRepository;
     /** 模块事务模板。 */
     private final CommonTransactions transactions;
     /** 可信上下文。 */
@@ -44,18 +45,22 @@ public class NotificationScheduler {
     /**
      * 创建通知调度器。
      *
-     * @param persistence 持久化入口
+     * @param messageRepository 消息持久化仓库
+     * @param deliveryRepository 投递持久化仓库
      * @param transactions 模块事务模板
      * @param context 可信上下文
      * @param properties 配置属性
      * @param eventPublisher 事件发布器
      * @param dispatchService 消息分发服务
      */
-    public NotificationScheduler(CommonPersistence persistence, CommonTransactions transactions,
+    public NotificationScheduler(NotifyMessageRepository messageRepository,
+                                 NotifyDeliveryRepository deliveryRepository,
+                                 CommonTransactions transactions,
                                  CommonContext context, CommonProperties properties,
                                  CommonEventPublisher eventPublisher,
                                  NotificationDispatchService dispatchService) {
-        this.persistence = persistence;
+        this.messageRepository = messageRepository;
+        this.deliveryRepository = deliveryRepository;
         this.transactions = transactions;
         this.context = context;
         this.properties = properties;
@@ -75,11 +80,11 @@ public class NotificationScheduler {
         int processed = 0;
 
         // 1. 到期的 SCHEDULED 消息：CAS 置 PENDING 后发布分发事件（定时消息在此时才发事件）
-        List<NotifyMessagePo> dueScheduled = transactions.read(
-                () -> messageMapper().selectDueScheduled(tenantId, now, batch));
-        for (NotifyMessagePo po : dueScheduled) {
+        List<NotifyMessageData> dueScheduled = transactions.read(
+                () -> messageRepository.selectDueScheduled(tenantId, now, batch));
+        for (NotifyMessageData po : dueScheduled) {
             boolean moved = transactions.execute(() -> {
-                int n = messageMapper().casStatus(tenantId, po.getId(), "SCHEDULED", "PENDING",
+                int n = messageRepository.casStatus(tenantId, po.getId(), "SCHEDULED", "PENDING",
                         po.getVersion() == null ? 0 : po.getVersion(), now);
                 if (n == 0) {
                     return false;
@@ -96,16 +101,16 @@ public class NotificationScheduler {
         }
 
         // 2. 已过期的待投递消息：CAS 置 CANCELLED 并取消其待投递记录
-        List<NotifyMessagePo> dueExpired = transactions.read(
-                () -> messageMapper().selectDueExpired(tenantId, now, batch));
-        for (NotifyMessagePo po : dueExpired) {
+        List<NotifyMessageData> dueExpired = transactions.read(
+                () -> messageRepository.selectDueExpired(tenantId, now, batch));
+        for (NotifyMessageData po : dueExpired) {
             boolean cancelled = transactions.execute(() -> {
-                int n = messageMapper().casStatus(tenantId, po.getId(), po.getStatus(), "CANCELLED",
+                int n = messageRepository.casStatus(tenantId, po.getId(), po.getStatus(), "CANCELLED",
                         po.getVersion() == null ? 0 : po.getVersion(), now);
                 if (n == 0) {
                     return false;
                 }
-                deliveryMapper().cancelPendingByMessage(tenantId, po.getId(), now);
+                deliveryRepository.cancelPendingByMessage(tenantId, po.getId(), now);
                 return true;
             });
             if (cancelled) {
@@ -115,14 +120,14 @@ public class NotificationScheduler {
 
         // 3. 到期的 RETRY_WAIT 投递：按消息去重后重新发布分发事件
         List<Long> retryMessageIds = transactions.read(
-                () -> deliveryMapper().selectDueRetryMessageIds(tenantId, now, batch));
+                () -> deliveryRepository.selectDueRetryMessageIds(tenantId, now, batch));
         Set<Long> distinctMessageIds = new LinkedHashSet<>(retryMessageIds);
         for (Long messageId : distinctMessageIds) {
             if (messageId == null) {
                 continue;
             }
             boolean published = transactions.execute(() -> {
-                NotifyMessagePo message = messageMapper().selectByIdAndTenant(tenantId, messageId);
+                NotifyMessageData message = messageRepository.selectByIdAndTenant(tenantId, messageId);
                 if (message == null) {
                     return false;
                 }
@@ -139,20 +144,10 @@ public class NotificationScheduler {
         // 4. 回收长时间停留在 SENDING 的投递，避免进程中断导致投递永久卡死
         Instant stuckBefore = now.minusSeconds(STUCK_SENDING_SECONDS);
         Integer recovered = transactions.execute(
-                () -> deliveryMapper().recoverStuckSending(tenantId, stuckBefore, now));
+                () -> deliveryRepository.recoverStuckSending(tenantId, stuckBefore, now));
         if (recovered != null) {
             processed += recovered;
         }
         return processed;
-    }
-
-    /** 消息 Mapper。 */
-    private NotifyMessageMapper messageMapper() {
-        return persistence.mapper(NotifyMessageMapper.class);
-    }
-
-    /** 投递 Mapper。 */
-    private NotifyDeliveryMapper deliveryMapper() {
-        return persistence.mapper(NotifyDeliveryMapper.class);
     }
 }

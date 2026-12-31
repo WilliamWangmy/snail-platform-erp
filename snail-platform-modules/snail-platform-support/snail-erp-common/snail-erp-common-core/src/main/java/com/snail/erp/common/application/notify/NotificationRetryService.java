@@ -1,18 +1,16 @@
 package com.snail.erp.common.application.notify;
 
-import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.snail.erp.common.api.error.CommonErrorCode;
 import com.snail.erp.common.api.notify.DeliveryDto;
 import com.snail.erp.common.api.notify.MessageDispatchPayload;
+import com.snail.erp.common.application.notify.model.NotifyDeliveryData;
+import com.snail.erp.common.application.notify.model.NotifyMessageData;
+import com.snail.erp.common.application.repository.NotifyDeliveryRepository;
+import com.snail.erp.common.application.repository.NotifyMessageRepository;
 import com.snail.erp.common.config.CommonContext;
-import com.snail.erp.common.config.CommonPersistence;
 import com.snail.erp.common.config.CommonTransactions;
 import com.snail.erp.common.infrastructure.event.CommonEventPublisher;
 import com.snail.erp.common.infrastructure.event.CommonEventTypes;
-import com.snail.erp.common.infrastructure.persistence.mapper.notify.NotifyDeliveryMapper;
-import com.snail.erp.common.infrastructure.persistence.mapper.notify.NotifyMessageMapper;
-import com.snail.erp.common.infrastructure.persistence.po.notify.NotifyDeliveryPo;
-import com.snail.erp.common.infrastructure.persistence.po.notify.NotifyMessagePo;
 import com.snail.platform.framework.core.error.BizException;
 import com.snail.platform.framework.core.response.PageResult;
 import java.time.Instant;
@@ -30,8 +28,10 @@ public class NotificationRetryService {
     /** 可重试的投递状态。 */
     private static final List<String> RETRYABLE = List.of("FAILED", "DEAD");
 
-    /** 持久化入口。 */
-    private final CommonPersistence persistence;
+    /** 消息持久化仓库。 */
+    private final NotifyMessageRepository messageRepository;
+    /** 投递持久化仓库。 */
+    private final NotifyDeliveryRepository deliveryRepository;
     /** 模块事务模板。 */
     private final CommonTransactions transactions;
     /** 可信上下文。 */
@@ -42,14 +42,18 @@ public class NotificationRetryService {
     /**
      * 创建投递运维服务。
      *
-     * @param persistence 持久化入口
+     * @param messageRepository 消息持久化仓库
+     * @param deliveryRepository 投递持久化仓库
      * @param transactions 模块事务模板
      * @param context 可信上下文
      * @param eventPublisher 事件发布适配器
      */
-    public NotificationRetryService(CommonPersistence persistence, CommonTransactions transactions,
+    public NotificationRetryService(NotifyMessageRepository messageRepository,
+                                    NotifyDeliveryRepository deliveryRepository,
+                                    CommonTransactions transactions,
                                     CommonContext context, CommonEventPublisher eventPublisher) {
-        this.persistence = persistence;
+        this.messageRepository = messageRepository;
+        this.deliveryRepository = deliveryRepository;
         this.transactions = transactions;
         this.context = context;
         this.eventPublisher = eventPublisher;
@@ -64,14 +68,11 @@ public class NotificationRetryService {
     public List<DeliveryDto> listByMessage(long messageId) {
         long tenantId = context.requireTenantId();
         return transactions.read(() -> {
-            NotifyMessagePo message = persistence.mapper(NotifyMessageMapper.class)
-                    .selectByIdAndTenant(tenantId, messageId);
+            NotifyMessageData message = messageRepository.selectByIdAndTenant(tenantId, messageId);
             if (message == null) {
                 throw new BizException(CommonErrorCode.COMMON_NOTIFY_MESSAGE_NOT_FOUND);
             }
-            QueryWrapper<NotifyDeliveryPo> wrapper = new QueryWrapper<>();
-            wrapper.eq("tenant_id", tenantId).eq("message_id", messageId).orderByAsc("id");
-            return persistence.mapper(NotifyDeliveryMapper.class).selectList(wrapper).stream()
+            return deliveryRepository.listByMessage(tenantId, messageId).stream()
                     .map(NotificationRetryService::toDto).toList();
         });
     }
@@ -92,19 +93,7 @@ public class NotificationRetryService {
         int pageNo = page == null || page < 1 ? 1 : page;
         int pageSize = size == null || size < 1 ? 20 : Math.min(size, 100);
         return transactions.read(() -> {
-            QueryWrapper<NotifyDeliveryPo> wrapper = new QueryWrapper<>();
-            wrapper.eq("tenant_id", tenantId);
-            if (messageId != null) {
-                wrapper.eq("message_id", messageId);
-            }
-            if (status != null && !status.isBlank()) {
-                wrapper.eq("status", status);
-            }
-            if (channel != null && !channel.isBlank()) {
-                wrapper.eq("channel", channel);
-            }
-            wrapper.orderByDesc("id");
-            List<NotifyDeliveryPo> all = persistence.mapper(NotifyDeliveryMapper.class).selectList(wrapper);
+            List<NotifyDeliveryData> all = deliveryRepository.listDeliveries(tenantId, messageId, status, channel);
             int from = Math.min((pageNo - 1) * pageSize, all.size());
             int to = Math.min(from + pageSize, all.size());
             List<DeliveryDto> items = all.subList(from, to).stream().map(NotificationRetryService::toDto).toList();
@@ -122,27 +111,25 @@ public class NotificationRetryService {
         long tenantId = context.requireTenantId();
         Instant now = context.now();
         return transactions.execute(() -> {
-            NotifyDeliveryMapper deliveryMapper = persistence.mapper(NotifyDeliveryMapper.class);
-            NotifyDeliveryPo delivery = deliveryMapper.selectByIdAndTenant(tenantId, deliveryId);
+            NotifyDeliveryData delivery = deliveryRepository.selectByIdAndTenant(tenantId, deliveryId);
             if (delivery == null) {
                 throw new BizException(CommonErrorCode.COMMON_NOTIFY_DELIVERY_NOT_FOUND);
             }
             if (!RETRYABLE.contains(delivery.status)) {
                 throw new BizException(CommonErrorCode.COMMON_NOTIFY_DELIVERY_NOT_RETRYABLE);
             }
-            int reset = deliveryMapper.resetForRetry(tenantId, deliveryId, delivery.version, now);
+            int reset = deliveryRepository.resetForRetry(tenantId, deliveryId, delivery.version, now);
             if (reset == 0) {
                 throw new BizException(CommonErrorCode.COMMON_NOTIFY_DELIVERY_NOT_RETRYABLE);
             }
-            NotifyMessagePo message = persistence.mapper(NotifyMessageMapper.class)
-                    .selectByIdAndTenant(tenantId, delivery.messageId);
+            NotifyMessageData message = messageRepository.selectByIdAndTenant(tenantId, delivery.messageId);
             if (message != null) {
                 // 消息回到待分发，分发完成后由聚合逻辑重新计算最终状态
-                persistence.mapper(NotifyMessageMapper.class).updateStatus(tenantId, message.id, MSG_PENDING, now);
+                messageRepository.updateStatus(tenantId, message.id, MSG_PENDING, now);
                 eventPublisher.publish(CommonEventTypes.MESSAGE_DISPATCH, tenantId, message.id,
                         new MessageDispatchPayload(message.id, delivery.channel));
             }
-            return toDto(deliveryMapper.selectByIdAndTenant(tenantId, deliveryId));
+            return toDto(deliveryRepository.selectByIdAndTenant(tenantId, deliveryId));
         });
     }
 
@@ -152,7 +139,7 @@ public class NotificationRetryService {
      * @param po 投递 PO
      * @return 投递视图
      */
-    private static DeliveryDto toDto(NotifyDeliveryPo po) {
+    private static DeliveryDto toDto(NotifyDeliveryData po) {
         return new DeliveryDto(po.id, po.messageId, po.recipientUserId, po.channel, po.status, po.attemptCount,
                 po.nextRetryAt, po.lastError, po.sentAt, po.createTime, po.updateTime);
     }

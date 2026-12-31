@@ -17,6 +17,10 @@
             <artifactId>snail-erp-common-core</artifactId>
         </dependency>
         <dependency>
+            <groupId>com.snail</groupId>
+            <artifactId>snail-erp-common-client</artifactId>
+        </dependency>
+        <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-autoconfigure</artifactId>
         </dependency>
