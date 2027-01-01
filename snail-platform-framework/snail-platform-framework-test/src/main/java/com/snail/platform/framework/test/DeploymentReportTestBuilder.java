@@ -42,6 +42,9 @@ public final class DeploymentReportTestBuilder {
     /** 循环依赖路径，默认空列表。 */
     private List<String> dependencyCycles = List.of();
 
+    /** 弱依赖环路径，默认空列表。 */
+    private List<String> weakDependencyCycles = List.of();
+
     /** 启用模块占用的 Schema 列表，默认空列表。 */
     private List<String> schemas = List.of();
 
@@ -211,6 +214,27 @@ public final class DeploymentReportTestBuilder {
     }
 
     /**
+     * 以可变参数覆盖弱依赖环路径。
+     *
+     * @param weakDependencyCycles 弱依赖环路径
+     * @return 当前构造器
+     */
+    public DeploymentReportTestBuilder weakDependencyCycles(String... weakDependencyCycles) {
+        return weakDependencyCycles(Arrays.asList(weakDependencyCycles));
+    }
+
+    /**
+     * 覆盖弱依赖环路径列表。
+     *
+     * @param weakDependencyCycles 弱依赖环路径
+     * @return 当前构造器
+     */
+    public DeploymentReportTestBuilder weakDependencyCycles(Collection<String> weakDependencyCycles) {
+        this.weakDependencyCycles = weakDependencyCycles == null ? null : List.copyOf(weakDependencyCycles);
+        return this;
+    }
+
+    /**
      * 以可变参数覆盖占用 Schema。
      *
      * @param schemas Schema 列表
@@ -320,7 +344,7 @@ public final class DeploymentReportTestBuilder {
      */
     public DeploymentReport build() {
         return new DeploymentReport(deploymentName, eventMode, gatewayProvider, enabledModuleIds, modules,
-                missingStrongDependencies, missingOptionalDependencies, dependencyCycles, schemas, moduleSchemas,
-                unconfiguredModuleIds, capabilities, degradedCapabilities);
+                missingStrongDependencies, missingOptionalDependencies, dependencyCycles, weakDependencyCycles,
+                schemas, moduleSchemas, unconfiguredModuleIds, capabilities, degradedCapabilities);
     }
 }

@@ -23,7 +23,8 @@ import java.util.StringJoiner;
  * @param modules 启用模块元数据列表（与 enabledModuleIds 顺序一致）
  * @param missingStrongDependencies 强依赖缺失条目，格式为“模块 id -> 依赖 id”
  * @param missingOptionalDependencies 弱依赖缺失条目，格式为“模块 id -> 依赖 id”
- * @param dependencyCycles 循环依赖路径列表
+ * @param dependencyCycles 循环依赖路径列表（含强依赖边的环，阻塞启动）
+ * @param weakDependencyCycles 弱依赖环路径列表（纯弱依赖边构成的环，仅告警不阻塞）
  * @param schemas 启用模块占用的 Schema 列表（按模块顺序去重）
  * @param moduleSchemas 模块 id 到 Schema 列表的映射
  * @param unconfiguredModuleIds 已扫描但未在配置中启用的模块 id
@@ -39,6 +40,7 @@ public record DeploymentReport(
         List<String> missingStrongDependencies,
         List<String> missingOptionalDependencies,
         List<String> dependencyCycles,
+        List<String> weakDependencyCycles,
         List<String> schemas,
         Map<String, List<String>> moduleSchemas,
         List<String> unconfiguredModuleIds,
@@ -54,6 +56,7 @@ public record DeploymentReport(
         missingOptionalDependencies = missingOptionalDependencies == null
                 ? List.of() : List.copyOf(missingOptionalDependencies);
         dependencyCycles = dependencyCycles == null ? List.of() : List.copyOf(dependencyCycles);
+        weakDependencyCycles = weakDependencyCycles == null ? List.of() : List.copyOf(weakDependencyCycles);
         schemas = schemas == null ? List.of() : List.copyOf(schemas);
         moduleSchemas = moduleSchemas == null
                 ? Map.of() : Collections.unmodifiableMap(new java.util.LinkedHashMap<>(moduleSchemas));
@@ -123,6 +126,7 @@ public record DeploymentReport(
                 + "\nmissing strong    : " + missingStrongDependencies
                 + "\nmissing optional  : " + missingOptionalDependencies
                 + "\ndependency cycles : " + dependencyCycles
+                + "\nweak cycles (warn): " + weakDependencyCycles
                 + "\nunconfigured      : " + unconfiguredJoiner
                 + "\ncapabilities      : " + capabilityJoiner
                 + "\ndegraded          : " + degradedJoiner

@@ -13,6 +13,10 @@ import java.util.Set;
 
 /**
  * 启动前依赖闭包校验：强依赖缺失时启动失败，弱依赖缺失时降级告警，并检测循环依赖。
+ *
+ * <p>循环依赖按边强度区分：仅含强依赖边的环视为装配错误（阻塞启动）；
+ * 含弱依赖（optional-requires）边的环视为设计告警（模块互为增强是合法形态），
+ * 记录到 {@link Result#weakDependencyCycles()} 由报告输出 WARN，不阻塞启动。</p>
  */
 public final class DependencyClosureValidator {
 
@@ -21,21 +25,25 @@ public final class DependencyClosureValidator {
      *
      * @param missingStrongDependencies 强依赖缺失条目
      * @param missingOptionalDependencies 弱依赖缺失条目
-     * @param dependencyCycles 循环依赖路径列表
+     * @param dependencyCycles 循环依赖路径列表（含强依赖边的环，阻塞启动）
+     * @param weakDependencyCycles 弱依赖环路径列表（纯弱依赖边构成的环，仅告警）
      */
     public record Result(
             List<String> missingStrongDependencies,
             List<String> missingOptionalDependencies,
-            List<String> dependencyCycles) {
+            List<String> dependencyCycles,
+            List<String> weakDependencyCycles) {
 
         /**
-         * 兼容两参构造，默认无循环依赖。
+         * 兼容三参构造，默认无弱依赖环。
          *
          * @param missingStrongDependencies 强依赖缺失条目
          * @param missingOptionalDependencies 弱依赖缺失条目
+         * @param dependencyCycles 循环依赖路径列表
          */
-        public Result(List<String> missingStrongDependencies, List<String> missingOptionalDependencies) {
-            this(missingStrongDependencies, missingOptionalDependencies, List.of());
+        public Result(List<String> missingStrongDependencies, List<String> missingOptionalDependencies,
+                List<String> dependencyCycles) {
+            this(missingStrongDependencies, missingOptionalDependencies, dependencyCycles, List.of());
         }
 
         /** 规范化结果列表为不可变集合。 */
@@ -43,6 +51,7 @@ public final class DependencyClosureValidator {
             missingStrongDependencies = missingStrongDependencies == null ? List.of() : List.copyOf(missingStrongDependencies);
             missingOptionalDependencies = missingOptionalDependencies == null ? List.of() : List.copyOf(missingOptionalDependencies);
             dependencyCycles = dependencyCycles == null ? List.of() : List.copyOf(dependencyCycles);
+            weakDependencyCycles = weakDependencyCycles == null ? List.of() : List.copyOf(weakDependencyCycles);
         }
 
         /**
@@ -88,25 +97,38 @@ public final class DependencyClosureValidator {
                     .filter(dep -> !enabledIds.contains(dep))
                     .forEach(dep -> missingOptional.add(module.id() + " -> " + dep));
         }
-        // 仅对启用模块之间构建依赖图并检测环
-        Map<String, Set<String>> graph = buildGraph(moduleMap);
-        List<String> cycles = findCycles(moduleMap.keySet(), graph);
-        return new Result(missingStrong, missingOptional, cycles);
+        // 强依赖图与全量依赖图分别检测环：强环阻塞启动，弱环降级为告警
+        Map<String, Set<String>> strongGraph = buildGraph(moduleMap, false);
+        Map<String, Set<String>> fullGraph = buildGraph(moduleMap, true);
+        List<String> strongCycles = findCycles(moduleMap.keySet(), strongGraph);
+        List<String> allCycles = findCycles(moduleMap.keySet(), fullGraph);
+        // 全量图中剔除强环后剩下的即纯弱依赖环
+        Set<String> strongCycleSet = new LinkedHashSet<>(strongCycles);
+        List<String> weakCycles = new ArrayList<>();
+        for (String cycle : allCycles) {
+            if (!strongCycleSet.contains(cycle)) {
+                weakCycles.add(cycle);
+            }
+        }
+        return new Result(missingStrong, missingOptional, strongCycles, weakCycles);
     }
 
     /**
      * 构建启用模块依赖图。
      *
      * @param moduleMap 模块 id 到元数据映射
+     * @param includeOptional 是否纳入弱依赖边（false 仅强依赖，true 强依赖加已启用的弱依赖）
      * @return 邻接表
      */
-    private Map<String, Set<String>> buildGraph(Map<String, ModuleMetadata> moduleMap) {
+    private Map<String, Set<String>> buildGraph(Map<String, ModuleMetadata> moduleMap, boolean includeOptional) {
         Map<String, Set<String>> graph = new LinkedHashMap<>();
         for (Map.Entry<String, ModuleMetadata> entry : moduleMap.entrySet()) {
             Set<String> edges = new LinkedHashSet<>();
-            // 强依赖与已启用的弱依赖都认为是启动期依赖边
+            // 强依赖始终视为启动期依赖边；弱依赖仅在 includeOptional 时纳入
             addEnabledDependencies(edges, entry.getValue().requires(), moduleMap);
-            addEnabledDependencies(edges, entry.getValue().optionalRequires(), moduleMap);
+            if (includeOptional) {
+                addEnabledDependencies(edges, entry.getValue().optionalRequires(), moduleMap);
+            }
             graph.put(entry.getKey(), edges);
         }
         return graph;

@@ -132,6 +132,7 @@ public final class DeploymentAssembler {
                 closureResult.missingStrongDependencies(),
                 closureResult.missingOptionalDependencies(),
                 closureResult.dependencyCycles(),
+                closureResult.weakDependencyCycles(),
                 List.copyOf(schemas),
                 moduleSchemas,
                 unconfiguredModuleIds,
