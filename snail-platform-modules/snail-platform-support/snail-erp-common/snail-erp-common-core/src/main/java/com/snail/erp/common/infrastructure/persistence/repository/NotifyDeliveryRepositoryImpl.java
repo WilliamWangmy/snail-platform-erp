@@ -5,6 +5,7 @@ import com.snail.erp.common.application.notify.model.NotifyDeliveryData;
 import com.snail.erp.common.application.repository.NotifyDeliveryRepository;
 import com.snail.erp.common.infrastructure.persistence.mapper.notify.NotifyDeliveryMapper;
 import com.snail.erp.common.infrastructure.persistence.po.notify.NotifyDeliveryPo;
+import com.snail.erp.common.config.CommonPersistence;
 import java.time.Instant;
 import java.util.List;
 import org.springframework.beans.BeanUtils;
@@ -22,10 +23,10 @@ public class NotifyDeliveryRepositoryImpl implements NotifyDeliveryRepository {
     /**
      * 创建投递仓库实现。
      *
-     * @param deliveryMapper 通知投递 Mapper
+     * @param persistence common 模块持久化门面
      */
-    public NotifyDeliveryRepositoryImpl(NotifyDeliveryMapper deliveryMapper) {
-        this.deliveryMapper = deliveryMapper;
+    public NotifyDeliveryRepositoryImpl(CommonPersistence persistence) {
+        this.deliveryMapper = persistence.mapper(NotifyDeliveryMapper.class);
     }
 
     @Override

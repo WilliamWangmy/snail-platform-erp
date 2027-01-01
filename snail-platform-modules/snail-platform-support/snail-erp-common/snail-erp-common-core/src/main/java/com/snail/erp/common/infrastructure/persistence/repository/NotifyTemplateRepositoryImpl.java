@@ -12,6 +12,7 @@ import com.snail.erp.common.infrastructure.persistence.po.notify.NotifyTemplateI
 import com.snail.erp.common.infrastructure.persistence.po.notify.NotifyTemplatePo;
 import com.snail.erp.common.infrastructure.persistence.po.notify.NotifyTemplateVersionPo;
 import com.snail.platform.framework.core.response.PageResult;
+import com.snail.erp.common.config.CommonPersistence;
 import java.time.Instant;
 import java.util.List;
 import org.springframework.beans.BeanUtils;
@@ -33,16 +34,12 @@ public class NotifyTemplateRepositoryImpl implements NotifyTemplateRepository {
     /**
      * 创建模板仓库实现。
      *
-     * @param templateMapper 模板头 Mapper
-     * @param versionMapper 模板版本 Mapper
-     * @param i18nMapper 模板多语言 Mapper
+     * @param persistence common 模块持久化门面
      */
-    public NotifyTemplateRepositoryImpl(NotifyTemplateMapper templateMapper,
-                                        NotifyTemplateVersionMapper versionMapper,
-                                        NotifyTemplateI18nMapper i18nMapper) {
-        this.templateMapper = templateMapper;
-        this.versionMapper = versionMapper;
-        this.i18nMapper = i18nMapper;
+    public NotifyTemplateRepositoryImpl(CommonPersistence persistence) {
+        this.templateMapper = persistence.mapper(NotifyTemplateMapper.class);
+        this.versionMapper = persistence.mapper(NotifyTemplateVersionMapper.class);
+        this.i18nMapper = persistence.mapper(NotifyTemplateI18nMapper.class);
     }
 
     @Override

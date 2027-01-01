@@ -4,6 +4,7 @@ import com.snail.erp.common.application.notify.model.NotifyPreferenceData;
 import com.snail.erp.common.application.repository.NotifyPreferenceRepository;
 import com.snail.erp.common.infrastructure.persistence.mapper.notify.NotifyPreferenceMapper;
 import com.snail.erp.common.infrastructure.persistence.po.notify.NotifyPreferencePo;
+import com.snail.erp.common.config.CommonPersistence;
 import java.util.List;
 import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Repository;
@@ -20,10 +21,10 @@ public class NotifyPreferenceRepositoryImpl implements NotifyPreferenceRepositor
     /**
      * 创建偏好仓库实现。
      *
-     * @param preferenceMapper 用户通知偏好 Mapper
+     * @param persistence common 模块持久化门面
      */
-    public NotifyPreferenceRepositoryImpl(NotifyPreferenceMapper preferenceMapper) {
-        this.preferenceMapper = preferenceMapper;
+    public NotifyPreferenceRepositoryImpl(CommonPersistence persistence) {
+        this.preferenceMapper = persistence.mapper(NotifyPreferenceMapper.class);
     }
 
     @Override

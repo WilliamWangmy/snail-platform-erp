@@ -10,6 +10,7 @@ import com.snail.erp.common.infrastructure.persistence.mapper.id.IdSegmentMapper
 import com.snail.erp.common.infrastructure.persistence.po.id.IdRulePo;
 import com.snail.erp.common.infrastructure.persistence.po.id.IdSegmentPo;
 import com.snail.platform.framework.core.response.PageResult;
+import com.snail.erp.common.config.CommonPersistence;
 import java.util.List;
 import org.springframework.stereotype.Repository;
 
@@ -27,12 +28,11 @@ public class IdRepositoryImpl implements IdRepository {
     /**
      * 创建编号仓库实现。
      *
-     * @param ruleMapper 编号规则 Mapper
-     * @param segmentMapper 号段水位 Mapper
+     * @param persistence common 模块持久化门面
      */
-    public IdRepositoryImpl(IdRuleMapper ruleMapper, IdSegmentMapper segmentMapper) {
-        this.ruleMapper = ruleMapper;
-        this.segmentMapper = segmentMapper;
+    public IdRepositoryImpl(CommonPersistence persistence) {
+        this.ruleMapper = persistence.mapper(IdRuleMapper.class);
+        this.segmentMapper = persistence.mapper(IdSegmentMapper.class);
     }
 
     @Override

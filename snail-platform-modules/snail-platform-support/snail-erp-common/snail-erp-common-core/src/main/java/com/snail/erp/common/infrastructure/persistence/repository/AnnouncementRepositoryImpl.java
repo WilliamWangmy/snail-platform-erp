@@ -18,6 +18,7 @@ import com.snail.erp.common.infrastructure.persistence.po.notify.NotifyAnnouncem
 import com.snail.erp.common.infrastructure.persistence.po.notify.NotifyAnnouncementReadPo;
 import com.snail.erp.common.infrastructure.persistence.po.notify.NotifyAnnouncementTargetPo;
 import com.snail.erp.common.infrastructure.persistence.po.notify.row.AnnouncementFeedRow;
+import com.snail.erp.common.config.CommonPersistence;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -46,22 +47,14 @@ public class AnnouncementRepositoryImpl implements AnnouncementRepository {
     /**
      * 创建公告仓库。
      *
-     * @param announcementMapper 公告主表 Mapper
-     * @param i18nMapper 公告多语言 Mapper
-     * @param targetMapper 公告受众 Mapper
-     * @param readMapper 公告已读 Mapper
-     * @param fileMapper 公告附件关联 Mapper
+     * @param persistence common 模块持久化门面
      */
-    public AnnouncementRepositoryImpl(NotifyAnnouncementMapper announcementMapper,
-                                      NotifyAnnouncementI18nMapper i18nMapper,
-                                      NotifyAnnouncementTargetMapper targetMapper,
-                                      NotifyAnnouncementReadMapper readMapper,
-                                      NotifyAnnouncementFileMapper fileMapper) {
-        this.announcementMapper = announcementMapper;
-        this.i18nMapper = i18nMapper;
-        this.targetMapper = targetMapper;
-        this.readMapper = readMapper;
-        this.fileMapper = fileMapper;
+    public AnnouncementRepositoryImpl(CommonPersistence persistence) {
+        this.announcementMapper = persistence.mapper(NotifyAnnouncementMapper.class);
+        this.i18nMapper = persistence.mapper(NotifyAnnouncementI18nMapper.class);
+        this.targetMapper = persistence.mapper(NotifyAnnouncementTargetMapper.class);
+        this.readMapper = persistence.mapper(NotifyAnnouncementReadMapper.class);
+        this.fileMapper = persistence.mapper(NotifyAnnouncementFileMapper.class);
     }
 
     @Override

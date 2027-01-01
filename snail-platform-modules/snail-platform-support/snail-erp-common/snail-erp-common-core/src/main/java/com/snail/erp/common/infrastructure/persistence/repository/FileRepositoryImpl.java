@@ -9,6 +9,7 @@ import com.snail.erp.common.infrastructure.persistence.mapper.file.FileBindingMa
 import com.snail.erp.common.infrastructure.persistence.mapper.file.FileObjectMapper;
 import com.snail.erp.common.infrastructure.persistence.po.file.FileBindingPo;
 import com.snail.erp.common.infrastructure.persistence.po.file.FileObjectPo;
+import com.snail.erp.common.config.CommonPersistence;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -33,12 +34,11 @@ public class FileRepositoryImpl implements FileRepository {
     /**
      * 创建文件仓库实现。
      *
-     * @param fileObjectMapper 文件对象 Mapper
-     * @param fileBindingMapper 文件绑定 Mapper
+     * @param persistence common 模块持久化门面
      */
-    public FileRepositoryImpl(FileObjectMapper fileObjectMapper, FileBindingMapper fileBindingMapper) {
-        this.fileObjectMapper = fileObjectMapper;
-        this.fileBindingMapper = fileBindingMapper;
+    public FileRepositoryImpl(CommonPersistence persistence) {
+        this.fileObjectMapper = persistence.mapper(FileObjectMapper.class);
+        this.fileBindingMapper = persistence.mapper(FileBindingMapper.class);
     }
 
     @Override

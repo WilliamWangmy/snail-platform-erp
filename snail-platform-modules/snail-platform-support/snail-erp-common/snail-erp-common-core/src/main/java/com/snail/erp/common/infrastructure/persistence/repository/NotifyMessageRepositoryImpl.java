@@ -4,6 +4,7 @@ import com.snail.erp.common.application.notify.model.NotifyMessageData;
 import com.snail.erp.common.application.repository.NotifyMessageRepository;
 import com.snail.erp.common.infrastructure.persistence.mapper.notify.NotifyMessageMapper;
 import com.snail.erp.common.infrastructure.persistence.po.notify.NotifyMessagePo;
+import com.snail.erp.common.config.CommonPersistence;
 import java.time.Instant;
 import java.util.List;
 import org.springframework.beans.BeanUtils;
@@ -21,10 +22,10 @@ public class NotifyMessageRepositoryImpl implements NotifyMessageRepository {
     /**
      * 创建消息仓库实现。
      *
-     * @param messageMapper 通知消息 Mapper
+     * @param persistence common 模块持久化门面
      */
-    public NotifyMessageRepositoryImpl(NotifyMessageMapper messageMapper) {
-        this.messageMapper = messageMapper;
+    public NotifyMessageRepositoryImpl(CommonPersistence persistence) {
+        this.messageMapper = persistence.mapper(NotifyMessageMapper.class);
     }
 
     @Override

@@ -6,6 +6,7 @@ import com.snail.erp.common.application.repository.NotifyInboxRepository;
 import com.snail.erp.common.infrastructure.persistence.mapper.notify.NotifyInboxMapper;
 import com.snail.erp.common.infrastructure.persistence.po.notify.NotifyInboxPo;
 import com.snail.erp.common.infrastructure.persistence.po.notify.row.InboxMessageRow;
+import com.snail.erp.common.config.CommonPersistence;
 import java.time.Instant;
 import java.util.List;
 import org.springframework.beans.BeanUtils;
@@ -23,10 +24,10 @@ public class NotifyInboxRepositoryImpl implements NotifyInboxRepository {
     /**
      * 创建收件箱仓库实现。
      *
-     * @param inboxMapper 收件箱 Mapper
+     * @param persistence common 模块持久化门面
      */
-    public NotifyInboxRepositoryImpl(NotifyInboxMapper inboxMapper) {
-        this.inboxMapper = inboxMapper;
+    public NotifyInboxRepositoryImpl(CommonPersistence persistence) {
+        this.inboxMapper = persistence.mapper(NotifyInboxMapper.class);
     }
 
     @Override
