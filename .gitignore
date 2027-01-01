@@ -32,6 +32,11 @@ node_modules/
 # Frontend build output
 dist/
 
+# Frontend type-check / auto-generated artifacts
+*.tsbuildinfo
+auto-imports.d.ts
+components.d.ts
+
 # IDE
 .idea/
 *.iml

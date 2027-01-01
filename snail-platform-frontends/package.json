@@ -4,7 +4,8 @@
   "private": true,
   "workspaces": [
     "shared",
-    "platform-frontend-admin"
+    "platform-frontend-admin",
+    "platform-frontend-approval"
   ],
   "engines": {
     "node": ">=22.12.0"
@@ -12,6 +13,9 @@
   "scripts": {
     "admin": "npm run dev --workspace platform-frontend-admin",
     "admin:typecheck": "npm run typecheck --workspace platform-frontend-admin",
-    "admin:build": "npm run build --workspace platform-frontend-admin"
+    "admin:build": "npm run build --workspace platform-frontend-admin",
+    "approval": "npm run dev --workspace platform-frontend-approval",
+    "approval:typecheck": "npm run typecheck --workspace platform-frontend-approval",
+    "approval:build": "npm run build --workspace platform-frontend-approval"
   }
 }
