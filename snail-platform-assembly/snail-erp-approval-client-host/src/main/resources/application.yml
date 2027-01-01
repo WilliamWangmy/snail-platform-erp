@@ -1,0 +1,12 @@
+spring:
+  application:
+    name: snail-erp-approval-client-host
+  cloud:
+    discovery:
+      client:
+        simple:
+          instances:
+            snail-erp-approval:
+              - uri: http://127.0.0.1:8081
+server:
+  port: 18090

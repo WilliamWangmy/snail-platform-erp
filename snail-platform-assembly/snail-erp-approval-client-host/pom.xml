@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.snail</groupId>
+        <artifactId>snail-platform-assembly</artifactId>
+        <version>${revision}</version>
+    </parent>
+    <artifactId>snail-erp-approval-client-host</artifactId>
+    <packaging>jar</packaging>
+    <name>snail-erp-approval-client-host</name>
+    <description>审批统一客户端测试宿主：仅依赖 approval-api + approval-client，验证 URL / SERVICE_NAME 模式</description>
+    <dependencies>
+        <dependency>
+            <groupId>com.snail</groupId>
+            <artifactId>snail-erp-approval-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.snail</groupId>
+            <artifactId>snail-erp-approval-client</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+    </dependencies>
+    <profiles>
+        <!-- 默认带上 LoadBalancer；使用 -P!lb 构建无 LoadBalancer 负向宿主 -->
+        <profile>
+            <id>lb</id>
+            <activation>
+                <activeByDefault>true</activeByDefault>
+            </activation>
+            <dependencies>
+                <dependency>
+                    <groupId>org.springframework.cloud</groupId>
+                    <artifactId>spring-cloud-starter-loadbalancer</artifactId>
+                    <version>5.0.2</version>
+                </dependency>
+                <dependency>
+                    <groupId>org.springframework.cloud</groupId>
+                    <artifactId>spring-cloud-loadbalancer</artifactId>
+                    <version>5.0.2</version>
+                </dependency>
+            </dependencies>
+        </profile>
+    </profiles>
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+                <configuration>
+                    <mainClass>com.snail.erp.approval.testhost.ClientHostApplication</mainClass>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>
