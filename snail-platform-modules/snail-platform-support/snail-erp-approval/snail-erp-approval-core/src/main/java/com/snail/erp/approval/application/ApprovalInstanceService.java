@@ -13,8 +13,10 @@ import com.snail.platform.framework.core.util.JsonUtils;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 
@@ -29,12 +31,14 @@ public class ApprovalInstanceService {
     private final ApprovalOutboxService outbox;
     private final ObjectProvider<ApprovalBusinessDataPort> businessDataPort;
     private final ObjectProvider<ApprovalAutomationService> automationProvider;
+    private final ApprovalDirectoryService directory;
 
     public ApprovalInstanceService(ApprovalJdbc store, ApprovalInstanceRepository repository,
                                    ApprovalVariablePolicy variablePolicy,
                                    ApprovalEngineGateway gateway, ApprovalOutboxService outbox,
                                    ObjectProvider<ApprovalBusinessDataPort> businessDataPort,
-                                   ObjectProvider<ApprovalAutomationService> automationProvider) {
+                                   ObjectProvider<ApprovalAutomationService> automationProvider,
+                                   ApprovalDirectoryService directory) {
         this.store = store;
         this.repository = repository;
         this.variablePolicy = variablePolicy;
@@ -42,6 +46,7 @@ public class ApprovalInstanceService {
         this.outbox = outbox;
         this.businessDataPort = businessDataPort;
         this.automationProvider = automationProvider;
+        this.directory = directory;
     }
 
     public ApprovalStartResult start(ApprovalStartCommand command) {
@@ -218,7 +223,9 @@ public class ApprovalInstanceService {
         result.put("bpmnXml", repository.findBpmnXml(tenantId, number(instance.get("definitionId"))));
         String processInstanceId = text(instance.get("processInstanceId"));
         result.put("activities", processInstanceId == null ? List.of() : gateway.historicActivities(processInstanceId));
-        result.put("activeActivityIds", processInstanceId == null ? List.of() : gateway.activeActivityIds(processInstanceId));
+        // 已结束实例的运行时 execution 已清理，查询活动节点会抛 FlowableObjectNotFoundException，需先判运行态。
+        boolean running = processInstanceId != null && gateway.isRunning(processInstanceId);
+        result.put("activeActivityIds", running ? gateway.activeActivityIds(processInstanceId) : List.of());
         result.put("tasks", processInstanceId == null ? List.of() : gateway.activeTasks(processInstanceId));
         result.put("records", records(tenantId, id));
         result.put("cc", repository.findCcForTrace(tenantId, id));
@@ -334,8 +341,11 @@ public class ApprovalInstanceService {
             repository.markMigrationMigrated(migrationId, tenantId,
                     JsonUtils.toJson(Map.of("targetProcessDefinitionId", targetProcessDefinitionId, "result", "MIGRATED")));
             notifyCurrentTasks(tenantId, id, processInstanceId);
-            writeAdminLog(tenantId, "INSTANCE_MIGRATE", "INSTANCE", String.valueOf(id),
-                    Map.of("fromDefinitionId", number(instance.get("definitionId")), "toDefinitionId", targetId, "reason", reason));
+            Map<String, Object> migrateDetail = new LinkedHashMap<>();
+            migrateDetail.put("fromDefinitionId", number(instance.get("definitionId")));
+            migrateDetail.put("toDefinitionId", targetId);
+            migrateDetail.put("reason", reason);
+            writeAdminLog(tenantId, "INSTANCE_MIGRATE", "INSTANCE", String.valueOf(id), migrateDetail);
             return statusMap(requireInstance(tenantId, id));
         });
     }
@@ -371,14 +381,30 @@ public class ApprovalInstanceService {
         }
         int count = 0;
         for (Map<String, Object> task : gateway.activeTasks(processInstanceId)) {
+            String taskId = String.valueOf(task.get("id"));
             String assignee = text(task.get("assignee"));
-            if (assignee == null) {
-                continue;
+            Set<String> recipients = new LinkedHashSet<>();
+            if (assignee != null) {
+                recipients.add(assignee);
+            } else {
+                Map<String, List<String>> identities = gateway.candidateIdentities(taskId);
+                List<String> users = identities.getOrDefault("users", List.of());
+                List<String> groups = identities.getOrDefault("groups", List.of());
+                for (String user : users) {
+                    if (user != null && !user.isBlank()) {
+                        recipients.add(user);
+                    }
+                }
+                if (!groups.isEmpty()) {
+                    recipients.addAll(directory.resolveRecipients(List.of(), groups).keySet());
+                }
             }
-            outbox.notify(tenantId, assignee, "TODO", "待办审批：" + task.get("name"),
-                    "您有一条新的审批待办", "INSTANCE", String.valueOf(instanceId),
-                    "todo:" + task.get("id"));
-            count++;
+            for (String recipient : recipients) {
+                outbox.notify(tenantId, recipient, "TODO", "待办审批：" + task.get("name"),
+                        "您有一条新的审批待办", "INSTANCE", String.valueOf(instanceId),
+                        "todo:" + taskId + ":" + recipient);
+                count++;
+            }
         }
         return count;
     }
@@ -420,21 +446,31 @@ public class ApprovalInstanceService {
     }
 
     private void requireAccess(long tenantId, Map<String, Object> instance) {
+        if (!canAccess(tenantId, instance)) {
+            throw BizException.forbidden("approval.error.instance_read_denied");
+        }
+    }
+
+    /** 判断当前用户是否为实例发起人、管理员、参与人或抄送人。 */
+    public boolean canAccess(long tenantId, Map<String, Object> instance) {
+        if (instance == null) {
+            return false;
+        }
         String userId = store.userId();
         if (userId.equals(String.valueOf(instance.get("startUserId")))) {
-            return;
+            return true;
         }
         if (store.hasPermission("approval:admin:instance")) {
-            return;
+            return true;
         }
         long id = number(instance.get("id"));
         if (repository.countParticipant(tenantId, id, userId) > 0) {
-            return;
+            return true;
         }
         if (repository.countCcUser(tenantId, id, userId) > 0) {
-            return;
+            return true;
         }
-        throw BizException.forbidden("approval.error.instance_read_denied");
+        return false;
     }
 
     /** 写不可修改的动作台账。 */

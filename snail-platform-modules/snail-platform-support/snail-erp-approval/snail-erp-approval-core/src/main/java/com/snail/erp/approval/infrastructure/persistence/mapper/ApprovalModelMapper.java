@@ -90,4 +90,11 @@ public interface ApprovalModelMapper {
             + "WHERE id = #{id} AND tenant_id = #{tenantId} AND deleted = 0 AND current_definition_id IS NOT NULL")
     int updateStatus(@Param("id") long id, @Param("tenantId") long tenantId, @Param("status") String status,
                      @Param("updatedBy") Long updatedBy, @Param("updatedAt") LocalDateTime updatedAt);
+
+    /** 逻辑删除模型（D-01 契约：置 deleted=1，详情/列表/版本不再可见）。 */
+    @Update("UPDATE erp_approval_model SET deleted = 1, status = 'DISABLED', version_lock = version_lock + 1, "
+            + "updated_by = #{updatedBy,jdbcType=BIGINT}, updated_at = #{updatedAt,jdbcType=TIMESTAMP} "
+            + "WHERE id = #{id} AND tenant_id = #{tenantId} AND deleted = 0")
+    int softDelete(@Param("id") long id, @Param("tenantId") long tenantId,
+                   @Param("updatedBy") Long updatedBy, @Param("updatedAt") LocalDateTime updatedAt);
 }

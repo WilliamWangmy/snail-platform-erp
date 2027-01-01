@@ -142,6 +142,20 @@ public class ApprovalEngineGateway {
         return count != null && count > 0;
     }
 
+    /** 任务的候选主体：直接候选用户与候选组（角色 ID 或角色编码）。 */
+    public Map<String, List<String>> candidateIdentities(String taskId) {
+        List<String> users = jdbcTemplate.queryForList(
+                "SELECT USER_ID_ FROM ACT_RU_IDENTITYLINK WHERE TYPE_ = 'candidate' AND TASK_ID_ = ? "
+                        + "AND USER_ID_ IS NOT NULL", String.class, taskId);
+        List<String> groups = jdbcTemplate.queryForList(
+                "SELECT GROUP_ID_ FROM ACT_RU_IDENTITYLINK WHERE TYPE_ = 'candidate' AND TASK_ID_ = ? "
+                        + "AND GROUP_ID_ IS NOT NULL", String.class, taskId);
+        Map<String, List<String>> result = new LinkedHashMap<>();
+        result.put("users", users);
+        result.put("groups", groups);
+        return result;
+    }
+
     /** 任务是否存在候选人（用户或候选组），用于空审批人策略判断。 */
     public boolean hasCandidate(String taskId) {
         Long count = jdbcTemplate.queryForObject(
@@ -318,10 +332,10 @@ public class ApprovalEngineGateway {
                 String.valueOf(tenantId));
     }
 
-    /** 死信作业列表。 */
+    /** 死信作业列表（Flowable 死信表无 RETRIES_ 列，统一返回 0）。 */
     public List<Map<String, Object>> deadLetterJobs(long tenantId) {
         return jdbcTemplate.queryForList(
-                "SELECT ID_ AS id, PROCESS_INSTANCE_ID_ AS processInstanceId, RETRIES_ AS retries, "
+                "SELECT ID_ AS id, PROCESS_INSTANCE_ID_ AS processInstanceId, 0 AS retries, "
                         + "EXCEPTION_MSG_ AS errorMessage, DUEDATE_ AS dueDate FROM ACT_RU_DEADLETTER_JOB "
                         + "WHERE TENANT_ID_ = ? ORDER BY DUEDATE_ ASC LIMIT 200", String.valueOf(tenantId));
     }

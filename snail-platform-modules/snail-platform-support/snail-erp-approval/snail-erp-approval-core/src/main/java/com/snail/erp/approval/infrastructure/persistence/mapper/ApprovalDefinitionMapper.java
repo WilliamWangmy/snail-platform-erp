@@ -6,6 +6,7 @@ import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 
 /** 审批模型发布定义表 Mapper。 */
 @Mapper
@@ -27,4 +28,10 @@ public interface ApprovalDefinitionMapper {
             + "created_at FROM erp_approval_definition WHERE tenant_id = #{tenantId} AND model_id = #{modelId} "
             + "ORDER BY version_no DESC")
     List<DefinitionPo> selectVersions(@Param("tenantId") long tenantId, @Param("modelId") long modelId);
+
+    /** 随模型启停同步已发布定义状态（仅切换 ACTIVE ↔ DISABLED，不影响管理端挂起的 SUSPENDED）。 */
+    @Update("UPDATE erp_approval_definition SET status = #{status} "
+            + "WHERE tenant_id = #{tenantId} AND model_id = #{modelId} AND status = #{fromStatus}")
+    int updateStatusByModel(@Param("tenantId") long tenantId, @Param("modelId") long modelId,
+                            @Param("fromStatus") String fromStatus, @Param("status") String status);
 }

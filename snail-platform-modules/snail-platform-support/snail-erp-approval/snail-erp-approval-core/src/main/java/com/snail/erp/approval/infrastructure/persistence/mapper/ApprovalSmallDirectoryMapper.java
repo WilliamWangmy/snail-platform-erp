@@ -32,7 +32,7 @@ public interface ApprovalSmallDirectoryMapper {
     /** 查询当前租户启用角色。 */
     @InterceptorIgnore(tenantLine = "true")
     @Select("SELECT id, code, name, role_type, status FROM snail_platform_iam.iam_role "
-            + "WHERE tenant_id = #{tenantId} AND status = 'ACTIVE' ORDER BY name")
+            + "WHERE tenant_id = #{tenantId} AND status IN ('ACTIVE', 'ENABLED') AND deleted = 0 ORDER BY name")
     List<ApprovalDirectoryRoleRow> selectRoles(@Param("tenantId") long tenantId);
 
     /** 按组织名称或编码模糊查询当前租户组织快照。 */
@@ -47,10 +47,18 @@ public interface ApprovalSmallDirectoryMapper {
 
     /** 查询账号在有效期内且已启用的角色组 ID。 */
     @InterceptorIgnore(tenantLine = "true")
-    @Select("SELECT DISTINCT ar.role_id FROM snail_platform_iam.iam_account_role ar "
+    @Select("SELECT DISTINCT g FROM ("
+            + "SELECT CAST(ar.role_id AS CHAR) AS g FROM snail_platform_iam.iam_account_role ar "
             + "WHERE ar.tenant_id = #{tenantId} AND ar.account_id = #{userId} AND ar.status = 'ACTIVE' AND ar.deleted = 0 "
             + "AND (ar.valid_from IS NULL OR ar.valid_from <= CURRENT_TIMESTAMP) "
-            + "AND (ar.valid_to IS NULL OR ar.valid_to >= CURRENT_TIMESTAMP)")
+            + "AND (ar.valid_to IS NULL OR ar.valid_to >= CURRENT_TIMESTAMP) "
+            + "UNION "
+            + "SELECT r.code AS g FROM snail_platform_iam.iam_account_role ar "
+            + "JOIN snail_platform_iam.iam_role r ON r.id = ar.role_id AND r.tenant_id = ar.tenant_id "
+            + "WHERE ar.tenant_id = #{tenantId} AND ar.account_id = #{userId} AND ar.status = 'ACTIVE' AND ar.deleted = 0 "
+            + "AND r.status IN ('ACTIVE', 'ENABLED') AND r.deleted = 0 "
+            + "AND (ar.valid_from IS NULL OR ar.valid_from <= CURRENT_TIMESTAMP) "
+            + "AND (ar.valid_to IS NULL OR ar.valid_to >= CURRENT_TIMESTAMP)) t WHERE g IS NOT NULL AND g <> ''")
     List<String> selectUserGroupIds(@Param("tenantId") long tenantId, @Param("userId") String userId);
 
     /** 展开角色组下的启用账号 ID。 */
@@ -58,8 +66,11 @@ public interface ApprovalSmallDirectoryMapper {
     @Select("<script>"
             + "SELECT DISTINCT CAST(ar.account_id AS CHAR) FROM snail_platform_iam.iam_account_role ar "
             + "JOIN snail_platform_iam.iam_account a ON a.id = ar.account_id AND a.tenant_id = ar.tenant_id "
-            + "WHERE ar.tenant_id = #{tenantId} AND ar.role_id IN "
+            + "JOIN snail_platform_iam.iam_role r ON r.id = ar.role_id AND r.tenant_id = ar.tenant_id "
+            + "WHERE ar.tenant_id = #{tenantId} AND (ar.role_id IN "
             + "<foreach collection='groupIds' item='gid' open='(' separator=',' close=')'>#{gid}</foreach> "
+            + "OR r.code IN "
+            + "<foreach collection='groupIds' item='gid' open='(' separator=',' close=')'>#{gid}</foreach>) "
             + "AND ar.status = 'ACTIVE' AND ar.deleted = 0 AND a.deleted = 0 AND a.status = 'ACTIVE'"
             + "</script>")
     List<String> selectGroupMemberIds(@Param("tenantId") long tenantId, @Param("groupIds") List<String> groupIds);

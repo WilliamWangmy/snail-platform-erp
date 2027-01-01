@@ -39,6 +39,11 @@ public class ApprovalClientAutoConfiguration {
     @EnableFeignClients(clients = ApprovalServiceNameFeignClient.class)
     static class ServiceNameClientConfiguration {
 
+        static {
+            // 在 Feign 客户端 Bean 创建之前完成检查，避免被更晦涩的 FactoryBean 错误抢先。
+            requireLoadBalancer();
+        }
+
         /** 服务名模式必须由运行时提供 LoadBalancer，否则启动即给出明确错误。 */
         @Bean
         public ServiceNameLoadBalancerGuard approvalServiceNameLoadBalancerGuard() {
@@ -56,13 +61,17 @@ public class ApprovalClientAutoConfiguration {
     static final class ServiceNameLoadBalancerGuard {
 
         ServiceNameLoadBalancerGuard() {
-            if (!ClassUtils.isPresent(
-                    "org.springframework.cloud.loadbalancer.support.LoadBalancerClientFactory",
-                    ClassUtils.getDefaultClassLoader())) {
-                throw new IllegalStateException(
-                        "snail.approval.integration.mode=SERVICE_NAME requires Spring Cloud LoadBalancer; "
-                                + "add spring-cloud-starter-loadbalancer to the application classpath");
-            }
+            requireLoadBalancer();
+        }
+    }
+
+    private static void requireLoadBalancer() {
+        if (!ClassUtils.isPresent(
+                "org.springframework.cloud.loadbalancer.support.LoadBalancerClientFactory",
+                ApprovalClientAutoConfiguration.class.getClassLoader())) {
+            throw new IllegalStateException(
+                    "snail.approval.integration.mode=SERVICE_NAME requires Spring Cloud LoadBalancer; "
+                            + "add spring-cloud-starter-loadbalancer to the application classpath");
         }
     }
 }

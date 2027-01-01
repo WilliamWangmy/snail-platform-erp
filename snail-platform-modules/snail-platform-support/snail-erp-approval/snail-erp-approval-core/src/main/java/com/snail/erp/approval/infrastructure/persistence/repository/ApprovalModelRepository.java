@@ -145,6 +145,16 @@ public class ApprovalModelRepository {
         return modelMapper.updateStatus(id, tenantId, status, updatedBy, updatedAt);
     }
 
+    /** 随模型启停同步已发布定义状态。 */
+    public int updateDefinitionStatusByModel(long tenantId, long modelId, String fromStatus, String toStatus) {
+        return definitionMapper.updateStatusByModel(tenantId, modelId, fromStatus, toStatus);
+    }
+
+    /** 逻辑删除模型。 */
+    public int softDelete(long id, long tenantId, Long updatedBy, LocalDateTime updatedAt) {
+        return modelMapper.softDelete(id, tenantId, updatedBy, updatedAt);
+    }
+
     /** 查询模型已发布的最大版本号，无版本时返回 0。 */
     public Integer selectMaxDefinitionVersion(long tenantId, long modelId) {
         return definitionMapper.selectMaxVersion(tenantId, modelId);

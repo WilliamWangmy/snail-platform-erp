@@ -134,10 +134,16 @@ public class ApprovalModelService {
     /** 校验模型草稿或指定 XML。 */
     public Map<String, Object> validate(long id, Map<String, Object> input) {
         store.requirePermission("approval:model:read");
-        String xml = optionalText(input == null ? null : input.get("bpmnXml"));
-        if (xml == null && id > 0) {
+        String xml;
+        if (input != null && input.containsKey("bpmnXml")) {
+            // 显式传入 bpmnXml 时即使为空串也按入参校验，不回退到已存草稿。
+            Object raw = input.get("bpmnXml");
+            xml = raw == null ? null : String.valueOf(raw);
+        } else if (id > 0) {
             Map<String, Object> model = requireModel(id, store.tenantId());
             xml = (String) model.get("draftBpmnXml");
+        } else {
+            xml = null;
         }
         String validXml = validator.validate(xml);
         Map<String, Object> result = new LinkedHashMap<>();
@@ -196,14 +202,37 @@ public class ApprovalModelService {
         return create(create);
     }
 
-    /** 停用/启用模型。 */
+    /** 停用/启用模型，并同步已发布定义状态，确保显式 definitionId 发起同样受限。 */
     public Map<String, Object> disable(long id, boolean disabled) {
         store.requirePermission("approval:model:update");
         long tenantId = store.tenantId();
         requireModel(id, tenantId);
-        repository.updateStatus(id, tenantId, disabled ? "DISABLED" : "ACTIVE", store.numericUserId(),
-                LocalDateTime.now());
-        return detail(id);
+        return store.inTx(() -> {
+            repository.updateStatus(id, tenantId, disabled ? "DISABLED" : "ACTIVE", store.numericUserId(),
+                    LocalDateTime.now());
+            repository.updateDefinitionStatusByModel(tenantId, id,
+                    disabled ? "ACTIVE" : "DISABLED", disabled ? "DISABLED" : "ACTIVE");
+            return detail(id);
+        });
+    }
+
+    /** 逻辑删除模型草稿或已发布模型（D-01 契约：deleted=1，详情/列表/版本不再可见）。 */
+    public Map<String, Object> delete(long id) {
+        store.requirePermission("approval:model:delete");
+        long tenantId = store.tenantId();
+        requireModel(id, tenantId);
+        return store.inTx(() -> {
+            int updated = repository.softDelete(id, tenantId, store.numericUserId(), LocalDateTime.now());
+            if (updated == 0) {
+                throw BizException.notFound("approval.error.model_not_found");
+            }
+            repository.updateDefinitionStatusByModel(tenantId, id, "ACTIVE", "DISABLED");
+            writeAdminLog(tenantId, "MODEL_DELETE", "MODEL", String.valueOf(id), Map.of("id", id), null);
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("id", id);
+            result.put("deleted", true);
+            return result;
+        });
     }
 
     /** 查询已发布版本。 */

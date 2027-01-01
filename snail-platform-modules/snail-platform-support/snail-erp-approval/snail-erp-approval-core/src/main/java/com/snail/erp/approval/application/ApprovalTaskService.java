@@ -170,8 +170,13 @@ public class ApprovalTaskService {
         String userId = store.userId();
         Map<String, Object> task = requireTask(taskId);
         Map<String, Object> instance = requireTaskInstance(tenantId, task);
-        if (task.get("assignee") != null && !userId.equals(String.valueOf(task.get("assignee")))) {
-            throw BizException.conflict("approval.error.task_already_claimed");
+        String assignee = text(task.get("assignee"));
+        if (assignee != null) {
+            if (!userId.equals(assignee)) {
+                throw BizException.conflict("approval.error.task_already_claimed");
+            }
+        } else if (!gateway.isCandidateUser(tenantId, taskId, userId, directory.userGroupIds(userId))) {
+            throw BizException.forbidden("approval.error.not_candidate");
         }
         gateway.claim(taskId, userId);
         instances.writeRecord(tenantId, number(instance.get("id")), taskId, String.valueOf(task.get("taskDefinitionKey")),
@@ -185,7 +190,13 @@ public class ApprovalTaskService {
         long tenantId = store.tenantId();
         Map<String, Object> task = requireTask(taskId);
         Map<String, Object> instance = requireTaskInstance(tenantId, task);
-        ensureTaskAssignee(task);
+        String assignee = text(task.get("assignee"));
+        if (assignee == null) {
+            throw BizException.conflict("approval.error.task_not_claimed");
+        }
+        if (!assignee.equals(store.userId())) {
+            throw BizException.forbidden("approval.error.task_not_assigned");
+        }
         gateway.unclaim(taskId);
         instances.writeRecord(tenantId, number(instance.get("id")), taskId, String.valueOf(task.get("taskDefinitionKey")),
                 String.valueOf(task.get("taskName")), "RELEASE", store.userId(), store.userName(), null, null, null, null);
@@ -459,10 +470,20 @@ public class ApprovalTaskService {
         });
     }
 
-    /** 任务相关意见（来自不可变台账）。 */
+    /** 任务相关意见（来自不可变台账），须为任务办理/候选人或实例参与方。 */
     public List<Map<String, Object>> comments(String taskId) {
         store.requirePermission("approval:task:read");
-        return taskRepository.selectComments(store.tenantId(), taskId);
+        long tenantId = store.tenantId();
+        Map<String, Object> task = requireTask(taskId);
+        Map<String, Object> instance = instanceByProcess(tenantId, String.valueOf(task.get("processInstanceId")));
+        if (instance == null) {
+            throw BizException.notFound("approval.error.instance_not_found");
+        }
+        boolean taskParty = isAssigneeOrCandidate(task);
+        if (!taskParty && !instances.canAccess(tenantId, instance)) {
+            throw BizException.forbidden("approval.error.task_not_assigned");
+        }
+        return taskRepository.selectComments(tenantId, taskId);
     }
 
     /** 批量同意。 */
@@ -604,14 +625,18 @@ public class ApprovalTaskService {
     }
 
     private void ensureTaskAssignee(Map<String, Object> task) {
+        if (!isAssigneeOrCandidate(task)) {
+            throw BizException.forbidden("approval.error.task_not_assigned");
+        }
+    }
+
+    private boolean isAssigneeOrCandidate(Map<String, Object> task) {
         String assignee = text(task.get("assignee"));
-        if (assignee != null && !assignee.equals(store.userId())) {
-            throw BizException.forbidden("approval.error.task_not_assigned");
+        if (assignee != null) {
+            return assignee.equals(store.userId());
         }
-        if (assignee == null && !gateway.isCandidateUser(store.tenantId(), String.valueOf(task.get("taskId")),
-                store.userId(), directory.userGroupIds(store.userId()))) {
-            throw BizException.forbidden("approval.error.task_not_assigned");
-        }
+        return gateway.isCandidateUser(store.tenantId(), String.valueOf(task.get("taskId")),
+                store.userId(), directory.userGroupIds(store.userId()));
     }
 
     /** 未签收的候选任务在提交办理动作时自动签收，后续动作均以当前操作人留痕。 */

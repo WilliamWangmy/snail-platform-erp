@@ -62,7 +62,7 @@ public class ApprovalModelController {
     @DeleteMapping("/{id}")
     @RequiresPermission("approval:model:delete")
     public ApiResponse<Object> delete(@PathVariable long id) {
-        return ApiResponse.success(models.disable(id, true));
+        return ApiResponse.success(models.delete(id));
     }
 
     @PostMapping("/{id}/validate")

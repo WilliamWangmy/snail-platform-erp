@@ -7,6 +7,7 @@ import com.snail.erp.approval.api.client.ApprovalTerminateCommand;
 import com.snail.erp.approval.api.client.ApprovalWithdrawCommand;
 import com.snail.erp.approval.application.ApprovalInstanceService;
 import com.snail.platform.framework.core.response.ApiResponse;
+import com.snail.platform.framework.security.permission.RequiresPermission;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -31,21 +32,25 @@ public class ApprovalIntegrationController {
     }
 
     @PostMapping("/start")
+    @RequiresPermission("approval:instance:start")
     public ApiResponse<ApprovalStartResult> start(@RequestBody ApprovalStartCommand command) {
         return ApiResponse.success(instances.start(command));
     }
 
     @PostMapping("/withdraw")
+    @RequiresPermission("approval:instance:withdraw")
     public ApiResponse<ApprovalStatusView> withdraw(@RequestBody ApprovalWithdrawCommand command) {
         return ApiResponse.success(instances.withdraw(command));
     }
 
     @GetMapping("/{instanceId}/status")
+    @RequiresPermission("approval:instance:read")
     public ApiResponse<ApprovalStatusView> status(@PathVariable("instanceId") String instanceId) {
         return ApiResponse.success(instances.status(instanceId));
     }
 
     @PostMapping("/terminate")
+    @RequiresPermission("approval:admin:instance")
     public ApiResponse<ApprovalStatusView> terminate(@RequestBody ApprovalTerminateCommand command) {
         return ApiResponse.success(instances.terminate(command));
     }

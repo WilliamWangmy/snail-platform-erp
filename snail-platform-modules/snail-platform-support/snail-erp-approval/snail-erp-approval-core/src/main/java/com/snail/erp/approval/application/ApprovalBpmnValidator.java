@@ -159,10 +159,17 @@ public class ApprovalBpmnValidator {
         List<String> names = new ArrayList<>();
         Matcher matcher = EXPRESSION.matcher(xml == null ? "" : xml);
         while (matcher.find()) {
-            Matcher identifier = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*").matcher(matcher.group(1));
+            // BPMN 中运算符常以 XML 实体（&lt; / &gt; / &amp;）保存，须先还原再提取标识符。
+            String body = matcher.group(1)
+                    .replace("&lt;", "<").replace("&gt;", ">")
+                    .replace("&quot;", "\"").replace("&apos;", "'")
+                    .replace("&amp;", "&");
+            body = body.replaceAll("'(?:\\\\.|[^'])*'|\"(?:\\\\.|[^\"])*\"", " ");
+            Matcher identifier = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*").matcher(body);
             while (identifier.find()) {
                 String word = identifier.group();
-                if (!word.equals("true") && !word.equals("false") && !names.contains(word)) {
+                if (!Set.of("true", "false", "null", "empty", "and", "or", "not", "eq", "ne", "lt", "gt",
+                        "le", "ge", "div", "mod").contains(word) && !names.contains(word)) {
                     names.add(word);
                 }
             }
