@@ -3,406 +3,253 @@
 | 版本 | 日期 | 修订说明 | 作者 |
 | --- | --- | --- | --- |
 | V1.0 | 2026-12-27 | 首版：以 `ui-demo/index-v7.html`（已评审通过）为唯一基线，固化 Design Tokens、主题系统、组件规格、页面骨架与转正式工程映射 | 平台组 |
+| V2.0 | 2027-01-02 | **设计基线切换**：全站统一采用 `platform-frontend-approval` 的流程 UI 视觉体系，以 `ui-demo-flow/index.html`（保留 admin 全部页面功能、仅换 UI 的全功能 HTML demo）为新基线；原 v7 浅色企业风设计系统（9 套预设、232px 侧栏、#4475a7 品牌色）作废并演进为本版；补充 6 套流程主题、顶栏业务域 + 侧栏多级菜单混合布局、审批中心 7 tab 与 `@snail/platform-ui` 公共包规划 | 平台组 |
 
-> **实现现状说明（2026-12-28）**：本文档是 UI 设计基线与目标规格。正式工程 `platform-frontend-admin` 已实现登录/强改密、工作台、组织、员工、角色权限、账号等页面；规格中尚未实现或与实现存在差异的主要部分已在对应章节以「实现现状」标注，功能现状以 `snail-platform-frontends/platform-frontend-admin` 源码与实际页面为准。
+> **实现现状说明（2027-01-02 更新）**：本版已在正式工程落地。`@snail/platform-ui` 公共包已建立，`@snail/platform-shared` 已收敛雪花 ID 精度保护，`platform-frontend-approval` 与 `platform-frontend-admin` 正式工程均已消费本版视觉体系；admin 通过 `admin:typecheck`、`admin:build` 与前后端联调（登录、主题 6 套切换、业务域与侧栏、组织/角色/审批页面，控制台 `ERRORS: none`）。`/ui/kit` 总览页已上线（admin `/ui/kit`，含令牌/主题/组件展示与登记表）；approval 的 i18n 补齐、通用 SFC 抽取与 12 个待建前端脚手架按 §9 后续推进。
+
+## 0 决策变更摘要
+
+| 项 | V1.0（2026-12-27） | V2.0（2027-01-02，现行） |
+| --- | --- | --- |
+| 视觉基准 | admin `ui-demo/index-v7.html`（云山蓝浅色企业风） | `platform-frontend-approval` 流程 UI；demo 为 `snail-platform-frontends/ui-demo-flow/index.html` |
+| 适用范围 | admin，并计划推广至其余 11 个前端 | 全站统一前端设计系统（admin / approval / 待建 12 个 Web 前端；移动端仅同步 token） |
+| 品牌主色 | `#4475a7` | 青绿系 `--teal`，默认主题 `mist-light` = `#0f9f82` |
+| 主题预设 | 9 套（bento / classic / …），`snail_theme_id` + `applyPrimary` | 6 套流程主题（3 浅 3 深），`html.dark`/`html.light` + `data-flow-theme` + `html.compact` + `snail-flow-theme` |
+| 导航形态 | 232px 侧栏 + 60px 页头 + 36px tags-view | **顶栏业务域切换 + 224px 侧栏多级菜单**混合 + 54px 顶栏 + 34px tags-view |
+| 组件尺寸 | 14px 正文 / 8px 圆角 / 默认组件高 | 13.5px 正文 / 12.5px EP 基准 / 9px 圆角 / 36px 组件高 |
+| 设计文档状态 | 生效 | **作废，演进为 V2.0**；v7 原型与旧 `tokens.scss`/`components.scss`/`themes.ts` 作为迁移前对照保留 |
+
+**变更原因**：流程前端的深色控制台质感、青绿状态体系、紧凑发丝线表格在审批与数据密集场景中观感更佳，且已是完整闭环的样式实现，统一成本主要集中在 admin 一次换肤与 12 个待建工程的基线对齐。
+
+**不变约束**：admin 的全部页面功能、接口契约、权限码与业务交互**一律保留**，本版只改 UI，不删功能、不改后端契约。
 
 ## 1 建设目标与设计基线
 
-**目标**：将 v7 原型中评审通过的组件设计体系（表单 / 表格 / 树 / 弹框等）固化为可执行的工程设计文档，作为 `platform-frontend-admin` 正式工程 UI 实现的唯一依据。正式工程的所有页面、组件、样式必须引用本文档定义的 Tokens 与组件规格，禁止散落写死颜色 / 尺寸。
+**目标**：以流程 UI 为唯一视觉与组件来源，固化为可执行的全站工程设计文档。所有前端页面的样式必须引用本版定义的 Tokens 与组件规格，禁止散落写死颜色 / 尺寸；组件层不依赖业务 store / API。
 
-**设计基线**：`snail-platform-frontends/platform-frontend-admin/ui-demo/index-v7.html`（147KB 单文件原型，浏览器直开、hash 路由、CDN 依赖）。该版本继承 v6 的多主题配置中心与登录页（对齐 IAM `/auth` 契约），重做了全套基础组件。**现状（2026-12-28）**：仓库中已无 `platform-frontend-admin/ui-demo/` 目录，该原型未随仓库提供；本文档保留为设计与规格基线，正式工程以源码为准。
+**设计基线**：`snail-platform-frontends/ui-demo-flow/index.html`（单文件 HTML demo，147 KB，浏览器直开，CDN 依赖 Vue 3.5.47 + Element Plus 2.14.9 + ECharts + Icons）。该 demo 依据 admin 各页面**真实源码**（`OrgView.vue`、`EmployeeView.vue`、`RoleView.vue`、`AccountView.vue`、`Approval*View.vue`、`AdminLayout.vue`、`ThemeDrawer.vue` 等）逐页还原字段、表格列、查询条件、弹窗与交互，仅替换为流程 UI 皮肤。旧简版保留为 `index-v1.html` 供对比。
 
-**参考来源**（视觉范式，非代码依赖）：
+**demo 校验结果（2027-01-02）**：静态标签配平与 JS 语法通过；系统 Edge 无头浏览器逐页走查所有页面、弹窗、二次确认、主题抽屉与深浅切换，约 22 张截图位于 `ui-demo-flow/shots-full/`，控制台 `ERRORS: none`；复验脚本 `ui-demo-flow/tools/verify-full.js`。
 
-| 来源 | 借鉴点 |
-| --- | --- |
-| Ant Design Pro | 查询卡 + 表格卡双段式列表页、ProTable 工具条 |
-| Arco Design Vue | 发丝线横向表格（无竖线、无斑马纹） |
-| vben-admin | 行 hover 左侧强调条、卡片化列表页 |
-| soybean-admin | 工具栏与表头的信息层级 |
-| shadcn/ui | 焦点环、发丝边、极淡阴影（非重投影） |
-| vue-element-admin | tags-view 多标签页 |
+**参考来源**（视觉范式，非代码依赖）：Ant Design Pro（查询卡 + 表格卡）、Arco Design Vue（发丝线表格）、vben-admin（hover 左侧强调条）、soybean-admin（信息层级）、shadcn/ui（焦点环与发丝边）、vue-element-admin（tags-view）。
 
-**规则来源**（ui-ux-pro-max 引擎）：UX-029 层级、UX-040 soft/hover/active 变体、UX-015 明确交互态、UX-031 8px 栅格、UX-036 数字 tabular-nums、UX-041 破坏性操作确认、UX-046 必填标注。
+**待确认项（demo 已按下列方案实现，需正式拍板）**：① 全站默认主题采用 `mist-light`（浅色雾松青），深色与色盲友好主题作为可选项；② 导航采用"顶栏业务域 + 侧栏多级菜单"混合形态，以承载 ERP 多级菜单。
 
-**不建设**（本版不含）：审批流程页面（bpmn-js 延后引入，见项目决策）；其余 11 个前端项目的页面实现（本文档的 Tokens 与组件规格对它们同样生效，属共享设计系统）。
+**不建设**（本版不含）：移动端 Web 组件复用（`erp-frontend-mobile` 为 uni-app + wot-design-uni，仅同步 token 与 i18n）；新增后端接口。
 
 ## 2 技术栈与工程约束
 
-与《技术选型清单》锁定版本一致，原型即按此验证：
+与《技术选型清单》锁定版本一致：
 
 | 依赖 | 版本 | 用途 |
 | --- | --- | --- |
 | Vue | 3.5.47 | 框架（Composition API + `<script setup>`） |
-| Vite | 8 | 构建 |
-| TypeScript | 5.9 | 类型 |
-| Element Plus | 2.14.9 | 组件库（含 Icons 2.3.2） |
+| Vite | 8.0.3 | 构建（target `es2022`） |
+| TypeScript | 5.9.3 | 类型（`vue-tsc` 3.2.4） |
+| Element Plus | 2.14.9 | 组件库（含 `@element-plus/icons-vue` 2.3.2） |
 | Pinia | 4.1.0 | 状态 |
-| Vue Router | 4.6.4 | 路由（`createWebHistory`） |
+| Vue Router | 4.6.4 | 路由 |
+| Axios | 1.13.2 | HTTP 请求 |
 | vue-i18n | 11.1.12 | 国际化（zh-CN / en-US） |
 | ECharts | 6.1.0 | 图表（仅工作台/报表页） |
+| bpmn-js | 18.31.1 | 流程设计器 / 轨迹图（approval 与 admin 同版本） |
+| Sass | 1.97.3 | 样式预处理 |
+| unplugin-auto-import / unplugin-vue-components | 20.3.0 / 29.1.0 | approval 工程自动引入；新工程是否沿用待统一 |
 
-接口规划经 `snail-erp-bff-admin` 聚合；登录支持账号密码与 Keycloak OIDC SSO；菜单树规划消费 IAM `GET /api/v1/iam/menus/my`（见IAM 详细设计 §13.6.5）。**实现现状（2026-12-28）**：`snail-erp-bff-admin` 尚未建设，前端经 Vite 代理（开发期）或 nginx（生产）直连 `snail-platform-app` 的 `/api/v1/iam`、`/api/v1/hrm`；`GET /menus/my` 仅封装未接入，菜单由静态路由 + `meta.permission` 过滤生成（无动态路由、无 `visible=0` 处理）；SSO 已接入（`/auth/login-url` 生成授权 URL 与 PKCE 会话，回调 `/login?code=&state=` 调用 `/auth/callback`）。
+**工程约定差异（统一时需收敛）**：approval 采用 unplugin 自动引入且**当前零 i18n（中文硬编码）**，未接入 `@snail/platform-shared`；admin 为显式导入 + vue-i18n + `@snail/platform-shared`。统一后所有前端必须接入 shared 的 i18n、请求封装（含雪花 ID 大整数 parse 前保护）与统一主题入口。
+
+接口仍经 Vite 开发代理 / nginx 直连 `snail-platform-app`（`/api/v1/iam`、`/api/v1/hrm`、`/api/approval`），`snail-erp-bff-admin` 尚未建设；`GET /api/v1/iam/menus/my` 仅封装未接入，菜单由静态路由 + `meta.permission` 过滤生成。
 
 ## 3 Design Tokens 规范
 
-### 3.1 色彩：品牌色与色阶
+### 3.1 语义映射原则
 
-默认品牌色 `#4475a7`（Calm Triadic 调色板，引擎推导 + 人工校正，规避默认 Element 蓝）。全站只允许引用变量，禁止十六进制字面量（status-pill 语义色与侧边栏深色调色板两处白名单除外）。**实现现状（2026-12-28）**：正式工程尚未完全达标，`HomeView.vue` 的统计卡/图表仍存在硬编码十六进制色值，部分页面有 scoped 样式与内联尺寸，属待整改项。
+流程 UI 原有 `--bg-0/1/2/3`、`--panel`、`--teal`、`--amber`、`--danger`、`--blue`、`--violet`、`--line`、`--text-1/2/3` 等变量直接作为视觉基线。**抽公共包时**在其上补一层 `--snail-*` 语义别名（`--snail-primary: var(--teal)`、`--snail-surface: var(--panel-solid)` 等），供主题换色与跨端（含移动端）映射；严禁重新引入 V1.0 的 `#4475a7` / `--snail-aside-*` 旧色板。
 
-```css
-:root {
-  --snail-primary: #4475a7;        /* 品牌色，唯一真实来源 */
-  --snail-primary-dark: #33598a;   /* dark-2：浅色模式向黑混 20% */
-  --snail-primary-light-3: #7197bf;  /* 以下 N 级：浅色模式向白混 N0% */
-  --snail-primary-light-5: #a1b9d3;
-  --snail-primary-light-7: #c8d7e7;
-  --snail-primary-light-8: #dbe4ef;
-  --snail-primary-light-9: #edf2f7;
-}
-```
+软色、透明线、hover 底**一律用 `color-mix(in srgb, var(--teal) N%, transparent)` 派生**，禁止像 `flow-ui.css` 那样枚举 `--teal-a02…--teal-a92` 数十个静态透明度别名（迁移收口要求）。
 
-**色阶派生算法（关键约束）**：`applyPrimary(color, dark)` 必须按当前明暗模式切换混色目标——
+### 3.2 色彩：明暗基线
 
-- 浅色模式：`light-N` 向 `#ffffff` 混 N0%（Element 默认语义）；
-- 深色模式：`light-N` 向 `#141414` 混 N0%（对齐 Element `dark/css-vars` 语义）；`dark-2` 改为向 `#ffffff` 混 20%；
-- 派生结果同时写入 `--snail-primary-*` 与 `--el-color-primary*` 两组变量，一次计算全站联动；
-- **所有调用点必须传当前 dark 状态**（主题应用 / 深浅切换 / 换色 / watcher 四处，漏传即复现"暗色下 hover 发灰发白"缺陷）。
-
-主题感知软色用 `color-mix()` 派生，不落静态值：
-
-```css
---snail-focus-ring: 0 0 0 3px color-mix(in srgb, var(--snail-primary) 20%, transparent);
---snail-row-hover:  color-mix(in srgb, var(--snail-primary) 6%,  transparent);
---snail-soft:       color-mix(in srgb, var(--snail-primary) 10%, transparent);
-```
-
-Element Plus 覆写（唯一换肤通道，不改组件库内部）：
-
-```css
---el-color-primary: var(--snail-primary);
---el-color-primary-dark-2: var(--snail-primary-dark);
---el-color-primary-light-{3,5,7,8,9}: var(--snail-primary-light-{3,5,7,8,9});
---el-border-radius-base: 8px;
---el-font-size-base: 14px;
---el-switch-on-color: var(--snail-primary);
-```
-
-### 3.2 色彩：表面与文字（明暗双套）
-
-| Token | 浅色 | 深色（`html.dark`） | 用途 |
+| Token | `html.light`（晨航青） | `html.dark`（夜航青） | 用途 |
 | --- | --- | --- | --- |
-| `--snail-surface` | `#ffffff` | `#1d2026` | 卡片 / 表格 / 弹框表面 |
-| `--snail-surface-2` | `#f6f7f9` | `#121418` | 页面背景、footer、badge 底 |
-| `--snail-border` | `#d7e0ea` | `#2c313a` | 发丝边 / 分隔线 |
-| `--snail-text-secondary` | `#6b7280` | `#8d93a0` | 次要文字、表头、hint |
+| `--bg-0` | `#eef4f3` | `#050f14` | 页面最底层背景 |
+| `--bg-1` | `#f6faf9` | `#071820` | 次级背景 |
+| `--bg-2` | `#fbfdfc` | `#0a1f29` | 卡片底 / 输入底 |
+| `--bg-3` | `#ffffff` | `#0d2731` | 弹层 / 浮层实底 |
+| `--panel` | `rgba(255,255,255,.92)` | `rgba(12,33,43,.86)` | 卡片半透底 |
+| `--panel-solid` | `#ffffff` | `#0b202a` | 卡片不透明底（固定列必用） |
+| `--line` | `rgba(18,58,56,.14)` | `rgba(151,199,200,.13)` | 发丝边 / 分隔线 |
+| `--line-strong` | `rgba(18,58,56,.26)` | `rgba(151,199,200,.23)` | 强调边 |
+| `--text-1` | `#14282a` | `#e8f3f0` | 主文字 |
+| `--text-2` | `#3f5b58` | `#a9bfbc` | 次要文字 |
+| `--text-3` | `#64807c` | `#7b9592` | 表头、hint、placeholder |
+| `--teal` | `#0da284` | `#1ec9a5` | 品牌主色（唯一真实来源） |
+| `--amber` | `#c6801f` | `#e8ad55` | 警告 |
+| `--danger` | `#d94f45` | `#ef7269` | 危险 / 驳回 |
+| `--blue` | `#2c82b5` | `#67b6dc` | 信息 |
+| `--violet` | `#7d6ad6` | `#a99bf0` | 辅助语义色 |
+| `--scrim` | `rgba(6,24,26,.45)` | `rgba(2,10,14,.72)` | 遮罩 |
 
-深色模式只切换表面变量，品牌色不变；文字主色沿用 EP `--el-text-color-*`（`dark/css-vars.css` 接管）。
+派生变量（在 `:root` 统一定义，随 `--teal`/`--amber`/`--danger` 联动）：`--teal-soft`（10%）、`--teal-line`（28%）、`--line-a06`（6%）、`--line-a075`（7.5%）、`--line-a3`（30%）、`--wash-02/03/035/06/08`、`--sidebar-active`（18%）；软色与线色同理派生。
 
-### 3.3 状态语义色（status-pill 专用，深浅两套）
+### 3.3 Element Plus 唯一覆写通道
 
-| 语义 | 浅色 文字 / 底 | 深色 文字 / 底 |
-| --- | --- | --- |
-| success | `#237804` / `#f0fbe8` | `#a3d134` / `rgba(103,194,58,.14)` |
-| warning | `#a15c00` / `#fff5e0` | `#f0b429` / `rgba(230,162,60,.14)` |
-| danger | `#b42318` / `#fdeceb` | `#f97066` / `rgba(245,34,54,.14)` |
-| info | `#475467` / `#f0f1f3` | `#98a2b3` / `rgba(152,162,179,.14)` |
-| primary | 品牌色 / `--snail-soft` | 同左（`color-mix` 自适应） |
+```css
+html.light, html.dark {
+  --el-color-primary: var(--teal);
+  --el-color-primary-light-3: color-mix(in srgb, var(--teal) 70%, var(--bg-3));
+  --el-color-primary-light-5: color-mix(in srgb, var(--teal) 50%, var(--bg-3));
+  --el-color-primary-light-7: color-mix(in srgb, var(--teal) 30%, var(--bg-3));
+  --el-color-primary-light-8: color-mix(in srgb, var(--teal) 20%, var(--bg-3));
+  --el-color-primary-light-9: color-mix(in srgb, var(--teal) 10%, var(--bg-3));
+  --el-color-primary-dark-2: color-mix(in srgb, var(--teal) 80%, #000000);
+  --el-color-success: var(--teal); --el-color-warning: var(--amber);
+  --el-color-danger: var(--danger); --el-color-error: var(--danger); --el-color-info: var(--text-3);
+  --el-bg-color-page: var(--bg-0); --el-bg-color: var(--panel-solid);
+  --el-bg-color-overlay: var(--bg-3); --el-mask-color: var(--scrim);
+  --el-border-radius-base: 9px; --el-border-radius-small: 7px;
+  --el-font-size-base: 12.5px; --el-font-size-small: 11.5px;
+  --el-component-size: 36px; --el-component-size-small: 30px; --el-component-size-large: 42px;
+}
+html.compact { --el-component-size: 30px; --el-component-size-small: 26px; }
+html.compact .el-table td.el-table__cell { padding: 5px 0 !important; }
+html.compact .el-table th.el-table__cell { padding: 6px 0 !important; }
+```
 
-### 3.4 几何：圆角 / 阴影 / 布局尺寸
+**关键约束**：`--el-color-primary-light-*` 的混色目标是 `var(--bg-3)`（随明暗自动切换），因此**不再需要 V1.0 的 `applyPrimary(color, dark)` 四处传 dark**；深色模式由 `html.dark` 与 `data-flow-theme` 提供变量组，EP 变量自动联动。自定义主题仅需覆写 `--teal` 一个变量即可完成全站换色。
+
+### 3.4 几何与字体
 
 ```css
 :root {
-  --snail-radius-sm: 6px;   /* tag、link 按钮、树节点、分页页码 */
-  --snail-radius:    8px;   /* 输入框、按钮、菜单项（= --el-border-radius-base） */
-  --snail-radius-lg: 12px;  /* 卡片 / 弹框 / 抽屉 / KPI 卡 */
-  --snail-shadow-xs: 0 1px 2px rgba(16,24,40,.04);                          /* 卡片静置 */
-  --snail-shadow-sm: 0 1px 3px rgba(16,24,40,.06), 0 1px 2px rgba(16,24,40,.04);
-  --snail-shadow-md: 0 6px 16px -4px rgba(16,24,40,.10), 0 2px 6px -2px rgba(16,24,40,.06); /* hover 抬升 */
-  --snail-shadow-lg: 0 24px 48px -12px rgba(16,24,40,.22);                  /* 弹框 */
-  --snail-aside-width: 232px;   /* 侧边栏；折叠态 64px */
-  --snail-header-height: 60px;  /* 页头 */
-  --snail-tags-height: 36px;    /* tags-view */
+  --header-h: 54px; --aside-w: 224px; --tags-h: 34px;
+  --radius: 9px; --radius-sm: 7px;
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, Consolas, monospace;
 }
+body { font-size: 13.5px; line-height: 1.5; }
+:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
 ```
-
-> **决策**：以 v7 CSS 变量为准（232 / 60 / 36）。原型 `UI_CONFIG.layout` 中的旧值（220 / 56 / 34）来自 v1，转正式工程时作废，`ui-config.ts` 直接采用本表数值。
-
-### 3.5 字体与字号层级
-
-字体栈：`'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif`（Inter 加载失败回退系统栈）。
 
 | 层级 | 规格 | 应用 |
 | --- | --- | --- |
-| Display | 26px / 700 / -0.5px 字距 / `tabular-nums` | KPI 数值（`.kpi-num`） |
-| Heading | 16px / 600 | 区块大标题 |
-| Panel Title | 15px / 600 | 卡片标题、弹框标题（`.panel__title`、`.el-dialog__title`） |
-| Body | 14px / 400 | 默认正文、表单控件 |
-| Table | 13px / 400 | 表格（`.el-table` font-size）、树、待办行 |
-| Label | 13px / 500 | 表单 label、link 按钮 |
-| Caption | 12px / 400~500 | 表头（600 / .04em 字距）、hint、badge、tags-view |
+| Body | 13.5px / 400 | 默认正文、表单控件 |
+| EP Base | 12.5px（small 11.5px） | 按钮、输入、表格内容 |
+| Heading | 15~16px / 600 | 区块标题、弹框标题 |
+| Caption | 11~12px | 表头、hint、徽标、eyebrow（10px / letter-spacing 1.3px） |
+| Mono | 12px | 编码、流程变量 JSON、临时密码（18px / 600） |
 
-**数字一律 `tabular-nums`**（UX-036）：KPI 数值、数字列（`.cell-num`）、计数徽标。
+数字（KPI、数字列、计数徽标）一律 `tabular-nums`。
 
 ## 4 主题系统设计
 
 ### 4.1 主题模型
 
-主题 = **品牌色 + 深浅模式 + 紧凑密度 + 侧边栏风格** 四要素组合，运行时换肤无刷新：
+主题 = **预设皮肤（明暗 + 色板） + 紧凑密度 + 自定义主色** 四要素组合，运行时无刷新切换：
 
 | 要素 | 实现 |
 | --- | --- |
-| 品牌色 | `applyPrimary(color, dark)` 派生色阶并覆写 EP 变量（§3.1） |
-| 深浅模式 | `html.dark` 类切换表面变量组（§3.2）+ EP `dark/css-vars.css` |
-| 紧凑密度 | `el-config-provider :size="compact ? 'small' : 'default'"` 全站联动 |
-| 侧边栏风格 | `--snail-aside-*` 五变量组覆写（§4.3） |
+| 明暗模式 | `html.dark` / `html.light`（`color-scheme` 同步） |
+| 皮肤 | `html[data-flow-theme='<id>']` 覆写 `--bg-*`/`--panel*`/`--line*`/`--text-*`/`--teal`/`--sidebar-*` |
+| 紧凑密度 | `html.compact`（缩小 `--el-component-size` 与表格单元格 padding） |
+| 自定义主色 | 覆写 `--teal` 即可；自建主题保存 `{ id, name, primary, dark, compact, base }` |
 
-持久化：`localStorage`（主题 ID + 自建主题列表），刷新恢复；手动微调（快速换色 / 深浅切换）与预设解耦——微调后不再命中任何预设卡片。
+持久化键：`localStorage['snail-flow-theme']`。**V1.0 的 `snail_admin_theme_v1` / `snail_theme_id` 与 9 套预设作废**，迁移时不得保留双轨映射。
 
-### 4.2 内置预设（9 套）
+### 4.2 内置预设（6 套，3 浅 3 深）
 
-| id | 名称 | 品牌色 | dark | compact | aside |
-| --- | --- | --- | --- | --- | --- |
-| bento | 云山蓝·极简（默认） | `#4475a7` | 否 | 否 | light |
-| classic | 品牌蓝·经典 | `#2f54eb` | 否 | 否 | dark |
-| classic-dark | 品牌蓝·暗色 | `#2f54eb` | 是 | 否 | dark |
-| teal | 青碧·紧凑 | `#13c2c2` | 否 | 是 | light |
-| green | 翠绿·极简 | `#52c41a` | 否 | 否 | light |
-| violet | 紫罗兰·极简 | `#722ed1` | 否 | 否 | light |
-| pink | 玫红·极简 | `#eb2f96` | 否 | 否 | light |
-| navy-dark | 暗夜蓝·运维 | `#409eff` | 是 | 否 | dark |
-| darkops | 玫瑰暗夜·HUD | `#c77575` | 是 | 是 | dark |
+| id | 名称 | mode | 主色 `--teal` | 说明 |
+| --- | --- | --- | --- | --- |
+| `mist-light` | 雾松青·默认 | light | `#0f9f82` | **全站默认**；浅色内容区 + 深青侧栏 `#0a302c` |
+| `light` | 晨航青 | light | `#0da284` | 与 approval `index.html` 浅色基线一致 |
+| `cb-light` | 海盐蓝 | light | `#2563c9` | 色盲友好，侧栏 `#0a2140` |
+| `dark` | 夜航青 | dark | `#1ec9a5` | 完整深色控制台（approval 默认） |
+| `obsidian-dark` | 曜石黑 | dark | `#35d6b5` | 墨绿深色，侧栏 `#08211e` |
+| `cb-dark` | 深海蓝 | dark | `#7cb8ff` | 深色色盲友好，侧栏 `#081426` |
 
-预置取色板（自建主题用）：`#4475a7 #337fcc #2f54eb #3e8e9e #5e8c61 #bb588a #cda884 #8a6fa8`。
+自建主题取色板：`#0f9f82 #13c2c2 #2f54eb #2563c9 #52c41a #722ed1 #eb2f96 #fa8c16`；支持名称、主色、深色模式、紧凑密度与侧栏风格，并可「恢复默认」回到 `mist-light`。
 
-### 4.3 侧边栏变量组
+### 4.3 侧栏配色变量
 
-```css
-/* 浅色侧边栏（默认，随 html.dark 自动反转） */
---snail-aside-bg: #ffffff;          --snail-aside-bg-active: #edf2f7;
---snail-aside-fg-muted: #5a6472;    --snail-aside-divider: #d7e0ea;
---snail-aside-active-ring: #4475a7; /* 选中项右缘 3px 竖条 */
-
-/* 深色侧边栏（aside=dark 时的内联覆写组） */
---snail-aside-bg: #1d2535;          --snail-aside-bg-active: #262f44;
---snail-aside-fg-muted: rgba(255,255,255,.72);
---snail-aside-divider: rgba(255,255,255,.08);
---snail-aside-active-ring: #ffffff;
-```
-
-**优先级陷阱**：`html.dark` 的 CSS 变量会被内联 style 覆盖（内联优先级高）。切到深色模式时必须 `removeProperty` 清理侧边栏五变量的内联覆写，交还给 `html.dark` 接管；否则深色侧边栏配色失效。
-
-### 4.4 菜单项交互规格
-
-- 菜单项 / 分组标题：文字 `--snail-aside-fg-muted`，hover 底 `--snail-aside-bg-active`；
-- 选中项：底 `bg-active` + 品牌色文字 600 加粗 + **右缘 3px `--snail-aside-active-ring` 竖条**；
-- Logo 区：28px 品牌色圆角标（radius 6）+ 产品名 16/700，底部 aside-divider 发丝线。
+`--sidebar-bg`、`--sidebar-text`（`#c9e4df`）、`--sidebar-muted`（`#7faaa3`）、`--sidebar-active`（`color-mix(in srgb, var(--teal) 18%, transparent)`）。各预设已覆写 `--sidebar-bg`/`--sidebar-text`，选中项左侧 2px `--teal` 强调条 + 浅色字 `#f2fffc`；**不再使用 V1.0 的右侧 3px 竖条与 `--snail-aside-*` 五变量内联覆写**，从机制上消除内联覆盖 `html.dark` 的优先级陷阱。
 
 ## 5 组件规格
 
-> 以下每条均为转正式工程后的硬约束；实现载体为一个全局组件精修样式层（§9 映射到 `src/styles/components.scss`），业务页面零定制样式。
+> 实现载体为 `@snail/platform-ui` 的全局样式层与无业务依赖 SFC；页面零定制样式。
 
-### 5.1 面板 Panel（列表页 / 区块骨架）
+### 5.1 列表页双段骨架
 
-结构：`.page-stack`（纵向流，gap 16px）> `.panel`（surface 底、发丝边、radius-lg、shadow-xs、overflow hidden）> 三段式：
+`.page-stack`（纵向流）> 查询卡（`.filter-card` / `.panel`）与表格卡（`.panel`）：查询卡含筛选网格 + 查询/重置/展开；表格卡含标题栏、工具条、贴边发丝线表格、底部已选提示与分页。
 
-| 段 | 类名 | 规格 |
-| --- | --- | --- |
-| 头 | `.panel__head` | padding 14/20，底边发丝线；标题 15/600 + 品牌色图标；计数徽标 `.panel__count`（12px 胶囊，surface-2 底）；右侧操作区 `.panel__extra`（margin-left auto） |
-| 体 | `.panel__body` | padding 20；**表格贴边用 `.panel__body--flush`（padding 0）** |
-| 脚 | `.panel__foot` | padding 12/20，顶边发丝线，surface-2 底；左侧已选提示 `.panel__hint`（12px 次要色），分页靠右 |
-
-### 5.2 表格（全套重做，去 border/stripe）
+### 5.2 表格（发丝线 + hover 强调条）
 
 ```css
-.el-table {
-  --el-table-border-color: var(--snail-border);
-  --el-table-header-bg-color: transparent;
-  --el-table-header-text-color: var(--snail-text-secondary);
-  --el-table-row-hover-bg-color: var(--snail-row-hover);
-  --el-table-current-row-bg-color: var(--snail-soft);
-  --el-table-bg-color / --el-table-tr-bg-color: var(--snail-surface);
-  font-size: 13px;
-}
-.el-table th.el-table__cell { height: 44px; font-size: 12px; font-weight: 600; letter-spacing: .04em; background: transparent; border-bottom: 发丝线; }
-.el-table td.el-table__cell { padding: 11px 0; border-bottom: 发丝线; }
-.el-table .cell { padding: 0 16px; line-height: 1.5; }
+.el-table tbody tr:hover > td.el-table__cell { background: var(--teal-soft) !important; }
+.el-table tbody tr:hover > td.el-table__cell:first-child { box-shadow: inset 2px 0 0 var(--teal); }
 ```
 
-- **仅横向发丝线，无竖线、无斑马纹**；末行底边透明；
-- **行 hover 强调条**：hover 行首列 `box-shadow: inset 3px 0 0 var(--snail-primary)`（vben 标志交互）；
-- **语义化单元格**：`.cell-num`（右对齐 + tabular-nums）、`.cell-strong`（600 主色文字）、`.cell-link`（品牌色 500，hover 下划线）、`.cell-muted`（次要色）；
-- 排序激活箭头着品牌色；空状态 el-empty + 调整筛选提示（padding 40px 0）；
-- 工具条 `.table-toolbar`：12/20 内边距 + 底边发丝线（筛选卡与表格卡合一页时使用）。
+- 仅横向发丝线，无竖线、无斑马纹；表头小字号次要色；单元格语义类 `.cell-link`（`--teal` / 500 / hover 下划线）、`.cell-strong`（600 主文字）、`.cell-muted`（`--text-3`）、`.mono`；
+- 固定列（EP 2.14 约束不变）：**类名是 `.is-right` / `.is-left`**，需自行补 `position: sticky` + 不透明 `var(--panel-solid)` 底 + 滚动阴影，hover 同步 `var(--teal-soft)`；
+- 分页：`pageSizes: [10, 20, 50]`，`layout: 'total, sizes, prev, pager, next, jumper'`，`sizes` 必须与 `:page-sizes` 成对出现。
 
-**固定列（EP 2.14 关键实现约束）**：
+### 5.3 状态胶囊 status-pill
 
-- EP 2.14 表格（v2 结构）用 **`.is-right` / `.is-left`** 标记固定列——**不是** `.el-table-fixed-column--right`；官方 CSS 只给 `text-align`，sticky 与遮罩必须自行实现：
-  ```css
-  .el-table .el-table__cell.is-right {
-    position: sticky; right: 0; z-index: 3;
-    background-color: var(--snail-surface);          /* 不透明，否则底层内容穿透 */
-    box-shadow: -6px 0 8px -6px rgba(16,24,40,.12);  /* 滚动方向阴影 */
-  }
-  /* .is-left 对称：left: 0 + 6px 0 8px -6px */
-  ```
-- hover 行的固定列底色同步 `--snail-row-hover`；表头固定列保持 surface 底；
-- 缺失此实现的现象：列宽总和超出容器时右列被推出可视区、滚动时操作列与数据列重叠。
-
-### 5.3 状态标签 status-pill（取代 el-tag 默认形态）
-
-```css
-.status-pill { display: inline-flex; align-items: center; gap: 6px; height: 22px;
-               padding: 0 10px; border-radius: 11px; font-size: 12px; font-weight: 500;
-               white-space: nowrap; }
-.status-pill .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-```
-
-五种语义变体取色见 §3.3；状态呈现遵循「色点 + 文案」双通道（P0 门禁：不只靠颜色）。
+`.status-pill`（height 22px / radius 11px / 12px / 500 / 色点 + 文案双通道），语义变体 `.is-teal`、`.is-amber`、`.is-danger`、`.is-blue`、`.is-violet`，色值与软底/线由 §3.2 语义色派生；状态呈现不得只靠颜色。
 
 ### 5.4 树 Tree
 
-```css
-.el-tree { --el-tree-node-hover-bg-color: var(--snail-row-hover);
-           --el-tree-node-content-height: 34px; background: transparent; font-size: 13px; }
-.el-tree-node__content { border-radius: var(--snail-radius-sm); margin: 1px 0; transition: background-color .14s; }
-.el-tree-node__content.is-current { background: var(--snail-soft); color: var(--snail-primary);
-                                    font-weight: 600; box-shadow: inset 2px 0 0 var(--snail-primary); }
-```
-
-- 自定义节点 `.tree-node`（flex / gap 8 / min-width 0）：图标 15px 次要色（选中转品牌色）+ label（溢出省略）+ 计数徽标 `.tree-node__badge`（11px，surface-2 底，margin-left auto）；
-- 组织树用 Folder/FolderOpened，权限树不加图标（EP 展开箭头已存在，避免双重图标）；**实现现状**：组织树已用 Folder/FolderOpened；权限配置弹框分组节点当前渲染了 `Key` 图标，尚未按本条去除（待整改）；
-- 展开箭头 12px 次要色，hover 品牌色；checkbox 圆角 4px、右距 8px。
+组织树使用文件夹图标 + 计数徽标（`.tree-node__icon` 取 `--teal`），过滤时保留父节点，支持展开/收起全部；权限树为三级 `模块:资源:权限点` 结构，EP 展开箭头与自定义图标不叠加。选中行 `--teal-soft` 底 + 左侧强调。
 
 ### 5.5 弹框 Dialog / 抽屉 Drawer / MessageBox
 
-```css
-.el-overlay { background-color: rgba(16,24,40,.45); backdrop-filter: blur(2px); }
-.el-dialog { --el-dialog-padding-primary: 0px; border-radius: var(--snail-radius-lg);
-             overflow: hidden; box-shadow: var(--snail-shadow-lg); }
-.el-dialog__header { padding: 18px 22px 16px; border-bottom: 发丝线; }   /* 标题 15/600 */
-.el-dialog__body   { padding: 20px 22px; }
-.el-dialog__footer { padding: 14px 22px; border-top: 发丝线; background: var(--snail-surface-2);
-                     display: flex; justify-content: flex-end; gap: 10px; }
-```
+分区弹框：header（标题 + 副标题）、body（`--panel-solid` 底）、footer（发丝线分隔 + 右对齐操作）；遮罩 `--scrim`。破坏性操作（停用/冻结/解锁/重置密码/驳回）二次确认 MessageBox；一次性临时密码弹窗在关闭时清空内存密码并支持复制。
 
-- 关闭按钮 32×32，hover surface-2 底 + radius-sm；
-- 自定义 header 支持图标 + 主副标题（如权限弹框「角色：xxx」）；
-- 抽屉同步：header 16/20 发丝线下边、body 20、footer 12/20 发丝线上边；
-- MessageBox 同步（radius-lg、header 18/22/4、content 8/22/20、btns 发丝线 + surface-2）。
+### 5.6 表单与按钮
 
-### 5.6 表单
+- 查询区 `.filter-grid` 自适应网格；分组表单 `.section-title`（3px 竖条 + 标题）分区；必填红星 + 规则说明条；
+- 主按钮 `.el-button--primary`：`--teal` 底 + `#041512` 深字 + `0 2px 12px color-mix(teal 22%)`；hover 提亮；非主按钮 hover 为 `--teal-soft` 底 + `--teal-line` 边 + `--teal` 字；
+- 输入框聚焦 `box-shadow: 0 0 0 1px var(--teal) inset`；链接按钮 `.cell-link`；
+- 每屏仅一个 primary CTA，操作列 link 按钮不换行。
 
-**查询区**（列表页筛选卡）：
+### 5.7 其余基础件
 
-```css
-.filter-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 0 20px; }
-.filter-grid .el-form-item { margin-bottom: 16px; }
-.filter-grid .el-form-item__label { color: var(--snail-text-secondary); font-weight: 500; }
-.filter-actions { display: flex; gap: 10px; padding-top: 4px; }  /* 查询(主) + 重置 */
-```
+tag、alert、descriptions、step、tabs、skeleton、progress、collapse 统一消费 §3 变量；tabs 激活项 `--teal` 文字 + 下边线。
 
-**输入控件**（全局）：
+## 6 页面骨架与功能清单（对齐 admin 源码）
 
-```css
-.el-input__wrapper, .el-select__wrapper, .el-textarea__inner { border-radius: var(--snail-radius); }
-:hover  { box-shadow: 0 0 0 1px var(--snail-primary-light-5) inset; }
-:focus  { box-shadow: 0 0 0 1px var(--snail-primary) inset,
-                       0 0 0 3px color-mix(in srgb, var(--snail-primary) 18%, transparent); }
-```
+> 本表同时是"保留 admin 页面功能、只改 UI"的验收清单，demo 已按真实源码逐项实现。
 
-- label 13/500 主文字色；错误文案 12px；placeholder 次要色；
-- **弹框表单分组**：`.form-section-title`（13/600 + 品牌色图标 + 底边发丝线，margin 4/16、padding-bottom 10），多字段分组必备；分组内 `el-row :gutter` + label-position="top"；
-- 规则说明条 `.form-hint`（12px 次要色 1.7 行高）；
-- 必填标注（UX-046）：红星（danger 色）+ 底部规则文案（如「10 位 + 四类字符 + 不与最近 5 次重复」）。
-
-### 5.7 按钮
-
-| 变体 | 规格 |
+| 页面 | 结构与功能 |
 | --- | --- |
-| primary | 静置 `0 1px 2px rgba(16,24,40,.08)`；hover `translateY(-1px)` + 品牌色柔光投影 `0 4px 12px -2px color-mix(primary 45%)`；active 回落 |
-| link | radius-sm、padding 2px 4px、**margin-left 6px（首列 0）**；hover `--snail-soft` 底；danger link hover danger-light-9 底 |
-| text | hover surface-2 底 |
-| 全部 | font-weight 500、radius 8、transition .16s；button-group overflow hidden |
-
-操作列规格：link 按钮横排不换行（列宽 ≥ 230px 容三按钮）；破坏性操作（删除 / 冻结 / 停用）必须二次确认 MessageBox（UX-041），danger link 呈现。
-
-### 5.8 分页
-
-```css
-.el-pagination .el-pager li { min-width: 28px; height: 28px; line-height: 28px;
-                              border-radius: var(--snail-radius-sm); margin: 0 2px; font-weight: 500; }
-li:hover    { background: var(--snail-soft); color: var(--snail-primary); }
-li.is-active { background: var(--snail-primary); color: #fff; font-weight: 600; }
-```
-
-规格常量：`pageSizes: [10, 20, 50]`、`layout: 'total, sizes, prev, pager, next, jumper'`。
-
-> **坑**：`layout` 含 `sizes` 时**必须**同时传 `:page-sizes`，否则 EP 分页整体不渲染（静默失败）。
-
-### 5.9 其余基础件统一化
-
-tag（radius-sm / 500 / light 变体透明边框）、alert（radius 8）、descriptions（label 底 surface-2 / label 500）、step 标题 13px、tabs item 14/500、skeleton 渐变用 surface-2/border、radio-button 组首尾 radius-sm、progress 外轨 surface-2、collapse 边框色对齐发丝线。
-
-## 6 页面骨架规范
-
-### 6.1 列表页（查询卡 + 表格卡双段式）
-
-```
-.page-stack
-├── .panel                        ← 查询卡
-│   ├── .panel__body
-│   │   ├── .filter-grid          ← 筛选字段网格
-│   │   └── .filter-actions       ← 查询 / 重置
-└── .panel                        ← 表格卡
-    ├── .panel__head              ← 标题+图标 · 计数徽标 · 导出/新增按钮
-    ├── .panel__body--flush
-    │   ├── [.table-toolbar]      ← 可选批量操作条
-    │   └── el-table              ← 贴边无内边距
-    └── .panel__foot              ← 已选提示 · 分页
-```
-
-页面级特例：
-
-- **组织管理**：左树右表（6 / 18 栅格）；树卡带过滤输入与「展开全部」；表格列精简（上级组织、成本中心并入名称列 tooltip），避免横向滚动触发固定列。**实现现状**：左侧组织树含过滤输入与展开/收起全部；右侧为选中组织 `el-descriptions`（含上级组织）+ 子组织表格（编码/名称/组织类型/排序/状态/操作），表格未显示上级组织与成本中心，也无名称列 tooltip；成本中心当前页面未展示；
-- **角色权限**：权限配置弹框 = 左权限树（搜索过滤 + 展开/收起）+ 右 Descriptions 权限点说明双栏，footer「已选 N 个权限点」+ 取消 / 保存。**实现现状（规划/未实现）**：当前为单栏搜索 + `el-tree`，无右侧 Descriptions 双栏、无展开/收起按钮；「已选 N 个权限点」显示在树下方 `.form-hint`（含权限提示），footer 仅取消/保存；分组节点带 `Key` 图标（与 §5.4 不一致）；
-- 表格空状态：el-empty + 「调整筛选条件」提示。
-
-### 6.2 工作台（Bento Grid）
-
-KPI 卡 1×4（图标块 46px + 数值 Display + 环比箭头 + 88×30 Sparkline）→ 趋势 Area（3fr）+ Donut（2fr，中心总量标签）→ 常用入口（虚线框 hover 品牌色）+ 设计规范卡 + 待我处理卡。
-
-**实现现状（2026-12-28）**：已实现 KPI 卡 1×4（仅图标块 + 数值 + 标签，无环比箭头与 Sparkline）、图表区（`org-headcount` 按组织展示人数，非时间趋势；Donut 按组织分布）与底部「常用入口 + 待办」；待办为 1 条静态数据；「设计规范卡」与 KPI 环比/Sparkline 属规划未实现。
-
-`.todo-row` 规格：flex / gap 10 / padding 10 0 / 底边发丝线，status-pill `flex-shrink: 0`，文字**必须**显式包 `<span class="todo-row__text">`（flex:1 / min-width:0 / line-height 1.5）——**flex 容器内裸文本节点不参与 flex 布局**，且 `> span:last-child` 类选择器会误命中药丸。
-
-### 6.3 登录页（对齐 IAM /auth 契约，继承 v6 不再重做）
-
-920px 双栏卡（品牌区 46% 品牌色渐变 + 点阵纹理 + 圆环装饰 / 表单区 54%）；双 Tab（PASSWORD / OIDC 动态发现）、租户消歧（409 TENANT_SELECTION_REQUIRED → 补 tenantCode 重试）、账号状态错误文案对齐 IamErrorCode、记住用户名持久化。
-
-**实现现状（2026-12-28）**：强改密为独立页面 `/change-password`（不是弹窗），`GET /auth/me` 返回的 `forcePasswordChange` 触发全局路由守卫统一重定向（登录/SSO 响应中的 `mustChangePassword`、`forcePasswordChange` 字段当前未直接被组件读取，以 `/auth/me` 为准）；密码复杂度 10 位四类字符 + 历史 5 次防复用由后端校验；「演示账号 chips」为规划未实现（登录页当前无该元素）。
+| 登录 / SSO / 强改密 | 920px 双栏（品牌特性区 + 表单区，网格背景 + 光晕）；租户编码、账号密码、SSO 页签、记住用户名、语言切换、409 租户消歧、强改密策略校验（10 位四类字符 + 历史 5 次防复用） |
+| 工作台 | 4 项 KPI 卡（右侧 3px 语义强调条 + 42px 图标块）、编制趋势面积图与组织人数分布环图（ECharts 随主题重绘）、常用入口、待我处理 |
+| 组织管理 | 左树（文件夹图标 / 子节点数徽标 / 过滤保留父节点 / 展开收起全部）右详情（编码/组织类型/排序/上级/状态/version）+ 子组织表；新建根/子组织、编辑（类型禁用）、启停 |
+| 员工管理 | 关键字 + 级联组织树选择 + 状态 + 截止日期查询；录入员工（组织联动岗位、入职日期、雇佣类型、试用期截止、备注、同日一次异动提示）、编辑姓名携带 `version`、人事异动 |
+| 角色权限 | 单表格卡（编码/名称/数据权限/状态/版本）；新建/编辑角色；三级权限树弹框（搜索保留隐藏已选、展开/收起、「已选 N 个权限点 · 全量覆盖语义」） |
+| 账号管理 | 状态四态（ACTIVE/LOCKED/DISABLED/PENDING_ACTIVATION）与按态操作按钮；启停/解锁二次确认；重置密码提交凭据行 `credentialVersion`；一次性临时密码弹窗（关闭清空 + 复制） |
+| 审批待办 / 已办 | 多选 + 批量通过/驳回（意见弹框、驳回必填）；通过/驳回/转办/加签；单据显示 `businessType/businessKey`；实例详情抽屉与流程轨迹 |
+| 我发起的 / 抄送 / 消息 | 发起审批（流程编码、业务类型、业务键、标题、幂等键、流程变量 JSON）、催办/撤回、只看未读、全部已读 |
+| 流程模型 | 搜索 + 状态筛选、导入模型、新建流程、设计器 / 简单配置（线性节点增删）、发布、版本记录、导出、复制、启停用 |
+| 审批管理（7 tab） | 流程定义（XML/启停）、运行实例、调度作业（定时器/死信/Outbox）、审计日志、租户配置、远程服务、流程模板 |
+| 主题设置抽屉 | 6 套流程预设、自建主题（名称/主色/深色/紧凑/侧栏风格）、快速主色微调、恢复默认 |
 
 ## 7 布局框架
 
 ```
-.layout（flex，100% 高）
-├── .layout-aside        ← 232px / 折叠 64px（transition width .25s）
-│   ├── .layout-logo     ← 60px，底边 aside-divider
-│   └── el-menu          ← transparent，§4.4 交互规格
-└── .layout-main-pane
-    ├── .layout-header   ← 60px surface 底 + 底边发丝线；折叠/刷新/设置/深浅/语言/通知/全屏/用户
-    │                       header-action 36×36 radius 6，hover fill-light + 品牌色
-    ├── .tags-view       ← 36px；tag-item 24px 高 surface-2 底，active 实心品牌色白字，首页不可关闭
-    └── .layout-content  ← padding 16，overflow auto
+.flow-shell
+├── .topbar                    ← 54px 深色顶栏：Logo · 业务域切换(平台总览/组织人事/身份权限/审批中心) · 菜单搜索 · 刷新 · 通知 · 主题抽屉 · 深浅 · 全屏 · 用户
+├── .aside                     ← 224px 深色侧栏（可折叠）：分组标题 + 多级菜单项 + 计数徽标；选中态 --sidebar-active + 左侧 --teal 强调条
+└── .main-pane
+    ├── .tags-view             ← 34px；标签打开/关闭、首页不可关闭
+    └── .page-content          ← 页面内容区，padding 16
 ```
 
-头部功能清单（全部保留）：菜单折叠、刷新当前页（viewKey 重挂载）、主题设置抽屉、深浅切换、语言切换（zh-CN/en-US）、通知（铃铛角标 + 下拉 + 全部已读）、全屏、用户下拉（退出登录）；菜单搜索弹窗（名称 / 路由过滤跳转）。
-
-**实现现状（2026-12-28）**：菜单折叠、刷新、主题抽屉、深浅切换、语言切换、全屏、用户下拉退出、菜单搜索弹窗均已实现；退出登录为 `POST /auth/logout`（best-effort，失败不阻塞）后清本地会话回 `/login`。**通知为未实现项**：铃铛下拉仅显示空态占位 `common.notifyEmpty`，无角标、通知列表与「全部已读」。
+- **混合导航理由**：approval 纯 TopNav 只能承载一级菜单，ERP 业务端菜单层级多，故采用"顶栏业务域 + 侧栏多级菜单"；主题外壳仍消费同一套 flow token。
+- 头部功能全部保留：菜单折叠、刷新（viewKey 重挂载）、主题设置抽屉、深浅切换、语言切换、通知下拉与全部已读、全屏、用户下拉退出、菜单搜索弹窗（名称/路由过滤跳转）。
 
 ## 8 i18n 与无障碍门禁
 
-**i18n**：菜单与公共文案全部走 vue-i18n（zh-CN / en-US），命名空间 `common.*`、`menu.*`、`home.*`、`theme.*`、`login.*`、`changePwd.*`；业务演示数据暂中文；正式工程语言资源在 `shared/src/locales/{zh-CN,en-US}.json`。
+**i18n**：菜单与公共文案走 vue-i18n（zh-CN / en-US），资源位于 `shared/src/locales/{zh-CN,en-US}.json`。**实现现状（2027-01-02）**：approval 正式工程当前中文硬编码、零 i18n，抽 `@snail/platform-ui` 时须一并补齐；demo 为中文演示稿。
 
 **P0 无障碍 / UX 门禁**（每页提交前自检）：
 
@@ -410,62 +257,72 @@ KPI 卡 1×4（图标块 46px + 数值 Display + 环比箭头 + 88×30 Sparkline
 | --- | --- |
 | 图标按钮 | 一律 `aria-label` |
 | 状态呈现 | 色 + 文案 + 色点三通道，不只靠颜色 |
-| 破坏性操作 | MessageBox 二次确认，danger 语义呈现 |
+| 破坏性操作 | MessageBox 二次确认，danger 语义 |
 | 必填标注 | 红星 + 文字规则说明 |
 | 空状态 | el-empty + 引导文案 |
 | 单一主 CTA | 每屏仅一个 primary 按钮 |
-| 键盘 | 表单 Enter 提交、弹框 Esc 关闭、菜单项可 Tab 聚焦 |
+| 键盘 | 表单 Enter 提交、弹框 Esc 关闭、菜单项可 Tab 聚焦；`:focus-visible` 2px `--teal` 轮廓 |
 
-## 9 转正式工程映射
+## 9 统一落地路径与迁移映射
 
-原型 → 工程的迁移对照（迁移时代码逻辑不改写，仅载体转换）：
+### 9.1 目标包结构
+
+| 归属 | 内容 | 说明 |
+| --- | --- | --- |
+| `@snail/platform-shared`（现有，已更新） | i18n 语言包、`request()`（字符串信封 + `protectLargeIntegers`/`safeJsonParse` 雪花 ID 大整数 parse 前保护 + 401/403）、统一 auth 契约 | admin `api/http.ts` 已接入 `transformResponse: safeJsonParse`；approval 待收敛至此 |
+| `@snail/platform-ui`（**已建**，workspace 源码包，与 shared 一致无独立构建） | `src/styles/tokens.css`（6 套主题 + EP 覆写 + `--snail-*` 兼容别名）、`src/styles/flow.css`（混合布局、组件视觉层）、`src/theme/index.ts`（6 套预设 + `applyFlowTheme`/`applyFlowPatch` + 持久化）；通用 SFC 待补；`/ui/kit` 总览页已在 admin 上线（`src/views/ui-kit/UiKitView.vue`） | 组件一律 props/emit，不 import 任何业务 store/API |
+| 各业务前端 | 只保留页面视图与业务 API 适配 | 禁止复制样式与通用组件 |
+
+### 9.2 分阶段迁移（避免一次性重写）
+
+1. **阶段一：抽包 + Token 别名先行（已完成）**——建 `@snail/platform-ui`，flow 样式收拢并加 `--snail-*` 兼容别名、`color-mix` 派生；统一主题入口（废 `applyPrimary`/`applyAsideVars` 双轨与 `snail_theme_id`）；approval 零改造。
+2. **阶段二：admin 换肤（已完成）**——`styles/index.ts` 消费公共包，`config/themes.ts`/`stores/app.ts` 委托 `applyFlowTheme`，`AdminLayout.vue` 改为顶栏业务域 + 侧栏多级菜单，`ThemeDrawer.vue` 切 6 套流程主题，`HomeView.vue` 清除硬编码色值并随主题重绘 ECharts；同步修复账号类型枚举漂移（后端 `INTERNAL/EXTERNAL/SERVICE`）导致的 i18n 崩溃。`/ui/kit` 总览页已上线（静态路由 + 侧栏固定入口，令牌运行时读取、6 主题卡片切换、组件示例与登记表，语言包 `kit` 命名空间）。
+3. **阶段三：文档与待建工程（进行中）**——修订技术文档中对 admin v7 的引用；12 个待建 Web 前端从统一脚手架起步，直接消费 shared + platform-ui。
+4. **阶段四：移动端（待启动）**——`erp-frontend-mobile` 仅把 `--snail-*` 色彩/字号/圆角映射到 wot-design-uni 主题变量，共用 i18n 语言包，不复用 Web CSS/SFC。
+
+### 9.3 原型 → 工程映射
 
 | 原型位置 | 正式工程位置 | 转换方式 |
 | --- | --- | --- |
-| `:root` / `html.dark` Tokens 段 | `src/styles/tokens.scss` | 原样搬运（§3 全部变量） |
-| 组件精修层 CSS（§5 全部） | `src/styles/components.scss` | 原样搬运，全局引入 |
-| 布局框架 CSS（§7） | `src/styles/layout.scss` | 原样搬运 |
-| `UI_CONFIG` | `src/config/ui-config.ts` | TS 化；layout 值改用 §3.4 v7 数值 |
-| `BUILTIN_THEMES` + `applyPrimary` + `applyAsideVars` + 自建主题 | `src/config/themes.ts` + `src/stores/app.ts`（主题应用与持久化，`syncDom`） | TS 化，类型定义 `ThemePreset { id; primary; dark; compact; aside }`；实际工程未建 `src/composables/`，主题应用与持久化在 `stores/app.ts` + `config/themes.ts` |
-| 各页面 template + setup | `src/views/{login,error,home,hrm,iam}/**/*.vue` | template-string → SFC，样式引用全局层 |
-| `/ui/kit` 组件总览页 | `src/views/ui-kit/`（**未实现**：无该路由与目录） | 组件清单页，新增组件先在此登记（`components.scss` 注释保留该约定，但页面待建） |
-| i18n messages 对象 | `shared/src/locales/{zh-CN,en-US}.json` | 抽平命名空间 |
+| `:root` / `html.light` / `html.dark` / `data-flow-theme` Tokens 段 | `@snail/platform-ui/styles/tokens.css` | 原样搬运并补 `--snail-*` 语义别名，收口静态透明度别名 |
+| `.el-*` 覆写段 | `@snail/platform-ui/styles/el-theme.css` | 原样搬运；**禁止整份 flow 样式无作用域跨端引入前不做类名冲突排查** |
+| 通用组件与布局外壳 | `@snail/platform-ui/components/*`、`layouts/*` | template-string → SFC，抽 props/emit，去业务 store/API 依赖 |
+| 主题预设 + `localStorage['snail-flow-theme']` | `@snail/platform-ui/composables/useTheme.ts` | TS 化，统一 6 套预设 + 自建主题 |
+| 各页面 template + setup | `src/views/**/*.vue` | 业务功能代码保留，仅替换样式类与组件引用 |
 | CDN 依赖 | `package.json` 锁定 §2 版本 | 删除 CDN script 引用 |
-| Pinia app store | `src/stores/app.ts` | 持久化主题 / 语言 / 折叠态 |
 
-**工程硬约束**：页面禁止散落写死颜色 / 尺寸，一律引用 Tokens 或 UI_CONFIG；Mapper 式的「每页一堆 scoped 覆写」视为违例。
-
-**实现现状（2026-12-28）**：该硬约束尚未完全达标（待整改）：`HomeView.vue` 存在硬编码十六进制色值；`AdminLayout.vue`、`ThemeDrawer.vue`、`ForbiddenView.vue`、`NotFoundView.vue`、`ChangePasswordView.vue`、`AccountView.vue` 含 scoped 样式；页面模板另有内联尺寸。详见 `platform-frontend-admin/README.md`「与设计文档的实现差异」。
+**工程硬约束**：页面禁止散落写死颜色 / 尺寸，一律引用 Tokens；公共样式禁止无前缀通用类名外泄（`.btn`、`.panel`、`.content`、`.page-head` 等须加作用域或迁为 SFC）。
 
 ## 10 已知坑位清单（实现必读）
 
 | # | 坑位 | 后果 | 正确做法 |
 | --- | --- | --- | --- |
-| 1 | EP 2.14 固定列类名 `.is-right`/`.is-left`，非 `el-table-fixed-column--right`；官方只给 text-align | 固定列被推出可视区、滚动穿透重叠 | 自行补 sticky + 不透明 surface 底 + 滚动阴影（§5.2） |
-| 2 | `applyPrimary` 不按明暗模式切混色目标 | 暗色下 `light-9` 近白，hover/选中底发灰发白 | 混色目标随 dark 切换（§3.1），四处调用点全传 dark |
-| 3 | `el-pagination` layout 含 `sizes` 未传 `:page-sizes` | 分页整体不渲染（静默失败） | 常量强制成对出现（§5.8） |
-| 4 | flex 容器裸文本节点不参与 flex 布局 | 文字换行拥挤、`> span:last-child` 误命中药丸将其拉伸 | 文字显式包裹 span（§6.2） |
-| 5 | `html.dark` 变量被内联 style 覆盖 | 深色侧边栏配色失效 | 切深色时 removeProperty 清内联覆写（§4.3） |
-| 6 | 操作列 link 按钮默认外距过大 | 三按钮换行 | margin-left 6px / 首列 0 + 列宽 ≥230（§5.7） |
-| 7 | 权限树叠加自定义图标 | 双重图标 | 权限树不加图标，仅组织树加（§5.4） |
-| 8 | 根组件模板引用 setup 未 return 的变量 | 白屏（无报错） | SFC 下由 vue-tsc 兜底；`<script setup>` 强制 |
+| 1 | EP 2.14 固定列类名是 `.is-right`/`.is-left`，非 `el-table-fixed-column--right`；官方只给 text-align | 固定列被推出可视区、滚动穿透重叠 | 自行补 sticky + 不透明 `var(--panel-solid)` 底 + 滚动阴影（§5.2） |
+| 2 | `el-pagination` layout 含 `sizes` 未传 `:page-sizes` | 分页整体不渲染（静默失败） | 常量强制成对出现（§5.2） |
+| 3 | flex 容器裸文本节点不参与 flex 布局 | 待办行文字换行拥挤、`> span:last-child` 误命中药丸 | 文字显式包裹 span（§6 工作台） |
+| 4 | `.el-table` 行 hover 强调条只加在首列 `td:first-child` | 有固定列或首列隐藏时强调条错位 | 与固定列 sticky 一并回归验证 |
+| 5 | `flow-ui.css`(5923 行) / `flow-el-theme.css`(1657 行) 含约 370 个无前缀通用类与全局 `body/button/input` 重置 | 与 admin `components.scss` 类名重叠、互相覆盖；`html.dark` 下约 256 条 `.el-*` 覆写使统一 token 失效 | 抽包时加作用域或重写为 SFC，删除重复 `.el-*` 覆写，禁止整份文件直接跨工程并存 |
+| 6 | V1.0 `applyPrimary` 按明暗切混色目标的坑位已由本版机制消解 | 若迁移期两套主题并存，仍会复现暗色 hover 发灰 | 不在新包保留 `applyPrimary` 双轨；彻底清理 `snail_theme_id` / `snail_admin_theme_v1` |
+| 7 | 雪花 ID（19 位 Long）经 JSON number 解析精度截断 | 模型/实例/任务详情页 404、审批 `/tasks/undefined/approve` | **已收敛到 shared**：`protectLargeIntegers`/`safeJsonParse`，admin `http.ts` 已接入；approval 待切换 |
+| 8 | approval 无 i18n、中文硬编码；`request.ts` 为独立实现 | 与 shared 契约漂移、多语言缺失 | 文案抽至 shared 语言包，请求层合一（待办） |
+| 10 | vue-i18n 11 对空/undefined key 抛 `Invalid arguments`，可致整个路由视图渲染树损坏 | 枚举漂移（如后端 `INTERNAL/EXTERNAL/SERVICE` 对前端 `LOCAL/EXTERNAL`）导致页面显示上一个路由的内容 | 未知枚举走 `te(key)` 判断后回退原值；已修复 `AccountView` 与 `api/types.ts` |
+| 9 | 根组件模板引用 setup 未 return 的变量 | 白屏（无报错） | SFC + `<script setup>` 由 `vue-tsc` 兜底 |
 
 ## 11 验收标准
 
-正式工程 UI 实现按以下口径验收：
-
-1. **Token 唯一性**：`src/styles/*.scss` 之外无十六进制色值 / 尺寸字面量（status-pill 语义色与侧边栏深色调色板两处白名单除外）。**实现现状（2026-12-28）**：未达标——`HomeView.vue` 统计卡/图表存在硬编码十六进制色值，`src/views`、`src/layouts` 部分页面有 scoped 样式与内联尺寸；
-2. **主题回归**：9 套预设 + 自建主题 × 深浅 × 紧凑 × 侧边栏风格全组合切换无刷新、无样式残留；深色模式下表格 hover、树选中、按钮 soft 底均为品牌色深色变体（不得发灰发白）；
-3. **组件规格符合 §5**：表格无竖线无斑马纹 + hover 强调条；固定列 sticky 正常（窄容器下滚动不穿透）；弹框三段分区；状态一律 status-pill；
-4. **页面骨架符合 §6**：列表页双段式；工作台 Bento；`/ui/kit` 页作为组件登记清单与视觉回归基准（**实现现状**：`/ui/kit` 未实现，无该路由与 `src/views/ui-kit/`；工作台未含设计规范卡/环比/Sparkline，见 §6.2）；
-5. **P0 门禁全过**（§8 表）；
-6. **原型校验工具随行**：`ui-demo/tools/check-static.py`（模板配平 / JS 语法 / setup 变量）与 `ui-demo/tools/shoot.js`（系统 Edge 无头截图 + 收集 console error，通过标志 `ERRORS: none`）继续用于原型迭代；正式工程另以 `vue-tsc` + 构建通过为准。**实现现状（2026-12-28）**：`ui-demo/tools/check-static.py` 与 `ui-demo/tools/shoot.js` 未随仓库提供（无 `ui-demo/` 目录），该条为原型阶段历史约定；正式工程当前以 `npm run admin:typecheck`（vue-tsc）与 `npm run admin:build` 通过为准。
+1. **Token 唯一性**：`@snail/platform-ui` 之外无十六进制色值 / 尺寸字面量；软色与线色由 `color-mix` 派生，无静态透明度别名枚举；
+2. **主题回归**：6 套预设 + 自建主题 × 深浅 × 紧凑 × 侧栏风格全组合切换无刷新、无样式残留；`html.dark` / `html.light` / `data-flow-theme` / `html.compact` 组合正确；
+3. **组件规格符合 §5**：发丝线表格 + hover 左侧强调条；固定列 sticky 正常；status-pill 色 + 文案 + 色点；分区弹框；
+4. **页面功能零回退**：§6 清单逐页逐项核对，admin 原有字段、查询条件、弹窗、二次确认与接口契约全部可用；
+5. **布局符合 §7**：顶栏业务域切换 + 侧栏多级菜单 + tags-view 与头部功能齐全；
+6. **P0 门禁全过**（§8 表）；
+7. **校验工具**：demo 阶段 `ui-demo-flow/tools/verify-full.js`（系统 Edge 无头逐页走查 + 收集 console error，通过标志 `ERRORS: none`）用于视觉回归；正式工程以 `npm run admin:typecheck` / `npm run admin:build` / `npm run approval:typecheck` / `npm run approval:build` 通过为准。admin 迁移后新增真机联调脚本 `output/admin_ui_check.js`（登录 → mist-light/dark/cb-light 主题切换 → 4 业务域与组织/角色/审批页面 → 恢复默认），实测 `ERRORS: none`，截图在 `output/itest-admin-ui/`。
 
 ## 12 与既有设计的衔接
 
 | 既有文档 | 衔接点 |
 | --- | --- |
-| IAM 详细设计 §13.6.5 | **规划**：前端动态路由与菜单渲染消费 `GET /menus/my` 树；菜单可见性 `visible=0` 走隐藏路由；按钮级权限点映射 `iam:xx:xx` 码。**实现现状（2026-12-28）**：未接入 `/menus/my`，无 `router.addRoute` 动态路由与 `visible=0` 处理；菜单由静态路由按 `meta.permission` 过滤生成 |
-| IAM 详细设计 §12 | 登录页状态机与错误码文案（§6.3） |
-| 《技术选型清单》 | §2 版本锁定 |
+| 《技术选型清单》§四 | 前端依赖版本锁定；本版为全站 UI 基线 |
+| IAM 详细设计 §13.6.5 / §12 | 动态菜单 `GET /menus/my` 与登录状态机/错误码文案（当前仍未接入 `/menus/my`） |
 | 《系统划分与服务建设方案》 | 本设计系统对全部 12 个前端项目生效；shared 语言资源为跨项目唯一文案来源 |
+| `snail-platform-frontends/README.md` | 工程清单、approval 来源与适配、demo 位置与校验方式 |
