@@ -95,7 +95,8 @@ public class DataPermissionRuleApplicationService {
     }
 
     /**
-     * 更新规则。
+     * 更新规则：必须携带读取时的乐观锁版本（缺失返回 400，冲突返回 409）；
+     * priority 缺省时保留原值。
      *
      * @param id 规则 ID
      * @param request 保存请求
@@ -103,6 +104,11 @@ public class DataPermissionRuleApplicationService {
      */
     public DataRuleView update(long id, DataRuleSaveRequest request) {
         long tenantId = tenantContext.requireTenantId();
+        // PATCH 复用保存 DTO（创建时 version 可空），更新路径必须显式校验，避免拆箱 NPE
+        Integer expectedVersion = request.version();
+        if (expectedVersion == null) {
+            throw new BizException(IamErrorCode.REQUEST_INVALID);
+        }
         return transactions.execute(() -> {
             validateScopes(request);
             DataPermissionRuleData po = requireRule(tenantId, id);
@@ -112,9 +118,11 @@ public class DataPermissionRuleApplicationService {
             po.setResourceType(request.resourceType().trim());
             po.setScopeType(request.scopeType().name());
             po.setScopeIdsFromList(request.scopeIds());
-            po.setPriority(request.priority());
-            po.setVersion(request.version());
-            if (!ruleRepository.updateOptimistic(po, request.version())) {
+            if (request.priority() != null) {
+                po.setPriority(request.priority());
+            }
+            po.setVersion(expectedVersion);
+            if (!ruleRepository.updateOptimistic(po, expectedVersion)) {
                 throw new BizException(IamErrorCode.VERSION_CONFLICT);
             }
             audit.writeTenantEvent("DATA_RULE_UPDATED", null, null, null, "SUCCESS",

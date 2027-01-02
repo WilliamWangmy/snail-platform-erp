@@ -1,9 +1,12 @@
 package com.snail.platform.iam.infrastructure.persistence.po.datarule;
 
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.snail.platform.iam.infrastructure.persistence.po.common.AuditablePo;
 import java.util.ArrayList;
 import java.util.List;
+import org.apache.ibatis.type.JdbcType;
 
 /**
  * 数据权限规则持久化对象，对应 iam_data_permission_rule；scope_ids 以 JSON 数组落库，
@@ -27,7 +30,13 @@ public class DataPermissionRulePo extends AuditablePo {
     /** 范围类型（6 种之一）。 */
     private String scopeType;
 
-    /** 集合类范围 ID 的 JSON 数组文本，其余类型为空。 */
+    /**
+     * 集合类范围 ID 的 JSON 数组文本，其余类型为空。
+     *
+     * <p>更新必须强制写回（ALWAYS）：范围从集合类切到 DEPARTMENT/ALL/SELF 时要把该列清成 NULL，
+     * 默认 NOT_NULL 策略会跳过 null 字段，导致旧值残留并违反 chk_data_rule_scope_ids 约束。</p>
+     */
+    @TableField(value = "scope_ids", updateStrategy = FieldStrategy.ALWAYS, jdbcType = JdbcType.VARCHAR)
     private String scopeIds;
 
     /** 优先级，数值越小越优先。 */

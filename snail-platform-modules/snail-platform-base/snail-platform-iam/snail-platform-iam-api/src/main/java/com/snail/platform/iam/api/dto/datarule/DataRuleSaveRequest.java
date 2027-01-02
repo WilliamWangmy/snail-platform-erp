@@ -10,7 +10,7 @@ import java.util.List;
 /**
  * 数据权限规则创建/更新请求；principal_type 决定规则挂载在账号还是角色上（详细设计 §4.6）。
  *
- * @param version 乐观锁版本，创建时可空
+ * @param version 乐观锁版本，创建时可空；更新（PATCH）必填，缺失返回 400，与当前版本不一致返回 409
  * @param principalType 主体类型（ACCOUNT/ROLE）
  * @param principalId 主体 ID（账号 ID 或角色 ID）
  * @param domain 业务域编码（如 sales、inventory）
