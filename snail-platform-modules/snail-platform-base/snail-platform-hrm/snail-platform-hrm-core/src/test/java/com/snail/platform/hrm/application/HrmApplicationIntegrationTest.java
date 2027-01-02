@@ -158,7 +158,8 @@ class HrmApplicationIntegrationTest {
         DeploymentReport report = new DeploymentReport("hrm-test", "none", "none",
                 List.of(HrmModule.MODULE_ID),
                 List.of(new ModuleMetadata(HrmModule.MODULE_ID, "HRM", null, null, null, List.of("snail_platform_hrm"), null)),
-                List.of(), List.of(), List.of(), List.of("snail_platform_hrm"),
+                List.of(), List.of(), List.of(), List.of(),
+                List.of("snail_platform_hrm"),
                 Map.of(HrmModule.MODULE_ID, List.of("snail_platform_hrm")), List.of(), Set.of(), Set.of());
         ModuleSchemaRegistry schemas = new ModuleSchemaRegistry(report, dataProps);
         dataSources = new ModuleDataSourceRegistry(schemas, dataProps, primary);
