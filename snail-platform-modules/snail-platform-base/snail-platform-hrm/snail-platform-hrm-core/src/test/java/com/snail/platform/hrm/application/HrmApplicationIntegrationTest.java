@@ -70,12 +70,15 @@ import com.snail.platform.hrm.api.enums.organization.OrganizationType;
 import com.snail.platform.hrm.api.error.HrmErrorCode;
 import com.snail.platform.hrm.application.change.EmployeeChangeApplicationService;
 import com.snail.platform.hrm.application.common.HrmNameAssembler;
+import com.snail.platform.hrm.application.datascope.HrmDataScopeResolver;
 import com.snail.platform.hrm.application.employee.EmployeeApplicationService;
 import com.snail.platform.hrm.application.organization.OrganizationApplicationService;
 import com.snail.platform.hrm.application.position.PositionApplicationService;
 import com.snail.platform.hrm.application.repository.AssignmentRepository;
 import com.snail.platform.hrm.application.repository.EmployeeChangeRepository;
 import com.snail.platform.hrm.application.repository.EmployeeProfileRepository;
+import com.snail.platform.hrm.api.dto.employee.EmployeeQuery;
+import com.snail.platform.hrm.application.domain.EmployeeSummaryData;
 import com.snail.platform.hrm.application.repository.EmployeeRepository;
 import com.snail.platform.hrm.application.repository.EmploymentRepository;
 import com.snail.platform.hrm.application.repository.I18nNameRepository;
@@ -139,6 +142,7 @@ class HrmApplicationIntegrationTest {
     private OrganizationApplicationService organizations;
     private PositionApplicationService positions;
     private EmployeeApplicationService employees;
+    private EmployeeRepository employeeRepo;
     private EmployeeChangeApplicationService changes;
     private ReportApplicationService reports;
     private AtomicReference<AuditActor> actorRef;
@@ -195,7 +199,7 @@ class HrmApplicationIntegrationTest {
         OrganizationRepository organizationRepo = new OrganizationRepositoryImpl(persistence);
         PositionRepository positionRepo = new PositionRepositoryImpl(persistence);
         I18nNameRepository i18nNameRepo = new I18nNameRepositoryImpl(persistence);
-        EmployeeRepository employeeRepo = new EmployeeRepositoryImpl(persistence);
+        employeeRepo = new EmployeeRepositoryImpl(persistence);
         EmploymentRepository employmentRepo = new EmploymentRepositoryImpl(persistence);
         AssignmentRepository assignmentRepo = new AssignmentRepositoryImpl(persistence);
         EmployeeProfileRepository profileRepo = new EmployeeProfileRepositoryImpl(persistence);
@@ -265,7 +269,10 @@ class HrmApplicationIntegrationTest {
         employees = new EmployeeApplicationService(
                 employeeRepo, profileRepo, employmentRepo, assignmentRepo, changeRepo, names, transactions,
                 tenantContext, localeSupport, audit, dates, events, crypto,
-                beans.getBeanProvider(I18nMessageResolver.class));
+                beans.getBeanProvider(I18nMessageResolver.class),
+                new HrmDataScopeResolver(
+                        beans.getBeanProvider(com.snail.platform.framework.security.data.DataPermissionService.class),
+                        beans.getBeanProvider(SecurityContextFacade.class), organizationRepo));
         changes = new EmployeeChangeApplicationService(
                 employeeRepo, employmentRepo, assignmentRepo, profileRepo, changeRepo, organizationRepo,
                 positionRepo, transactions, tenantContext, audit, dates, events, crypto,
@@ -298,6 +305,18 @@ class HrmApplicationIntegrationTest {
                 "dept-a", Map.of("zh-CN", "研发部", "en-US", "R&D"), OrganizationType.DEPARTMENT, legal.id(), 0));
         assertThat(organizations.tree(null, false, "en-US").get(0).displayName()).isEqualTo("Group HQ");
         assertThat(organizations.get(legal.id(), "en-US").displayName()).isEqualTo("中国法人");
+        // 事件载荷携带生产方计算的法人归属与物化路径，IAM 快照投影免回查组织树。
+        String deptPayload = access.jdbcTemplate().queryForObject(
+                "SELECT payload FROM outbox_event WHERE event_type = ? AND aggregate_id = ? ORDER BY created_at DESC",
+                String.class, "snail.hrm.organization.created.v1", String.valueOf(dept.id()));
+        assertThat(deptPayload).contains("\"legalEntityId\":\"" + legal.id() + "\"")
+                .contains("\"materializedPath\":\"/" + root.id() + "/" + legal.id() + "/" + dept.id() + "/\"");
+        // 根节点为 GROUP 类型、无法人祖先，法人归属为空。
+        String rootPayload = access.jdbcTemplate().queryForObject(
+                "SELECT payload FROM outbox_event WHERE event_type = ? AND aggregate_id = ? ORDER BY created_at DESC",
+                String.class, "snail.hrm.organization.created.v1", String.valueOf(root.id()));
+        assertThat(rootPayload).contains("\"legalEntityId\":null")
+                .contains("\"materializedPath\":\"/" + root.id() + "/\"");
 
         List<OrganizationNode> subtree = organizations.tree(root.id(), false, "zh-CN");
         assertThat(subtree).hasSize(1);
@@ -684,6 +703,40 @@ class HrmApplicationIntegrationTest {
     }
 
     /** 统计指定事件类型在 Outbox 中的记录数。 */
+    /** 验证员工分页的组织范围过滤（数据权限组织集合）与单员工当前主任职组织查询。 */
+    @Test
+    void employeePageFiltersByScopedOrgSet() {
+        OrganizationView legal = organizations.create(new OrganizationCreateRequest(
+                "legal-scope", Map.of("zh-CN", "法人"), OrganizationType.LEGAL_ENTITY, null, 0));
+        OrganizationView deptA = organizations.create(new OrganizationCreateRequest(
+                "dept-scope-a", Map.of("zh-CN", "部门A"), OrganizationType.DEPARTMENT, legal.id(), 0));
+        OrganizationView deptB = organizations.create(new OrganizationCreateRequest(
+                "dept-scope-b", Map.of("zh-CN", "部门B"), OrganizationType.DEPARTMENT, legal.id(), 0));
+        PositionView posA = positions.create(new PositionCreateRequest(
+                deptA.id(), "pos-scope-a", Map.of("zh-CN", "岗位A"), 0));
+        PositionView posB = positions.create(new PositionCreateRequest(
+                deptB.id(), "pos-scope-b", Map.of("zh-CN", "岗位B"), 0));
+        EmployeeChangeResult empA = changes.onboard("scope-onboard-a", new OnboardRequest(DAY1, "E-SCOPE-A", "甲",
+                legal.id(), deptA.id(), posA.id(), EmploymentType.FULL_TIME, DAY1.plusDays(90), null,
+                "NEW_HIRE", null, null));
+        changes.onboard("scope-onboard-b", new OnboardRequest(DAY1, "E-SCOPE-B", "乙",
+                legal.id(), deptB.id(), posB.id(), EmploymentType.FULL_TIME, DAY1.plusDays(90), null,
+                "NEW_HIRE", null, null));
+
+        EmployeeQuery query = new EmployeeQuery(null, null, DAY1, 1, 20);
+        // 受限组织集合只命中部门 A 的员工
+        PageResult<EmployeeSummaryData> scoped = employeeRepo.page(
+                TENANT, null, null, Set.of(deptA.id()), DAY1, query);
+        assertThat(scoped.total()).isEqualTo(1);
+        assertThat(scoped.items().get(0).employeeNo()).isEqualTo("E-SCOPE-A");
+        // 未限制时两名员工都在
+        PageResult<EmployeeSummaryData> all = employeeRepo.page(TENANT, null, null, null, DAY1, query);
+        assertThat(all.total()).isEqualTo(2);
+        // 单员工当前主任职组织与分页口径一致
+        assertThat(employeeRepo.currentPrimaryOrgId(TENANT, empA.employeeId(), DAY1)).isEqualTo(deptA.id());
+        assertThat(employeeRepo.currentPrimaryOrgId(TENANT, 999999L, DAY1)).isNull();
+    }
+
     private long countEvents(String eventType) {
         Long count = access.jdbcTemplate().queryForObject(
                 "SELECT COUNT(*) FROM outbox_event WHERE producer_module = ? AND event_type = ?",

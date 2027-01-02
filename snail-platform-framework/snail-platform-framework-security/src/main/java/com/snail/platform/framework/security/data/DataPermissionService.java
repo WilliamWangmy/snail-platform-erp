@@ -29,6 +29,36 @@ public final class DataPermissionService {
     }
 
     /**
+     * 判定请求资源是否处于数据权限受管状态（存在受理该请求的提供者）。
+     *
+     * <p>供查询层区分“该业务域尚未配置数据权限规则”（未受管，保持既有查询行为）
+     * 与“已配置规则但判定拒绝”（受管，查询层必须按空结果失败关闭）。
+     * 提供者判定异常时按受管处理，由 {@link #evaluate} 的统一拒绝语义兜底。</p>
+     *
+     * @param request 数据权限判定请求
+     * @return 存在受理提供者返回 true
+     */
+    public boolean governed(DataPermissionRequest request) {
+        Objects.requireNonNull(request, "request");
+        int matches = 0;
+        for (DataPermissionProvider provider : providers) {
+            boolean supports;
+            try {
+                supports = provider.supports(request);
+            } catch (RuntimeException ex) {
+                // 受理判定异常时评估结果不可信，按受管处理交由 evaluate 统一拒绝
+                log.warn("Data permission provider supports() failed: {}", ex.getClass().getSimpleName());
+                return true;
+            }
+            if (supports && ++matches > 1) {
+                // 多提供者冲突属于受管异常，evaluate 会按拒绝处理
+                return true;
+            }
+        }
+        return matches == 1;
+    }
+
+    /**
      * 对请求执行默认拒绝语义的判定。
      *
      * @param request 数据权限判定请求

@@ -1,6 +1,7 @@
 package com.snail.platform.hrm.application.employee;
 
 import com.snail.platform.framework.core.error.BizException;
+import com.snail.platform.framework.core.query.PageLimits;
 import com.snail.platform.framework.core.response.PageResult;
 import com.snail.platform.framework.i18n.I18nMessageResolver;
 import com.snail.platform.hrm.api.dto.employee.AssignmentView;
@@ -22,6 +23,7 @@ import com.snail.platform.hrm.api.error.HrmErrorCode;
 import com.snail.platform.hrm.api.event.employee.EmployeeBasicSnapshot;
 import com.snail.platform.hrm.api.event.HrmEventTypes;
 import com.snail.platform.hrm.application.common.HrmNameAssembler;
+import com.snail.platform.hrm.application.datascope.HrmDataScopeResolver;
 import com.snail.platform.hrm.application.common.HrmPages;
 import com.snail.platform.hrm.application.common.HrmPersistenceErrors;
 import com.snail.platform.hrm.application.domain.AssignmentData;
@@ -51,6 +53,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -98,6 +101,8 @@ public class EmployeeApplicationService {
     private final HrmCryptoService crypto;
     /** 国际化消息解析器提供者。 */
     private final ObjectProvider<I18nMessageResolver> messageResolvers;
+    /** 员工查询数据范围解析组件。 */
+    private final HrmDataScopeResolver dataScope;
 
     /**
      * 创建员工应用服务。
@@ -116,6 +121,7 @@ public class EmployeeApplicationService {
      * @param events 事件发布适配
      * @param crypto 证件号加解密组件
      * @param messageResolvers 国际化消息解析器
+     * @param dataScope 数据范围解析组件
      */
     public EmployeeApplicationService(EmployeeRepository employees, EmployeeProfileRepository profiles,
                                       EmploymentRepository employments, AssignmentRepository assignments,
@@ -123,7 +129,8 @@ public class EmployeeApplicationService {
                                       HrmTransactions transactions, HrmTenantContext tenantContext,
                                       HrmLocaleSupport localeSupport, HrmAuditContext audit,
                                       BusinessDateProvider dates, HrmEventPublisher events,
-                                      HrmCryptoService crypto, ObjectProvider<I18nMessageResolver> messageResolvers) {
+                                      HrmCryptoService crypto, ObjectProvider<I18nMessageResolver> messageResolvers,
+                                      HrmDataScopeResolver dataScope) {
         this.employees = employees;
         this.profiles = profiles;
         this.employments = employments;
@@ -138,6 +145,7 @@ public class EmployeeApplicationService {
         this.events = events;
         this.crypto = crypto;
         this.messageResolvers = messageResolvers;
+        this.dataScope = dataScope;
     }
 
     /**
@@ -154,8 +162,15 @@ public class EmployeeApplicationService {
         String keyword = HrmInputPolicy.normalizeOptionalText(query.keyword(), 128);
         return HrmPersistenceErrors.translate(() -> transactions.read(() -> {
             long tenantId = tenantContext.requireTenantId();
+            // 数据权限范围：受管且无可命中组织时失败关闭直接返回空页，不触发全表查询
+            HrmDataScopeResolver.OrgScope scope = dataScope.resolveEmployeeScope(tenantId);
+            Set<Long> scopedOrgIds = scope.unrestricted() ? null : scope.orgIds();
+            if (scopedOrgIds != null && scopedOrgIds.isEmpty()) {
+                PageLimits.Normalized page = PageLimits.normalize(query);
+                return new PageResult<>(List.of(), 0L, page.pageNum(), page.pageSize());
+            }
             Locale locale = localeSupport.currentLocale();
-            var result = employees.page(tenantId, keyword, query.orgId(), asOf, query);
+            var result = employees.page(tenantId, keyword, query.orgId(), scopedOrgIds, asOf, query);
             // 先收集当前页组织与岗位 ID 批量装配显示名，避免逐行回表。
             List<Long> orgIds = result.items().stream().map(EmployeeSummaryData::orgId).toList();
             List<Long> positionIds = result.items().stream().map(EmployeeSummaryData::positionId).toList();
@@ -185,8 +200,29 @@ public class EmployeeApplicationService {
             if (employee == null) {
                 throw new BizException(HrmErrorCode.EMPLOYEE_NOT_FOUND);
             }
+            // 详情同样受数据范围约束，越权按员工不存在处理，避免按 ID 探测他人档案
+            ensureReadable(tenantId, id);
             return toView(employee);
         }));
+    }
+
+    /**
+     * 员工读路径数据范围校验：受管时员工当前主任职组织必须落在允许组织集合内。
+     *
+     * <p>越权统一抛员工不存在（404），不暴露目标是否存在；无有效任职的受管员工同样拒绝。</p>
+     *
+     * @param tenantId 租户 ID
+     * @param employeeId 员工 ID
+     */
+    private void ensureReadable(long tenantId, long employeeId) {
+        HrmDataScopeResolver.OrgScope scope = dataScope.resolveEmployeeScope(tenantId);
+        if (scope.unrestricted()) {
+            return;
+        }
+        Long orgId = employees.currentPrimaryOrgId(tenantId, employeeId, dates.today());
+        if (scope.orgIds().isEmpty() || orgId == null || !scope.orgIds().contains(orgId)) {
+            throw new BizException(HrmErrorCode.EMPLOYEE_NOT_FOUND);
+        }
     }
 
     /**
@@ -243,6 +279,8 @@ public class EmployeeApplicationService {
             if (employees.findById(tenantId, id) == null) {
                 throw new BizException(HrmErrorCode.EMPLOYEE_NOT_FOUND);
             }
+            // 敏感资料读取同样受数据范围约束
+            ensureReadable(tenantId, id);
             EmployeeProfileData profile = profiles.findByEmployeeId(tenantId, id);
             if (profile == null) {
                 throw new BizException(HrmErrorCode.PROFILE_NOT_FOUND);

@@ -61,7 +61,28 @@
                  OR LOCATE(LOWER(#{keyword}), LOWER(e.name)) &gt; 0)
         </if>
         <if test="orgId != null">AND a.org_id = #{orgId}</if>
+        <if test="scopedOrgIds != null and scopedOrgIds.size() > 0">
+            AND a.org_id IN
+            <foreach collection="scopedOrgIds" item="scopedOrgId" open="(" separator="," close=")">
+                #{scopedOrgId}
+            </foreach>
+        </if>
         ORDER BY e.id ASC
+    </select>
+
+    <select id="selectCurrentPrimaryOrgId" resultType="java.lang.Long">
+        SELECT a.org_id
+        FROM hrm_employee e
+        JOIN hrm_employment emp
+          ON emp.tenant_id = e.tenant_id AND emp.employee_id = e.id AND emp.deleted = 0
+         AND emp.start_date &lt;= #{asOf}
+         AND (emp.end_date IS NULL OR emp.end_date &gt; #{asOf})
+        JOIN hrm_employee_assignment a
+          ON a.tenant_id = e.tenant_id AND a.employee_id = e.id AND a.employment_id = emp.id AND a.deleted = 0
+         AND a.is_primary = 1
+         AND a.valid_from &lt;= #{asOf} AND (a.valid_to IS NULL OR a.valid_to &gt; #{asOf})
+        WHERE e.tenant_id = #{tenantId} AND e.id = #{employeeId} AND e.deleted = 0
+        LIMIT 1
     </select>
 
     <!-- 乐观锁更新员工规范姓名 -->

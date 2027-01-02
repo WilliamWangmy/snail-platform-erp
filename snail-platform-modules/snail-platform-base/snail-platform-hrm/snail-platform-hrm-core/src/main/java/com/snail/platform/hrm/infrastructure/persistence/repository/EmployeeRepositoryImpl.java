@@ -49,13 +49,18 @@ public class EmployeeRepositoryImpl implements EmployeeRepository {
     }
 
     @Override
-    public PageResult<EmployeeSummaryData> page(long tenantId, String keyword, Long orgId, LocalDate asOf,
-                                                PageQuery query) {
+    public PageResult<EmployeeSummaryData> page(long tenantId, String keyword, Long orgId, java.util.Set<Long> scopedOrgIds,
+                                                LocalDate asOf, PageQuery query) {
         var page = PageAssembler.<EmployeeSummaryRow>toPage(query);
-        var result = mapper().selectEmployeePage(page, tenantId, keyword, orgId, asOf);
+        var result = mapper().selectEmployeePage(page, tenantId, keyword, orgId, scopedOrgIds, asOf);
         return PageAssembler.toResult(result, query, row -> new EmployeeSummaryData(row.getId(),
                 row.getEmployeeNo(), row.getName(), row.getOrgId(), row.getPositionId(),
                 row.getEmploymentId(), row.getEmploymentStatus(), row.getValidFrom()));
+    }
+
+    @Override
+    public Long currentPrimaryOrgId(long tenantId, long employeeId, LocalDate asOf) {
+        return mapper().selectCurrentPrimaryOrgId(tenantId, employeeId, asOf);
     }
 
     @Override

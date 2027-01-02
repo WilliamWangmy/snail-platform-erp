@@ -30,6 +30,7 @@ import com.snail.platform.framework.security.permission.PermissionChecker;
 import com.snail.platform.framework.security.web.SnailPermissionInterceptor;
 import com.snail.platform.framework.web.error.GlobalWebExceptionHandler;
 import com.snail.platform.framework.web.error.SnailErrorWriter;
+import com.snail.platform.hrm.application.datascope.HrmDataScopeResolver;
 import com.snail.platform.hrm.application.employee.EmployeeApplicationService;
 import com.snail.platform.hrm.application.change.EmployeeChangeApplicationService;
 import com.snail.platform.hrm.application.common.HrmNameAssembler;
@@ -216,7 +217,11 @@ class HrmWebIntegrationTest {
         EmployeeApplicationService employees = new EmployeeApplicationService(
                 employeeRepo, profileRepo, employmentRepo, assignmentRepo, changeRepo, names, transactions,
                 tenantContext, localeSupport, audit, dates, events, crypto,
-                beans.getBeanProvider(I18nMessageResolver.class));
+                beans.getBeanProvider(I18nMessageResolver.class),
+                new HrmDataScopeResolver(
+                        beans.getBeanProvider(com.snail.platform.framework.security.data.DataPermissionService.class),
+                        beans.getBeanProvider(com.snail.platform.framework.security.context.SecurityContextFacade.class),
+                        organizationRepo));
         EmployeeChangeApplicationService changes = new EmployeeChangeApplicationService(
                 employeeRepo, employmentRepo, assignmentRepo, profileRepo, changeRepo, organizationRepo,
                 positionRepo, transactions, tenantContext, audit, dates, events, crypto,
