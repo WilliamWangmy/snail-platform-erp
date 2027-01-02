@@ -30,6 +30,8 @@ import com.snail.platform.hrm.infrastructure.event.HrmEventPublisher;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -45,6 +47,9 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public class OrganizationApplicationService {
+
+    /** 组织树最大深度守卫，防止环引用导致路径计算死循环。 */
+    private static final int MAX_ORG_DEPTH = 64;
 
     /** 组织主数据仓库。 */
     private final OrganizationRepository organizations;
@@ -220,7 +225,7 @@ public class OrganizationApplicationService {
                 throw new BizException(HrmErrorCode.ORGANIZATION_CODE_EXISTS);
             }
             insertNames(tenantId, NameResourceType.ORGANIZATION, po.getId(), normalizedNames);
-            publishEvent(tenantId, HrmEventTypes.ORGANIZATION_CREATED, po, normalizedNames, audit.now());
+            publishEvent(tenantId, HrmEventTypes.ORGANIZATION_CREATED, po, locked, normalizedNames, audit.now());
             return toView(po, normalizedNames, locale);
         }));
     }
@@ -276,7 +281,7 @@ public class OrganizationApplicationService {
                 throw new BizException(HrmErrorCode.PERSISTENCE_CONCURRENT_CONFLICT);
             }
             applyOrgUpdate(org, newSortOrder, actorId, now);
-            publishEvent(tenantId, HrmEventTypes.ORGANIZATION_UPDATED, org, currentNames, now);
+            publishEvent(tenantId, HrmEventTypes.ORGANIZATION_UPDATED, org, locked, currentNames, now);
             return toView(org, currentNames, locale);
         }));
     }
@@ -330,7 +335,7 @@ public class OrganizationApplicationService {
             }
             org.setParentId(request.targetParentId());
             applyOrgUpdate(org, newSortOrder, actorId, now);
-            publishEvent(tenantId, HrmEventTypes.ORGANIZATION_UPDATED, org, currentNames, now);
+            publishEvent(tenantId, HrmEventTypes.ORGANIZATION_UPDATED, org, locked, currentNames, now);
             return toView(org, currentNames, locale);
         }));
     }
@@ -401,7 +406,7 @@ public class OrganizationApplicationService {
             org.setVersion(nextVersion(org));
             org.setUpdaterId(actorId);
             org.setUpdateTime(now);
-            publishEvent(tenantId, HrmEventTypes.ORGANIZATION_UPDATED, org, currentNames, now);
+            publishEvent(tenantId, HrmEventTypes.ORGANIZATION_UPDATED, org, locked, currentNames, now);
             return toView(org, currentNames, locale);
         }));
     }
@@ -535,11 +540,78 @@ public class OrganizationApplicationService {
      * @param occurredAt 事件发生时刻
      */
     private void publishEvent(long tenantId, String eventType, OrganizationData po,
-                              Map<String, String> currentNames, Instant occurredAt) {
+                              List<OrganizationData> allOrgs, Map<String, String> currentNames,
+                              Instant occurredAt) {
+        // 物化路径与法人归属由生产方按组织树现值计算后随事件发布，IAM 快照投影免回查。
         OrganizationSnapshot snapshot = new OrganizationSnapshot(po.getId(), po.getCode(), po.getParentId(),
                 OrganizationType.valueOf(po.getOrgType()), EnableStatus.valueOf(po.getStatus()),
-                po.getSortOrder(), safeVersion(po), new LinkedHashMap<>(currentNames));
+                po.getSortOrder(), safeVersion(po), resolveLegalEntityId(po, allOrgs),
+                materializedPath(po, allOrgs), new LinkedHashMap<>(currentNames));
         events.publish(eventType, tenantId, po.getId(), snapshot, occurredAt);
+    }
+
+    /**
+     * 计算组织物化路径（含自身），形如 /1/5/12/。
+     *
+     * <p>沿上级链回溯组装，深度守卫防止环引用导致死循环；上级缺失视为树损坏，按请求非法拒绝。</p>
+     *
+     * @param org 当前组织
+     * @param allOrgs 租户全量组织列表（事务内已锁）
+     * @return 物化路径
+     */
+    private String materializedPath(OrganizationData org, List<OrganizationData> allOrgs) {
+        Map<Long, OrganizationData> byId = byId(allOrgs);
+        Deque<Long> chain = new ArrayDeque<>();
+        OrganizationData current = org;
+        int depth = 0;
+        while (current != null) {
+            chain.addFirst(current.getId());
+            if (++depth > MAX_ORG_DEPTH) {
+                throw new BizException(HrmErrorCode.REQUEST_INVALID);
+            }
+            Long parentId = current.getParentId();
+            if (parentId == null) {
+                break;
+            }
+            OrganizationData parent = byId.get(parentId);
+            if (parent == null) {
+                // 上级在租户内缺失属于数据损坏，事件不可发布，失败关闭
+                throw new BizException(HrmErrorCode.REQUEST_INVALID);
+            }
+            current = parent;
+        }
+        StringBuilder path = new StringBuilder();
+        for (Long id : chain) {
+            path.append('/').append(id);
+        }
+        return path.append('/').toString();
+    }
+
+    /**
+     * 解析组织归属法人：自身或最近 LEGAL_ENTITY 祖先；租户根非法人时为空。
+     *
+     * @param org 当前组织
+     * @param allOrgs 租户全量组织列表（事务内已锁）
+     * @return 法人组织 ID，可空
+     */
+    private Long resolveLegalEntityId(OrganizationData org, List<OrganizationData> allOrgs) {
+        Map<Long, OrganizationData> byId = byId(allOrgs);
+        OrganizationData current = org;
+        int depth = 0;
+        while (current != null) {
+            if (OrganizationType.LEGAL_ENTITY.name().equals(current.getOrgType())) {
+                return current.getId();
+            }
+            if (++depth > MAX_ORG_DEPTH) {
+                throw new BizException(HrmErrorCode.REQUEST_INVALID);
+            }
+            Long parentId = current.getParentId();
+            current = parentId == null ? null : byId.get(parentId);
+            if (parentId != null && current == null) {
+                throw new BizException(HrmErrorCode.REQUEST_INVALID);
+            }
+        }
+        return null;
     }
 
     /**
