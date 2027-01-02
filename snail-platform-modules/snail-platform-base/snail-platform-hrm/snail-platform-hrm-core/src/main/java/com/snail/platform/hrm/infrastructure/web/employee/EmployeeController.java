@@ -3,6 +3,7 @@ package com.snail.platform.hrm.infrastructure.web.employee;
 import com.snail.platform.framework.core.response.ApiResponse;
 import com.snail.platform.framework.core.response.PageResult;
 import com.snail.platform.framework.security.permission.RequiresPermission;
+import com.snail.platform.framework.web.operationlog.OperationLog;
 import com.snail.platform.hrm.api.dto.employee.AssignmentView;
 import com.snail.platform.hrm.api.dto.change.ChangeQuery;
 import com.snail.platform.hrm.api.dto.change.ChangeView;
@@ -94,6 +95,7 @@ public class EmployeeController {
      */
     @PatchMapping("/{id}")
     @RequiresPermission("hrm:employee:update-basic")
+    @OperationLog(module = "hrm", action = "employee:update-basic", targetType = "Employee", targetSpEL = "#a0")
     public ApiResponse<EmployeeView> updateBasic(@PathVariable long id,
                                                  @Valid @RequestBody EmployeeUpdateRequest request) {
         return ApiResponse.success(employees.updateBasic(id, request));
@@ -124,6 +126,8 @@ public class EmployeeController {
      */
     @PutMapping("/{id}/profile")
     @RequiresPermission("hrm:employee-profile:update")
+    @OperationLog(module = "hrm", action = "employee-profile:update", targetType = "EmployeeProfile",
+            targetSpEL = "#a0", mask = {"mobile", "email", "idNo"})
     public ApiResponse<EmployeeProfileSummary> upsertProfile(@PathVariable long id,
                                                              @Valid @RequestBody ProfileUpsertRequest request) {
         return ApiResponse.success(employees.upsertProfile(id, request));

@@ -3,6 +3,7 @@ package com.snail.platform.hrm.infrastructure.web.position;
 import com.snail.platform.framework.core.response.ApiResponse;
 import com.snail.platform.framework.core.response.PageResult;
 import com.snail.platform.framework.security.permission.RequiresPermission;
+import com.snail.platform.framework.web.operationlog.OperationLog;
 import com.snail.platform.hrm.api.dto.position.PositionCreateRequest;
 import com.snail.platform.hrm.api.dto.position.PositionQuery;
 import com.snail.platform.hrm.api.dto.position.PositionSummary;
@@ -73,6 +74,7 @@ public class PositionController {
      */
     @PostMapping
     @RequiresPermission("hrm:position:create")
+    @OperationLog(module = "hrm", action = "position:create", targetType = "Position")
     public ResponseEntity<ApiResponse<PositionView>> create(@Valid @RequestBody PositionCreateRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.success(positions.create(request)));
     }
@@ -104,6 +106,7 @@ public class PositionController {
      */
     @PatchMapping("/{id}")
     @RequiresPermission("hrm:position:update")
+    @OperationLog(module = "hrm", action = "position:update", targetType = "Position", targetSpEL = "#a0")
     public ApiResponse<PositionView> update(@PathVariable long id,
                                             @Valid @RequestBody PositionUpdateRequest request) {
         return ApiResponse.success(positions.update(id, request));
@@ -120,6 +123,7 @@ public class PositionController {
      */
     @PostMapping("/{id}/enable")
     @RequiresPermission("hrm:position:change-status")
+    @OperationLog(module = "hrm", action = "position:enable", targetType = "Position", targetSpEL = "#a0")
     public ApiResponse<PositionView> enable(@PathVariable long id,
                                             @Valid @RequestBody VersionRequest request) {
         return ApiResponse.success(positions.changeStatus(id, true, request));
@@ -136,6 +140,7 @@ public class PositionController {
      */
     @PostMapping("/{id}/disable")
     @RequiresPermission("hrm:position:change-status")
+    @OperationLog(module = "hrm", action = "position:disable", targetType = "Position", targetSpEL = "#a0")
     public ApiResponse<PositionView> disable(@PathVariable long id,
                                              @Valid @RequestBody VersionRequest request) {
         return ApiResponse.success(positions.changeStatus(id, false, request));

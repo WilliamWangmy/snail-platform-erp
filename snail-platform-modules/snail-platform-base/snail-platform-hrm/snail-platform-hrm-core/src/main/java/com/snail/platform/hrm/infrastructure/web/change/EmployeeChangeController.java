@@ -2,6 +2,7 @@ package com.snail.platform.hrm.infrastructure.web.change;
 
 import com.snail.platform.framework.core.response.ApiResponse;
 import com.snail.platform.framework.security.permission.RequiresPermission;
+import com.snail.platform.framework.web.operationlog.OperationLog;
 import com.snail.platform.hrm.api.dto.change.EmployeeChangeResult;
 import com.snail.platform.hrm.api.dto.change.OffboardRequest;
 import com.snail.platform.hrm.api.dto.change.OnboardRequest;
@@ -48,6 +49,7 @@ public class EmployeeChangeController {
      */
     @PostMapping("/onboard")
     @RequiresPermission("hrm:change:create")
+    @OperationLog(module = "hrm", action = "change:onboard", targetType = "Employee")
     public ResponseEntity<ApiResponse<EmployeeChangeResult>> onboard(
             @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
             @Valid @RequestBody OnboardRequest request) {
@@ -65,6 +67,7 @@ public class EmployeeChangeController {
      */
     @PostMapping("/rehire")
     @RequiresPermission("hrm:change:create")
+    @OperationLog(module = "hrm", action = "change:rehire", targetType = "Employee", targetSpEL = "#a1.employeeId")
     public ResponseEntity<ApiResponse<EmployeeChangeResult>> rehire(
             @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
             @Valid @RequestBody RehireRequest request) {
@@ -82,6 +85,7 @@ public class EmployeeChangeController {
      */
     @PostMapping("/regularize")
     @RequiresPermission("hrm:change:create")
+    @OperationLog(module = "hrm", action = "change:regularize", targetType = "Employee", targetSpEL = "#a1.employeeId")
     public ResponseEntity<ApiResponse<EmployeeChangeResult>> regularize(
             @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
             @Valid @RequestBody RegularizeRequest request) {
@@ -99,6 +103,7 @@ public class EmployeeChangeController {
      */
     @PostMapping("/transfer")
     @RequiresPermission("hrm:change:create")
+    @OperationLog(module = "hrm", action = "change:transfer", targetType = "Employee", targetSpEL = "#a1.employeeId")
     public ResponseEntity<ApiResponse<EmployeeChangeResult>> transfer(
             @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
             @Valid @RequestBody TransferRequest request) {
@@ -116,6 +121,7 @@ public class EmployeeChangeController {
      */
     @PostMapping("/offboard")
     @RequiresPermission("hrm:change:create")
+    @OperationLog(module = "hrm", action = "change:offboard", targetType = "Employee", targetSpEL = "#a1.employeeId")
     public ResponseEntity<ApiResponse<EmployeeChangeResult>> offboard(
             @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
             @Valid @RequestBody OffboardRequest request) {

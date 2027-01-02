@@ -2,6 +2,7 @@ package com.snail.platform.hrm.infrastructure.web.organization;
 
 import com.snail.platform.framework.core.response.ApiResponse;
 import com.snail.platform.framework.security.permission.RequiresPermission;
+import com.snail.platform.framework.web.operationlog.OperationLog;
 import com.snail.platform.hrm.api.dto.organization.OrganizationCreateRequest;
 import com.snail.platform.hrm.api.dto.organization.OrganizationMoveRequest;
 import com.snail.platform.hrm.api.dto.organization.OrganizationNode;
@@ -69,6 +70,7 @@ public class OrganizationController {
      */
     @PostMapping
     @RequiresPermission("hrm:org:create")
+    @OperationLog(module = "hrm", action = "org:create", targetType = "Organization")
     public ResponseEntity<ApiResponse<OrganizationView>> create(@Valid @RequestBody OrganizationCreateRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.success(organizations.create(request)));
     }
@@ -100,6 +102,7 @@ public class OrganizationController {
      */
     @PatchMapping("/{id}")
     @RequiresPermission("hrm:org:update")
+    @OperationLog(module = "hrm", action = "org:update", targetType = "Organization", targetSpEL = "#a0")
     public ApiResponse<OrganizationView> update(@PathVariable long id,
                                                 @Valid @RequestBody OrganizationUpdateRequest request) {
         return ApiResponse.success(organizations.update(id, request));
@@ -116,6 +119,7 @@ public class OrganizationController {
      */
     @PostMapping("/{id}/move")
     @RequiresPermission("hrm:org:move")
+    @OperationLog(module = "hrm", action = "org:move", targetType = "Organization", targetSpEL = "#a0")
     public ApiResponse<OrganizationView> move(@PathVariable long id,
                                               @Valid @RequestBody OrganizationMoveRequest request) {
         return ApiResponse.success(organizations.move(id, request));
@@ -132,6 +136,7 @@ public class OrganizationController {
      */
     @PostMapping("/{id}/enable")
     @RequiresPermission("hrm:org:change-status")
+    @OperationLog(module = "hrm", action = "org:enable", targetType = "Organization", targetSpEL = "#a0")
     public ApiResponse<OrganizationView> enable(@PathVariable long id,
                                                 @Valid @RequestBody VersionRequest request) {
         return ApiResponse.success(organizations.changeStatus(id, true, request));
@@ -148,6 +153,7 @@ public class OrganizationController {
      */
     @PostMapping("/{id}/disable")
     @RequiresPermission("hrm:org:change-status")
+    @OperationLog(module = "hrm", action = "org:disable", targetType = "Organization", targetSpEL = "#a0")
     public ApiResponse<OrganizationView> disable(@PathVariable long id,
                                                  @Valid @RequestBody VersionRequest request) {
         return ApiResponse.success(organizations.changeStatus(id, false, request));
