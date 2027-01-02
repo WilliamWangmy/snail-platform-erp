@@ -16,6 +16,7 @@ import com.snail.platform.iam.domain.model.DataPermissionRuleData;
 import com.snail.platform.iam.infrastructure.event.IamEventPublisher;
 import com.snail.platform.iam.domain.repository.DataPermissionRuleRepository;
 import java.time.Instant;
+import java.util.List;
 import org.springframework.stereotype.Component;
 
 /**
@@ -138,23 +139,36 @@ public class DataPermissionRuleApplicationService {
     }
 
     /**
-     * 校验集合类范围 scope_ids：非空、去重、全为正整数；非集合类型必须为空。
+     * 校验范围参数：集合类（ORGANIZATIONS/CUSTOMERS）scope_ids 非空、去重、全为正整数；
+     * 部门类（DEPARTMENT/DEPARTMENT_WITH_CHILDREN）scope_ids 可空，非空时必须恰好一个正整数部门 ID
+     * （与 DataScopeResolver 取 scope_ids 首元素为部门 ID 的契约一致）；
+     * ALL/SELF 必须为空。
      *
      * @param request 保存请求
      */
     private void validateScopes(DataRuleSaveRequest request) {
-        boolean collection = request.scopeType() == DataScopeType.ORGANIZATIONS
-                || request.scopeType() == DataScopeType.CUSTOMERS;
-        if (!collection) {
-            if (request.scopeIds() != null && !request.scopeIds().isEmpty()) {
+        DataScopeType type = request.scopeType();
+        List<Long> scopeIds = request.scopeIds();
+        if (type == DataScopeType.ORGANIZATIONS || type == DataScopeType.CUSTOMERS) {
+            // 集合类必须非空去重且全为正整数
+            if (scopeIds == null || scopeIds.isEmpty()
+                    || scopeIds.stream().anyMatch(id -> id == null || id <= 0)
+                    || scopeIds.stream().distinct().count() != scopeIds.size()) {
                 throw new BizException(IamErrorCode.DATA_RULE_INVALID);
             }
             return;
         }
-        // 集合类必须非空去重且全为正整数
-        if (request.scopeIds() == null || request.scopeIds().isEmpty()
-                || request.scopeIds().stream().anyMatch(id -> id == null || id <= 0)
-                || request.scopeIds().stream().distinct().count() != request.scopeIds().size()) {
+        if (type == DataScopeType.DEPARTMENT || type == DataScopeType.DEPARTMENT_WITH_CHILDREN) {
+            // 部门类：允许携带单个部门 ID（裁决器以 scope_ids 首元素为部门 ID）；空集留给后续按账号部门动态解析
+            if (scopeIds != null && !scopeIds.isEmpty()) {
+                if (scopeIds.size() != 1 || scopeIds.get(0) == null || scopeIds.get(0) <= 0) {
+                    throw new BizException(IamErrorCode.DATA_RULE_INVALID);
+                }
+            }
+            return;
+        }
+        // ALL/SELF 不得携带 scope_ids
+        if (scopeIds != null && !scopeIds.isEmpty()) {
             throw new BizException(IamErrorCode.DATA_RULE_INVALID);
         }
     }
