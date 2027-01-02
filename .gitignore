@@ -40,3 +40,6 @@ components.d.ts
 # IDE
 .idea/
 *.iml
+
+# 工具生成的二进制索引/元数据（.miora）
+*.miora
