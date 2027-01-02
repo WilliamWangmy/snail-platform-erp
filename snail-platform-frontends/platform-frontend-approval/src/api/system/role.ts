@@ -3,6 +3,7 @@
  * 适配 erp 审批目录（/api/approval/directory/roles，权限 approval:task:read）。
  */
 import { http } from '@/utils/request';
+import { toId } from '@/utils/id';
 import type { PageQueryParam, PageResult } from '@/types/api';
 
 export interface RoleVO {
@@ -18,7 +19,7 @@ type ErpRow = Record<string, unknown>;
 export function pageRoles(_query: PageQueryParam & Record<string, unknown>): Promise<PageResult<RoleVO>> {
   return http<ErpRow[]>({ url: '/approval/directory/roles', method: 'GET' }).then((rows) => ({
     rows: rows.map((row) => ({
-      roleId: Number(row.id ?? row.roleId ?? 0),
+      roleId: toId(row.id ?? row.roleId) ?? 0,
       roleCode: String(row.code ?? row.roleCode ?? ''),
       roleName: String(row.name ?? row.role_name ?? row.roleCode ?? row.code ?? ''),
       status: 1,

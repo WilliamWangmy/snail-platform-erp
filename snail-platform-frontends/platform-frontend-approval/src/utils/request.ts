@@ -38,9 +38,25 @@ function createTraceId(): string {
   return crypto.randomUUID().replace(/-/g, '');
 }
 
+/**
+ * erp 后端 Jackson 将 64 位雪花 ID 序列化为 JSON number（19 位，超过 JS 安全整数上限 2^53-1）。
+ * 在 JSON.parse 之前把 16 位及以上的纯整数字面量加引号转为字符串，避免精度静默截断；
+ * 毫秒级时间戳仅 13 位、versionLock 等小整数不受影响。
+ */
+function preserveLongIds(raw: unknown): unknown {
+  if (typeof raw !== 'string') return raw;
+  const guarded = raw.replace(/(?<!\\)("(?:[a-zA-Z_][\w-]*)"\s*:\s*)(\d{16,})(?=\s*[,}\]])/g, '$1"$2"');
+  try {
+    return JSON.parse(guarded);
+  } catch {
+    return raw;
+  }
+}
+
 const request = axios.create({
   baseURL: API_BASE,
   timeout: REQUEST_TIMEOUT,
+  transformResponse: [preserveLongIds],
 });
 
 request.interceptors.request.use((config: InternalAxiosRequestConfig) => {

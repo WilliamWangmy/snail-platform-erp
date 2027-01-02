@@ -3,6 +3,7 @@
  * 适配 erp 审批目录（/api/approval/directory/users，权限 approval:task:read）。
  */
 import { http } from '@/utils/request';
+import { toId } from '@/utils/id';
 import type { PageQueryParam, PageResult } from '@/types/api';
 
 export interface UserVO {
@@ -25,10 +26,10 @@ export function pageUsers(query: PageQueryParam & Record<string, unknown>): Prom
     params: { keyword: keyword || undefined, limit },
   }).then((rows) => ({
     rows: rows.map((row) => ({
-      userId: Number(row.id ?? row.userId ?? 0),
+      userId: toId(row.id ?? row.userId) ?? 0,
       username: String(row.username ?? ''),
       nickname: String(row.display_name ?? row.displayName ?? row.name ?? row.username ?? ''),
-      orgId: row.orgId !== undefined && row.orgId !== null ? Number(row.orgId) : undefined,
+      orgId: toId(row.orgId),
       status: 1,
     })),
     total: rows.length,

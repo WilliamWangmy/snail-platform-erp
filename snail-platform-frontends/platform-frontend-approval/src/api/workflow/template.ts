@@ -2,6 +2,7 @@
  * 流程模板 API —— 适配 snail-platform-erp 审批模块（/api/approval/templates，只读消费）。
  */
 import { http } from '@/utils/request';
+import { resolveId, toId } from '@/utils/id';
 
 /** WorkflowTemplateOptionVO 镜像 */
 export interface WorkflowTemplateOptionVO {
@@ -18,7 +19,7 @@ type ErpRow = Record<string, unknown>;
 export function listTemplateOptions(): Promise<WorkflowTemplateOptionVO[]> {
   return http<ErpRow[]>({ url: '/approval/templates', method: 'GET' }).then((rows) =>
     rows.map((row) => ({
-      templateId: Number(row.id ?? row.templateId ?? 0),
+      templateId: toId(row.id ?? row.templateId) ?? 0,
       templateKey: String(row.templateKey ?? row.template_key ?? row.id ?? ''),
       name: String(row.name ?? ''),
       category: row.category ? String(row.category) : undefined,
@@ -29,7 +30,7 @@ export function listTemplateOptions(): Promise<WorkflowTemplateOptionVO[]> {
 
 /** 模板原文（建模型前预览） */
 export function getTemplateXml(templateId: number): Promise<{ xml: string }> {
-  return http<ErpRow>({ url: `/approval/templates/${templateId}`, method: 'GET' }).then((row) => ({
+  return http<ErpRow>({ url: `/approval/templates/${resolveId(templateId)}`, method: 'GET' }).then((row) => ({
     xml: String(row.bpmnXml ?? row.xml ?? row.draftBpmnXml ?? ''),
   }));
 }

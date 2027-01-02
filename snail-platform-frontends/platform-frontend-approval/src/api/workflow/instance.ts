@@ -8,6 +8,7 @@
  *   → workflow { instance, steps, waiting, diagram }。
  */
 import { http } from '@/utils/request';
+import { toId } from '@/utils/id';
 import type { PageQueryParam, PageResult } from '@/types/api';
 
 export type WorkflowStatus = 'NONE' | 'RUNNING' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN';
@@ -99,7 +100,7 @@ const text = (row: ErpRow, ...keys: string[]): string | undefined => {
 const num = (row: ErpRow, ...keys: string[]): number | undefined => {
   for (const key of keys) {
     const value = row[key];
-    if (value !== undefined && value !== null && value !== '') return Number(value);
+    if (value !== undefined && value !== null && value !== '') return toId(value);
   }
   return undefined;
 };
@@ -132,16 +133,17 @@ function toInstanceVO(row: ErpRow): WorkflowInstanceVO {
   };
 }
 
-/** 发起流程 */
+/** 发起流程：erp 强制要求 businessType+businessKey，缺省时由适配层生成唯一业务标识 */
 export function startInstance(data: InstanceStartRequest): Promise<InstanceStartResult> {
+  const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   return http<ErpRow>({
     url: BASE,
     method: 'POST',
     data: {
       modelKey: data.definitionKey,
-      businessType: data.businessType,
-      businessKey: data.businessKey,
-      businessTitle: data.businessTitle,
+      businessType: data.businessType || 'workflow',
+      businessKey: data.businessKey || `${data.definitionKey}-${suffix}`,
+      businessTitle: data.businessTitle || `流程发起 · ${data.definitionKey}`,
       variables: data.variables,
     },
   }).then((row) => ({
@@ -188,8 +190,11 @@ export function getInstanceTrace(
   instanceId: string,
   _options?: { diagram?: boolean }
 ): Promise<WorkflowTraceVO> {
-  return http<ErpRow>({ url: `${BASE}/${encodeURIComponent(instanceId)}/trace`, method: 'GET' }).then((trace) => {
-    const instanceRow = (trace.instance ?? {}) as ErpRow;
+  return Promise.all([
+    http<ErpRow>({ url: `${BASE}/${encodeURIComponent(instanceId)}/trace`, method: 'GET' }),
+    http<ErpRow>({ url: `${BASE}/${encodeURIComponent(instanceId)}`, method: 'GET' }).catch(() => ({}) as ErpRow),
+  ]).then(([trace, detail]) => {
+    const instanceRow = (trace.instance ?? detail ?? {}) as ErpRow;
     const status = mapStatus(trace.status ?? instanceRow.status);
     const activeIds = new Set(
       Array.isArray(trace.activeActivityIds) ? (trace.activeActivityIds as unknown[]).map(String) : [],
@@ -199,7 +204,7 @@ export function getInstanceTrace(
     const tasks = Array.isArray(trace.tasks) ? (trace.tasks as ErpRow[]) : [];
     const bpmnXml = typeof trace.bpmnXml === 'string' ? trace.bpmnXml : null;
     return {
-      instance: toInstanceVO({ ...instanceRow, status: trace.status ?? instanceRow.status }),
+      instance: toInstanceVO({ ...instanceRow, id: instanceRow.id ?? trace.instanceId, status: trace.status ?? instanceRow.status }),
       steps: records.map((row) => ({
         action: String(row.action ?? ''),
         taskId: text(row, 'taskId'),
@@ -214,7 +219,7 @@ export function getInstanceTrace(
         taskId: String(row.id ?? row.taskId ?? ''),
         activityId: text(row, 'taskDefinitionKey'),
         taskName: text(row, 'name', 'taskName'),
-        assigneeId: null,
+        assigneeId: toId(text(row, 'assignee', 'assigneeId')),
         assigneeName: text(row, 'assignee', 'assigneeName'),
       })),
       diagram: bpmnXml

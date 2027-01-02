@@ -4,6 +4,7 @@
  * 字段翻译在本适配层完成，TopNav 消费形状不变。
  */
 import { http } from '@/utils/request';
+import { toId } from '@/utils/id';
 import type { PageResult } from '@/types/api';
 
 /** 收件箱条目，视图层形状保持 workflow 工程原名（NotifyInboxItem） */
@@ -42,12 +43,12 @@ export function pageLatestUnread(pageSize = 6): Promise<PageResult<NotifyInboxIt
     silent: true,
   }).then((result) => ({
     rows: (result.items ?? []).map((row) => ({
-      recipientId: Number(row.id ?? 0),
-      messageId: Number(row.id ?? 0),
+      recipientId: toId(row.id) ?? 0,
+      messageId: toId(row.id) ?? 0,
       title: String(row.title ?? ''),
       content: String(row.content ?? ''),
       bizType: row.refType ? String(row.refType) : null,
-      bizId: row.refId !== undefined && row.refId !== null && row.refId !== '' ? Number(row.refId) : null,
+      bizId: toId(row.refId) ?? null,
       senderName: null,
       sendTime: row.createdAt ? String(row.createdAt) : null,
       readStatus: 0,

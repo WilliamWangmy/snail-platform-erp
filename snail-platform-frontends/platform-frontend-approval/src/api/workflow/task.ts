@@ -8,6 +8,7 @@
  *   条件分支场景翻译为 requireSelect=true，交由视图层弹目标节点选择。
  */
 import { http } from '@/utils/request';
+import { resolveId, toId } from '@/utils/id';
 import type { PageQueryParam, PageResult } from '@/types/api';
 
 /** WorkflowTodoVO 镜像 */
@@ -78,7 +79,7 @@ const text = (row: ErpRow, ...keys: string[]): string | undefined => {
 const num = (row: ErpRow, ...keys: string[]): number | undefined => {
   for (const key of keys) {
     const value = row[key];
-    if (value !== undefined && value !== null && value !== '') return Number(value);
+    if (value !== undefined && value !== null && value !== '') return toId(value);
   }
   return undefined;
 };
@@ -100,7 +101,7 @@ function toTodoVO(row: ErpRow): WorkflowTodoVO {
     instanceName: text(row, 'businessTitle'),
     initiatorId: num(row, 'startUserId'),
     initiatorName: text(row, 'startUserName'),
-    assigneeId: assignee && /^\d+$/.test(assignee) ? Number(assignee) : null,
+    assigneeId: assignee && /^\d+$/.test(assignee) ? (toId(assignee) ?? null) : null,
     assigneeName: text(row, 'assigneeName') ?? assignee,
     claimed: !!text(row, 'assignee'),
     createTime: text(row, 'startTime', 'createdAt'),
@@ -212,6 +213,6 @@ export function transferTask(taskId: string, targetUserId: number, comment?: str
   return http<ErpRow>({
     url: `${BASE}/${encodeURIComponent(taskId)}/transfer`,
     method: 'POST',
-    data: { targetUserId: String(targetUserId), comment },
+    data: { targetUserId: resolveId(targetUserId), comment },
   }).then(() => undefined);
 }
