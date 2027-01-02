@@ -47,6 +47,11 @@ const elementType = computed(() => String(selection.value?.businessObject?.$type
 const title = computed(() => model.value?.name || '流程设计器');
 
 async function loadModel(): Promise<void> {
+  if (!Number.isFinite(modelId.value) || modelId.value <= 0) {
+    ElMessage.warning('请先从流程模型列表选择要设计的模型');
+    void router.replace('/approval/models');
+    return;
+  }
   loading.value = true;
   selection.value = null;
   issues.value = [];

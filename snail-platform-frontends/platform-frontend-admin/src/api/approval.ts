@@ -147,6 +147,17 @@ export interface ApprovalCc extends ApprovalRow {
 
 const base = '/api/approval';
 
+/** erp 待办/已办行主键为 taskId，统一补齐视图层使用的 id 字段 */
+function normalizeTaskPage(page: PageResult<ApprovalTask>): PageResult<ApprovalTask> {
+  return {
+    ...page,
+    items: (page.items ?? []).map((row) => ({
+      ...row,
+      id: String(row.id ?? row.taskId ?? ''),
+    })),
+  };
+}
+
 /** 审批模块 REST 客户端；全部走平台信封解包与统一 401/403 处理。 */
 export const approvalApi = {
   models: (params: ApprovalQuery = {}) => api.get<PageResult<ApprovalModel>>(`${base}/models`, params),
@@ -183,8 +194,8 @@ export const approvalApi = {
   remind: (id: number, message = '') => api.post<ApprovalRow>(`${base}/instances/${id}/notify`, { message }),
   migrate: (id: number, body: ApprovalRow) => api.post<ApprovalRow>(`${base}/instances/${id}/migrate`, body),
 
-  todo: (params: ApprovalQuery = {}) => api.get<PageResult<ApprovalTask>>(`${base}/tasks/todo`, params),
-  done: (params: ApprovalQuery = {}) => api.get<PageResult<ApprovalTask>>(`${base}/tasks/done`, params),
+  todo: (params: ApprovalQuery = {}) => api.get<PageResult<ApprovalTask>>(`${base}/tasks/todo`, params).then(normalizeTaskPage),
+  done: (params: ApprovalQuery = {}) => api.get<PageResult<ApprovalTask>>(`${base}/tasks/done`, params).then(normalizeTaskPage),
   taskCounts: () => api.get<ApprovalRow>(`${base}/tasks/counts`),
   nextNodes: (taskId: string, targetNodeId?: string) =>
     api.get<ApprovalRow>(`${base}/tasks/${encodeURIComponent(taskId)}/next-nodes`, targetNodeId ? { targetNodeId } : {}),
