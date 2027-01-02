@@ -15,6 +15,7 @@
   "dependencies": {
     "@element-plus/icons-vue": "2.3.2",
     "@snail/platform-shared": "1.0.0",
+    "@snail/platform-ui": "1.0.0",
     "axios": "1.13.2",
     "bpmn-js": "18.31.1",
     "diagram-js": "15.28.1",

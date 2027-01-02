@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { ApiError, type ApiResponse } from '@snail/shared';
+import { ApiError, safeJsonParse, type ApiResponse } from '@snail/shared';
 import { useAuthStore } from '@/stores/auth';
 import router from '@/router';
 
@@ -7,6 +7,15 @@ import router from '@/router';
 export const http = axios.create({
   baseURL: '/',
   timeout: 15000,
+  // parse 前保护 16+ 位雪花 ID 整数字面量，避免 Long 精度截断（设计文档 §10 坑位 #7）
+  transformResponse: [(data) => {
+    if (typeof data !== 'string' || !data) return data;
+    try {
+      return safeJsonParse(data);
+    } catch {
+      return data;
+    }
+  }],
 });
 
 http.interceptors.request.use((config) => {

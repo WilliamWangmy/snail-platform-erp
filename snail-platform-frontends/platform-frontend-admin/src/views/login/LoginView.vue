@@ -194,7 +194,7 @@ const forgot = () =>
   <div class="login-page">
     <div class="login-lang">
       <el-dropdown trigger="click" @command="switchLang">
-        <span class="header-action" style="color:#fff;">{{ locale === 'en-US' ? 'EN' : '中文' }}</span>
+        <span class="header-action" style="color:var(--text-1);">{{ locale === 'en-US' ? 'EN' : '中文' }}</span>
         <template #dropdown>
           <el-dropdown-menu>
             <el-dropdown-item command="zh-CN">中文</el-dropdown-item>
@@ -207,7 +207,7 @@ const forgot = () =>
     <div class="login-card">
       <!-- 品牌区 -->
       <div class="login-brand">
-        <div class="logo"><span class="logo-mark" style="background:rgba(255,255,255,.18);">S</span>{{ UI_CONFIG.brand }}</div>
+        <div class="logo"><span class="brand-mark">S</span>{{ UI_CONFIG.brand }}</div>
         <h1>{{ t('login.slogan') }}</h1>
         <p class="brand-desc">{{ t('login.sloganDesc') }}</p>
         <div class="brand-feats">

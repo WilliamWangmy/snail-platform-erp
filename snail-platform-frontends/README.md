@@ -7,6 +7,14 @@
 
 其余前端目录（`platform-frontend-*`、`erp-frontend-*`）目前只有设计占位 README，尚未创建工程或页面。
 
+## UI 设计基线与原型 demo（2027-01-02）
+
+全站 UI 已确定以 `platform-frontend-approval` 的**流程 UI** 为统一基准，详见《platform-frontend-admin UI 设计系统详细设计》V2.0（`docs/项目建设/模块详细设计/platform-frontend-admin-UI设计系统-详细设计.md`）：保留 admin 全部页面功能、只换 UI。
+
+- `ui-demo-flow/index.html`：全功能 HTML demo（147 KB，浏览器直开），按 admin 真实页面源码还原字段、查询、表格、弹窗与交互，套用 6 套流程主题（默认 `mist-light`）与「顶栏业务域 + 侧栏多级菜单」混合布局；`ui-demo-flow/index-v1.html` 为早期简版对照。
+- `ui-demo-flow/tools/verify-full.js`：系统 Edge 无头逐页走查脚本，截图在 `ui-demo-flow/shots-full/`，通过标志 `ERRORS: none`。
+- **正式工程迁移现状**：公共包 `platform-ui`（`@snail/platform-ui`，workspace 源码包）已建立，提供 6 套流程主题、Design Tokens、EP 覆写与 Flow 视觉层；`@snail/platform-shared` 已收敛雪花 ID 大整数保护；`platform-frontend-approval` 与 `platform-frontend-admin` 均已消费该视觉体系（admin 采用「顶栏业务域 + 侧栏多级菜单」混合布局）。`/ui/kit` 组件总览页已上线（admin `/ui/kit`）；approval 补齐 i18n、通用 SFC 抽取与 12 个待建前端脚手架按 V2.0 文档后续推进。
+
 ## 环境要求
 
 - Node.js >= 22.12.0（`package.json` 的 `engines.node` 与 Vite 8 要求一致）

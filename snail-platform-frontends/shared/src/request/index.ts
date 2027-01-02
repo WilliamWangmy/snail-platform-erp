@@ -1,5 +1,8 @@
 import { acceptLanguage, type SnailLocale } from '../i18n';
 import type { ApiResponse } from '../types';
+import { safeJsonParse } from './bigint';
+
+export { protectLargeIntegers, safeJsonParse } from './bigint';
 
 export interface RequestOptions {
   locale?: SnailLocale;
@@ -60,7 +63,7 @@ export async function request<T>(
     headers: buildHeaders(config.locale),
     signal: config.signal,
   });
-  const body = res.data;
+  const body = typeof res.data === 'string' ? safeJsonParse<ApiResponse<T>>(res.data) : res.data;
   if (!body || body.code !== '0') {
     throw new ApiError(body?.code ?? 'unknown', body?.message ?? '', body?.traceId ?? null, res.status);
   }

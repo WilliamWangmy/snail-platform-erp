@@ -1,0 +1,1692 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="light" data-flow-theme="mist-light">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Snail ERP · 流程 UI 统一 Demo（admin 全功能版）</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/element-plus@2.14.9/dist/index.css" />
+<script src="https://cdn.jsdelivr.net/npm/vue@3.5.47/dist/vue.global.prod.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/element-plus@2.14.9/dist/index.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/element-plus@2.14.9/dist/locale/zh-cn.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@element-plus/icons-vue@2.3.2/dist/index.iife.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/echarts@6.1.0/dist/echarts.min.js"></script>
+<style>
+/* ============================================================
+   Flow Design System —— 统一 UI 基准（取自 platform-frontend-approval）
+   ============================================================ */
+:root {
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --header-h: 54px; --aside-w: 224px; --tags-h: 34px; --radius: 9px; --radius-sm: 7px;
+  --line-a06: color-mix(in srgb, var(--teal) 6%, transparent);
+  --line-a075: color-mix(in srgb, var(--teal) 7.5%, transparent);
+  --line-a3: color-mix(in srgb, var(--teal) 30%, transparent);
+  --line-a36: color-mix(in srgb, var(--teal) 36%, transparent);
+  --wash-015: color-mix(in srgb, var(--teal) 1.5%, transparent);
+  --wash-02: color-mix(in srgb, var(--teal) 2%, transparent);
+  --wash-03: color-mix(in srgb, var(--teal) 3%, transparent);
+  --wash-035: color-mix(in srgb, var(--teal) 3.5%, transparent);
+  --wash-06: color-mix(in srgb, var(--teal) 6%, transparent);
+  --wash-08: color-mix(in srgb, var(--teal) 8%, transparent);
+  --teal-soft: color-mix(in srgb, var(--teal) 10%, transparent);
+  --teal-line: color-mix(in srgb, var(--teal) 28%, transparent);
+  --amber-soft: color-mix(in srgb, var(--amber) 10%, transparent);
+  --amber-line: color-mix(in srgb, var(--amber) 28%, transparent);
+  --danger-soft: color-mix(in srgb, var(--danger) 10%, transparent);
+  --danger-line: color-mix(in srgb, var(--danger) 28%, transparent);
+  --blue-soft: color-mix(in srgb, var(--blue) 10%, transparent);
+  --blue-line: color-mix(in srgb, var(--blue) 26%, transparent);
+  --violet-soft: color-mix(in srgb, var(--violet) 10%, transparent);
+  --violet-line: color-mix(in srgb, var(--violet) 26%, transparent);
+  --shade-28: rgba(3, 18, 22, .28); --shade-35: rgba(3, 18, 22, .35);
+  --shade-52: rgba(3, 18, 22, .52); --shade-60: rgba(3, 18, 22, .60);
+  --sidebar-bg: #0a302c; --sidebar-text: #c9e4df; --sidebar-muted: #7faaa3;
+  --sidebar-active: color-mix(in srgb, var(--teal) 18%, transparent);
+}
+html.light {
+  color-scheme: light;
+  --bg-0: #eef4f3; --bg-1: #f6faf9; --bg-2: #fbfdfc; --bg-3: #ffffff;
+  --panel: rgba(255, 255, 255, .92); --panel-solid: #ffffff;
+  --line: rgba(18, 58, 56, .14); --line-strong: rgba(18, 58, 56, .26);
+  --text-1: #14282a; --text-2: #3f5b58; --text-3: #64807c; --text-faint: #7f938f; --text-disabled: #9fb0ad;
+  --teal: #0da284; --amber: #c6801f; --danger: #d94f45; --blue: #2c82b5; --violet: #7d6ad6;
+  --scrim: rgba(6, 24, 26, .45);
+}
+html.dark {
+  color-scheme: dark;
+  --bg-0: #050f14; --bg-1: #071820; --bg-2: #0a1f29; --bg-3: #0d2731;
+  --panel: rgba(12, 33, 43, .86); --panel-solid: #0b202a;
+  --line: rgba(151, 199, 200, .13); --line-strong: rgba(151, 199, 200, .23);
+  --text-1: #e8f3f0; --text-2: #a9bfbc; --text-3: #7b9592; --text-faint: #6b8684; --text-disabled: #55706e;
+  --teal: #1ec9a5; --amber: #e8ad55; --danger: #ef7269; --blue: #67b6dc; --violet: #a99bf0;
+  --scrim: rgba(2, 10, 14, .72);
+}
+html[data-flow-theme='mist-light'] {
+  --bg-0: #f3f7f7; --bg-1: #f8fbfa; --bg-2: #fbfdfd; --bg-3: #ffffff;
+  --panel: rgba(255, 255, 255, .94); --panel-solid: #ffffff;
+  --line: rgba(14, 66, 58, .12); --line-strong: rgba(14, 66, 58, .24);
+  --text-1: #102c2a; --text-2: #42605c; --text-3: #6a8682;
+  --teal: #0f9f82; --sidebar-bg: #0a302c; --sidebar-text: #d5eee9;
+}
+html[data-flow-theme='cb-light'] {
+  --bg-0: #f3f6fb; --bg-1: #f8fafd; --bg-2: #fcfdff; --bg-3: #ffffff;
+  --panel: rgba(255, 255, 255, .94); --panel-solid: #ffffff;
+  --line: rgba(24, 57, 112, .13); --line-strong: rgba(24, 57, 112, .25);
+  --text-1: #10213d; --text-2: #445a7b; --text-3: #6d819f;
+  --teal: #2563c9; --sidebar-bg: #0a2140; --sidebar-text: #d9e8ff;
+}
+html[data-flow-theme='obsidian-dark'] {
+  --bg-0: #07110f; --bg-1: #0a1816; --bg-2: #0d1e1b; --bg-3: #112622;
+  --panel: rgba(11, 27, 25, .88); --panel-solid: #0b1b19;
+  --line: rgba(140, 206, 190, .13); --line-strong: rgba(140, 206, 190, .24);
+  --teal: #35d6b5; --sidebar-bg: #08211e;
+}
+html[data-flow-theme='cb-dark'] {
+  --bg-0: #060d19; --bg-1: #081426; --bg-2: #0a1728; --bg-3: #0f1f36;
+  --panel: rgba(10, 23, 40, .88); --panel-solid: #0a1728;
+  --line: rgba(138, 184, 240, .14); --line-strong: rgba(138, 184, 240, .25);
+  --teal: #7cb8ff; --sidebar-bg: #081426;
+}
+html.light, html.dark {
+  --el-color-primary: var(--teal);
+  --el-color-primary-light-3: color-mix(in srgb, var(--teal) 70%, var(--bg-3));
+  --el-color-primary-light-5: color-mix(in srgb, var(--teal) 50%, var(--bg-3));
+  --el-color-primary-light-7: color-mix(in srgb, var(--teal) 30%, var(--bg-3));
+  --el-color-primary-light-8: color-mix(in srgb, var(--teal) 20%, var(--bg-3));
+  --el-color-primary-light-9: color-mix(in srgb, var(--teal) 10%, var(--bg-3));
+  --el-color-primary-dark-2: color-mix(in srgb, var(--teal) 80%, #000000);
+  --el-color-success: var(--teal); --el-color-warning: var(--amber); --el-color-danger: var(--danger);
+  --el-color-error: var(--danger); --el-color-info: var(--text-3);
+  --el-bg-color-page: var(--bg-0); --el-bg-color: var(--panel-solid); --el-bg-color-overlay: var(--bg-3);
+  --el-text-color-primary: var(--text-1); --el-text-color-regular: var(--text-2);
+  --el-text-color-secondary: var(--text-3); --el-text-color-placeholder: var(--text-faint);
+  --el-text-color-disabled: var(--text-disabled);
+  --el-border-color: var(--line); --el-border-color-light: var(--line);
+  --el-border-color-lighter: var(--line-a075); --el-border-color-extra-light: var(--line-a06);
+  --el-fill-color: var(--wash-03); --el-fill-color-light: var(--wash-035);
+  --el-fill-color-lighter: var(--wash-02); --el-fill-color-blank: transparent;
+  --el-mask-color: var(--scrim); --el-overlay-color-lighter: var(--scrim);
+  --el-border-radius-base: 9px; --el-border-radius-small: 7px;
+  --el-font-family: var(--font-sans); --el-font-size-base: 12.5px;
+  --el-font-size-small: 11.5px; --el-component-size: 36px;
+  --el-component-size-small: 30px; --el-component-size-large: 42px;
+  --el-box-shadow-light: 0 12px 32px var(--shade-28);
+  --el-disabled-bg-color: var(--wash-03); --el-disabled-text-color: var(--text-disabled);
+}
+html.compact { --el-component-size: 30px; --el-component-size-small: 26px; }
+html.compact .el-table td.el-table__cell { padding: 5px 0 !important; }
+html.compact .el-table th.el-table__cell { padding: 6px 0 !important; }
+* { box-sizing: border-box; }
+html, body, #app { min-height: 100%; margin: 0; padding: 0; }
+body { font-family: var(--font-sans); font-size: 13.5px; line-height: 1.5; color: var(--text-1); background: var(--bg-0); -webkit-font-smoothing: antialiased; }
+a { color: inherit; text-decoration: none; }
+button, input, select, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+.muted { color: var(--text-3); }
+.cell-muted { color: var(--text-3); }
+.cell-strong { font-weight: 600; color: var(--text-1); }
+.mono { font-family: 'JetBrains Mono', ui-monospace, Consolas, monospace; font-size: 12px; }
+.ic { display: inline-flex; align-items: center; justify-content: center; }
+.header-action { cursor: pointer; }
+
+.flow-shell { min-height: 100vh; display: flex; flex-direction: column; }
+.flow-topbar {
+  height: var(--header-h); flex: none; display: flex; align-items: center; gap: 16px; padding: 0 18px;
+  background: var(--sidebar-bg); color: var(--sidebar-text); border-bottom: 1px solid rgba(255,255,255,.08);
+  box-shadow: 0 6px 24px rgba(3, 18, 22, .18); position: sticky; top: 0; z-index: 30;
+}
+.brand { display: flex; align-items: center; gap: 10px; cursor: pointer; flex: none; }
+.brand-mark {
+  width: 28px; height: 28px; border-radius: 7px; display: inline-flex; align-items: center; justify-content: center;
+  font-weight: 800; font-size: 15px; color: #041512;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--teal) 92%, #fff), var(--teal));
+  box-shadow: 0 0 18px color-mix(in srgb, var(--teal) 45%, transparent);
+}
+.brand-name { font-weight: 700; font-size: 14px; color: #f0fbf8; }
+.brand-sub { font-size: 10px; color: var(--sidebar-muted); letter-spacing: 1px; }
+.top-nav { display: flex; align-items: center; gap: 4px; height: 100%; }
+.nav-item {
+  height: 34px; padding: 0 13px; display: inline-flex; align-items: center; gap: 7px;
+  border-radius: 7px; font-size: 12.5px; color: var(--sidebar-muted); cursor: pointer;
+  border: 1px solid transparent; transition: .16s;
+}
+.nav-item:hover { color: #f2fbf9; background: rgba(255,255,255,.06); }
+.nav-item.active { color: var(--teal); background: color-mix(in srgb, var(--teal) 14%, transparent); border-color: color-mix(in srgb, var(--teal) 28%, transparent); }
+.header-tools { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+.icon-btn { width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; border-radius: 7px; cursor: pointer; color: var(--sidebar-muted); border: 1px solid transparent; }
+.icon-btn:hover { color: #f0fbf8; background: rgba(255,255,255,.08); }
+.user-chip { display: inline-flex; align-items: center; gap: 8px; padding: 4px 10px 4px 5px; border-radius: 999px; cursor: pointer; color: #e4f5f1; font-size: 12.5px; border: 1px solid rgba(255,255,255,.1); }
+.user-chip:hover { background: rgba(255,255,255,.08); }
+.avatar { width: 24px; height: 24px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--teal) 24%, transparent); color: var(--teal); font-weight: 700; font-size: 11px; }
+.flow-body { flex: 1; display: flex; min-height: calc(100vh - var(--header-h)); }
+.flow-aside { width: var(--aside-w); flex: none; background: var(--sidebar-bg); color: var(--sidebar-text); border-right: 1px solid rgba(255,255,255,.08); display: flex; flex-direction: column; transition: width .18s; overflow: hidden; }
+.flow-aside.is-collapsed { width: 56px; }
+.aside-caption { padding: 14px 16px 8px; font-size: 10px; letter-spacing: 1.2px; color: var(--sidebar-muted); white-space: nowrap; }
+.aside-menu { flex: 1; padding: 0 8px 16px; overflow-y: auto; }
+.aside-group { margin-bottom: 8px; }
+.aside-group-title { padding: 8px 10px; font-size: 11px; color: var(--sidebar-muted); letter-spacing: .4px; display: flex; align-items: center; gap: 7px; white-space: nowrap; }
+.aside-item { height: 34px; padding: 0 10px; border-radius: 6px; display: flex; align-items: center; gap: 9px; font-size: 12.5px; color: var(--sidebar-text); cursor: pointer; margin-bottom: 2px; white-space: nowrap; border-left: 2px solid transparent; }
+.aside-item:hover { background: rgba(255,255,255,.06); }
+.aside-item.active { background: var(--sidebar-active); color: #f2fffc; border-left-color: var(--teal); }
+.aside-item .count { margin-left: auto; font-size: 10px; padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--amber) 18%, transparent); color: var(--amber); }
+.flow-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.tags-view { height: var(--tags-h); flex: none; background: var(--bg-2); border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 4px; padding: 0 12px; overflow-x: auto; }
+.tag-item { padding: 3px 9px; font-size: 11.5px; border-radius: 5px; cursor: pointer; white-space: nowrap; color: var(--text-3); border: 1px solid transparent; display: inline-flex; align-items: center; gap: 5px; }
+.tag-item:hover { color: var(--text-1); background: var(--wash-06); }
+.tag-item.is-active { color: var(--teal); background: var(--teal-soft); border-color: var(--teal-line); }
+.tag-close { font-size: 10px; opacity: .65; }
+.flow-content { flex: 1; padding: 16px 18px 26px; overflow: auto; }
+.page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.eyebrow { font-size: 10px; letter-spacing: 1.3px; color: var(--teal); display: inline-flex; align-items: center; gap: 6px; margin-bottom: 3px; }
+.eyebrow::before { content: ''; width: 14px; height: 1px; background: var(--teal); }
+.page-head h1 { margin: 0; font-size: 19px; font-weight: 650; color: var(--text-1); }
+.page-head p { margin: 3px 0 0; font-size: 12px; color: var(--text-3); }
+.page-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.query-card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; margin-bottom: 12px; box-shadow: 0 2px 10px var(--wash-02); }
+.query-grid { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: flex-end; }
+.query-field { display: flex; flex-direction: column; gap: 5px; min-width: 168px; }
+.query-field label { font-size: 11.5px; color: var(--text-3); }
+.query-actions { display: flex; gap: 8px; margin-left: auto; align-items: center; }
+.table-card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 2px 10px var(--wash-02); overflow: hidden; margin-bottom: 12px; }
+.table-toolbar { padding: 12px 16px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.table-toolbar .title { font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 7px; }
+.table-toolbar .spacer { flex: 1; }
+.table-footer { padding: 10px 16px; border-top: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; }
+.el-table { --el-table-border-color: var(--line); --el-table-header-bg-color: var(--wash-035); background: transparent; }
+.el-table th.el-table__cell { background: var(--wash-035) !important; color: var(--text-3) !important; font-size: 11.5px !important; font-weight: 600 !important; border-bottom: 1px solid var(--line) !important; padding: 9px 0 !important; }
+.el-table td.el-table__cell { border-bottom: 1px solid var(--line-a06) !important; padding: 9px 0 !important; font-size: 12.5px; }
+.el-table tr { background: transparent !important; }
+.el-table tbody tr:hover > td.el-table__cell { background: var(--teal-soft) !important; }
+.el-table tbody tr:hover > td.el-table__cell:first-child { box-shadow: inset 2px 0 0 var(--teal); }
+.el-table .cell { padding: 0 12px; }
+.status-pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap; border: 1px solid transparent; }
+.status-pill .dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.status-pill.is-teal { color: var(--teal); background: var(--teal-soft); border-color: var(--teal-line); }
+.status-pill.is-amber { color: var(--amber); background: var(--amber-soft); border-color: var(--amber-line); }
+.status-pill.is-danger { color: var(--danger); background: var(--danger-soft); border-color: var(--danger-line); }
+.status-pill.is-blue { color: var(--blue); background: var(--blue-soft); border-color: var(--blue-line); }
+.status-pill.is-violet { color: var(--violet); background: var(--violet-soft); border-color: var(--violet-line); }
+.status-pill.is-muted { color: var(--text-3); background: var(--wash-06); border-color: var(--line); }
+.el-button { font-weight: 500; }
+.el-button--primary { background: var(--teal); border-color: var(--teal); color: #041512; box-shadow: 0 2px 12px color-mix(in srgb, var(--teal) 22%, transparent); }
+.el-button--primary:hover { background: color-mix(in srgb, var(--teal) 88%, #fff); border-color: color-mix(in srgb, var(--teal) 88%, #fff); color: #041512; }
+.el-button:not(.el-button--primary):not(.el-button--danger):not(.is-text):not(.is-link) { background: var(--wash-03); border-color: var(--line-strong); color: var(--text-1); }
+.el-button:not(.el-button--primary):not(.el-button--danger):not(.is-text):not(.is-link):hover { background: var(--teal-soft); border-color: var(--teal-line); color: var(--teal); }
+.el-dialog, .el-message-box, .el-drawer { background: var(--panel-solid); border: 1px solid var(--line-strong); }
+.el-dialog__title, .el-message-box__title, .el-drawer__title { color: var(--text-1); font-weight: 600; }
+.el-form-item__label { color: var(--text-2) !important; font-size: 12px !important; }
+.el-input__wrapper, .el-select__wrapper, .el-textarea__inner { background: var(--bg-2) !important; box-shadow: 0 0 0 1px var(--line) inset !important; }
+.el-input__wrapper.is-focus, .el-select__wrapper.is-focused { box-shadow: 0 0 0 1px var(--teal) inset !important; }
+.el-input__inner { color: var(--text-1) !important; }
+.el-descriptions__body { background: transparent !important; }
+.el-descriptions__label { color: var(--text-3) !important; background: var(--wash-035) !important; }
+.el-descriptions__content { color: var(--text-1) !important; background: var(--bg-2) !important; }
+
+/* 登录页 */
+.login-page { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 28px; background: radial-gradient(circle at 18% 12%, color-mix(in srgb, var(--teal) 8%, transparent), transparent 46%), var(--bg-0); position: relative; }
+.login-page::before { content: ''; position: absolute; inset: 0; pointer-events: none; opacity: .35; background-image: linear-gradient(var(--line-a06) 1px, transparent 1px), linear-gradient(90deg, var(--line-a06) 1px, transparent 1px); background-size: 44px 44px; }
+.login-lang { position: absolute; top: 22px; right: 28px; z-index: 2; }
+.login-card { position: relative; z-index: 1; width: 940px; max-width: 100%; min-height: 560px; display: grid; grid-template-columns: 1.08fr 1fr; border-radius: 14px; overflow: hidden; background: var(--panel-solid); border: 1px solid var(--line-strong); box-shadow: 0 30px 90px var(--shade-52), 0 0 0 1px var(--line-a06); }
+.login-brand { padding: 42px 40px; color: #e4f6f2; display: flex; flex-direction: column; background: radial-gradient(circle at 20% 18%, color-mix(in srgb, var(--teal) 22%, transparent), transparent 55%), linear-gradient(155deg, #0a302c, #05171a); border-right: 1px solid rgba(255,255,255,.09); }
+.login-brand .logo { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; }
+.login-brand h1 { font-size: 26px; line-height: 1.4; margin: 36px 0 12px; letter-spacing: -.4px; }
+.brand-desc { font-size: 12.5px; color: #9cc4be; line-height: 1.8; margin: 0 0 30px; }
+.brand-feats { display: flex; flex-direction: column; gap: 16px; }
+.brand-feat { display: flex; gap: 12px; align-items: flex-start; }
+.bf-ico { width: 30px; height: 30px; flex: none; border-radius: 7px; display: inline-flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--teal) 16%, transparent); border: 1px solid color-mix(in srgb, var(--teal) 30%, transparent); color: var(--teal); }
+.bf-t { font-size: 12.5px; font-weight: 600; color: #e8f8f5; }
+.bf-d { font-size: 11.5px; color: #92b9b3; margin-top: 2px; }
+.login-brand .foot { margin-top: auto; font-size: 10.5px; color: #6d9690; }
+.login-form-pane { padding: 48px 44px; display: flex; flex-direction: column; justify-content: center; }
+.login-form-pane h2 { margin: 0; font-size: 22px; font-weight: 650; }
+.login-form-pane .sub { margin: 6px 0 22px; font-size: 12px; color: var(--text-3); }
+.field-hint { font-size: 11px; color: var(--text-3); margin-top: 6px; line-height: 1.6; }
+.submit-btn { width: 100%; margin-top: 6px; height: 42px; font-size: 14px; font-weight: 600; }
+.login-foot { margin-top: 18px; text-align: center; font-size: 12px; }
+.sso-box { text-align: center; padding: 30px 10px; }
+.sso-ico { color: var(--teal); }
+.sso-t { font-size: 14px; font-weight: 600; margin-top: 10px; }
+.sso-d { font-size: 12px; color: var(--text-3); margin-top: 6px; line-height: 1.7; }
+.demo-banner { font-size: 11px; color: var(--teal); background: var(--teal-soft); border: 1px solid var(--teal-line); border-radius: 7px; padding: 7px 11px; margin-bottom: 18px; }
+
+/* 工作台与通用面板 */
+.stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 12px; }
+.stat-card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; display: flex; align-items: center; gap: 14px; position: relative; overflow: hidden; }
+.stat-card::after { content: ''; position: absolute; right: 0; top: 0; width: 3px; height: 100%; background: var(--accent, var(--teal)); }
+.stat-card .ico { width: 42px; height: 42px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--accent, var(--teal)) 12%, transparent); color: var(--accent, var(--teal)); border: 1px solid color-mix(in srgb, var(--accent, var(--teal)) 28%, transparent); }
+.stat-card .num { font-size: 26px; font-weight: 700; line-height: 1.1; }
+.stat-card .lbl { font-size: 11.5px; color: var(--text-3); margin-top: 4px; }
+.chart-grid { display: grid; grid-template-columns: 1.4fr 1fr; gap: 12px; margin-bottom: 12px; }
+.home-bottom { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.panel-head { padding: 12px 16px; border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.panel-title { font-size: 12.5px; font-weight: 600; display: inline-flex; align-items: center; gap: 7px; }
+.panel-title .el-icon { color: var(--teal); }
+.panel-body { padding: 14px 16px; }
+.panel-body--flush { padding: 0; }
+.panel-foot { padding: 10px 16px; border-top: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; }
+.panel-count { font-size: 11px; color: var(--text-3); }
+.panel-extra { display: flex; gap: 8px; align-items: center; }
+.chart-box { height: 226px; }
+.quick-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 9px; }
+.quick-item { padding: 11px 13px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg-2); display: flex; align-items: center; gap: 9px; cursor: pointer; font-size: 12.5px; transition: .16s; }
+.quick-item:hover { border-color: var(--teal-line); background: var(--teal-soft); color: var(--teal); }
+.todo-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line-a06); font-size: 12.5px; }
+.todo-row:last-child { border-bottom: 0; }
+.split-layout { display: grid; grid-template-columns: 6fr 18fr; gap: 12px; align-items: start; }
+.tree-card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.tree-toolbar { padding: 11px 12px; border-bottom: 1px solid var(--line); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.tree-body { padding: 10px; max-height: 520px; overflow: auto; }
+.tree-node { display: flex; align-items: center; gap: 7px; padding: 5px 8px; border-radius: 6px; cursor: pointer; font-size: 12.5px; }
+.tree-node:hover { background: var(--wash-06); }
+.tree-node .tree-node__icon { color: var(--teal); }
+.tree-node__badge { margin-left: auto; font-size: 10px; color: var(--text-3); padding: 0 6px; border-radius: 999px; background: var(--wash-06); }
+.section-form { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 16px; }
+.section-title { font-size: 12.5px; font-weight: 600; margin-bottom: 12px; display: flex; align-items: center; gap: 7px; }
+.section-title::before { content: ''; width: 3px; height: 13px; border-radius: 2px; background: var(--teal); }
+.form-hint { font-size: 11px; color: var(--text-3); margin-top: 6px; line-height: 1.6; }
+.sub-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 12px; flex-wrap: wrap; }
+.sub-tab { padding: 8px 14px; font-size: 12.5px; color: var(--text-3); cursor: pointer; border-bottom: 2px solid transparent; }
+.sub-tab:hover { color: var(--text-1); }
+.sub-tab.active { color: var(--teal); border-bottom-color: var(--teal); font-weight: 600; }
+.cell-link { color: var(--teal); cursor: pointer; font-weight: 500; }
+.cell-link:hover { text-decoration: underline; }
+.sub { margin-top: 3px; color: var(--text-3); font-size: 11px; }
+.menu-search-item { padding: 9px 12px; font-size: 12.5px; border-radius: 6px; cursor: pointer; display: flex; justify-content: space-between; }
+.menu-search-item:hover { background: var(--teal-soft); color: var(--teal); }
+.notify-empty { padding: 10px 16px; font-size: 12px; color: var(--text-3); }
+.temp-password { margin-top: 8px; padding: 12px 16px; border: 1px solid var(--teal-line); border-radius: 8px; background: var(--teal-soft); font-family: ui-monospace, Consolas, monospace; font-size: 18px; font-weight: 600; letter-spacing: .5px; word-break: break-all; user-select: all; color: var(--teal); }
+.theme-card { border: 1px solid var(--line); border-radius: 7px; padding: 10px; cursor: pointer; background: var(--bg-2); }
+.theme-card:hover { border-color: var(--teal-line); }
+.theme-card.is-active { border-color: var(--teal); box-shadow: 0 0 0 1px var(--teal); }
+.token-swatch { height: 38px; border-radius: 5px; }
+.color-dot { width: 24px; height: 24px; border-radius: 50%; cursor: pointer; border: 2px solid transparent; display: inline-block; }
+.color-dot.is-active { border-color: var(--teal); box-shadow: 0 0 0 3px var(--teal-soft); }
+.simple-node { display: grid; grid-template-columns: 1fr 1.2fr 1fr 1fr auto; gap: 8px; margin: 10px 0; }
+.xml-view { max-height: 320px; overflow: auto; padding: 12px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg-2); font-size: 11.5px; white-space: pre-wrap; word-break: break-all; }
+.config-form { max-width: 620px; }
+@media (max-width: 1080px) {
+  .stat-grid { grid-template-columns: repeat(2, 1fr); }
+  .chart-grid, .home-bottom, .split-layout { grid-template-columns: 1fr; }
+  .top-nav .nav-item span { display: none; }
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <!-- ==================== 登录 ==================== -->
+  <div v-if="!logged && !forceChangePwd" class="login-page">
+    <div class="login-lang">
+      <el-dropdown trigger="click" @command="switchLang">
+        <span style="color:var(--text-1);cursor:pointer;font-size:12.5px;">{{ locale === 'en-US' ? 'EN' : '中文' }}</span>
+        <template #dropdown><el-dropdown-menu>
+          <el-dropdown-item command="zh-CN">中文</el-dropdown-item>
+          <el-dropdown-item command="en-US">English</el-dropdown-item>
+        </el-dropdown-menu></template>
+      </el-dropdown>
+    </div>
+    <div class="login-card">
+      <div class="login-brand">
+        <div class="logo"><span class="brand-mark">S</span> Snail Platform ERP</div>
+        <h1>让供应链的每一步<br/>都被组织与权限可靠承载</h1>
+        <p class="brand-desc">组织人事、身份权限、审批与编号规则的一体化平台管理端。多租户隔离、细粒度权限点、SSO 单点登录开箱即用。</p>
+        <div class="brand-feats">
+          <div class="brand-feat" v-for="f in loginFeats" :key="f.t">
+            <span class="bf-ico"><el-icon :size="16"><component :is="f.icon"></component></el-icon></span>
+            <div><div class="bf-t">{{ f.t }}</div><div class="bf-d">{{ f.d }}</div></div>
+          </div>
+        </div>
+        <div class="foot">© 2026 Snail Platform · Snail Platform ERP</div>
+      </div>
+      <div class="login-form-pane">
+        <div class="demo-banner">流程 UI 统一 Demo · 保留 admin 全量页面功能与字段，仅替换视觉皮肤</div>
+        <h2>欢迎回来</h2>
+        <p class="sub">登录蜗牛平台 ERP，开始今天的工作</p>
+        <div style="margin-bottom:14px;">
+          <div style="margin-bottom:6px;font-size:12px;color:var(--text-2);">租户编码</div>
+          <el-input v-model="loginForm.tenantCode" placeholder="多租户环境请输入租户编码" clearable></el-input>
+        </div>
+        <el-tabs v-model="loginTab">
+          <el-tab-pane label="账号密码" name="password">
+            <div style="margin-bottom:12px;"><div style="margin-bottom:6px;font-size:12px;color:var(--text-2);">用户名</div><el-input v-model="loginForm.username" placeholder="用户名 / 工号" clearable></el-input></div>
+            <div style="margin-bottom:12px;"><div style="margin-bottom:6px;font-size:12px;color:var(--text-2);">密码</div><el-input v-model="loginForm.password" type="password" placeholder="请输入密码" show-password @keyup.enter="doLogin"></el-input></div>
+            <el-checkbox v-model="remember">记住用户名</el-checkbox>
+            <el-button class="submit-btn" type="primary" @click="doLogin">登 录</el-button>
+          </el-tab-pane>
+          <el-tab-pane label="SSO 登录" name="sso">
+            <div class="sso-box">
+              <el-icon class="sso-ico" :size="40"><Key></Key></el-icon>
+              <div class="sso-t">Keycloak 单点登录</div>
+              <div class="sso-d">跳转至统一身份认证平台完成登录，认证成功后将自动返回本系统。</div>
+              <el-button type="primary" style="margin-top:18px;" @click="doLogin">前往统一认证</el-button>
+            </div>
+          </el-tab-pane>
+        </el-tabs>
+        <div class="login-foot"><el-link type="primary" :underline="false" @click="forgotTip">忘记密码？</el-link></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 强改密 ==================== -->
+  <div v-else-if="forceChangePwd" class="login-page">
+    <div class="login-card" style="width:520px;min-height:auto;grid-template-columns:1fr;">
+      <div class="login-form-pane" style="padding:42px;">
+        <div class="logo" style="display:flex;align-items:center;gap:10px;font-size:17px;font-weight:700;margin-bottom:24px;"><span class="brand-mark">S</span> Snail Platform ERP</div>
+        <h2>首次登录，请修改密码</h2>
+        <el-alert title="首次登录或密码已由管理员重置，为保障账号安全请设置新密码。" type="warning" show-icon :closable="false" style="margin:14px 0 18px;"></el-alert>
+        <div style="margin-bottom:12px;"><div style="margin-bottom:6px;font-size:12px;color:var(--text-2);">当前密码</div><el-input v-model="pwdForm.current" type="password" show-password></el-input></div>
+        <div style="margin-bottom:12px;"><div style="margin-bottom:6px;font-size:12px;color:var(--text-2);">新密码</div><el-input v-model="pwdForm.next" type="password" show-password></el-input></div>
+        <div style="margin-bottom:12px;"><div style="margin-bottom:6px;font-size:12px;color:var(--text-2);">确认新密码</div><el-input v-model="pwdForm.confirm" type="password" show-password></el-input></div>
+        <div class="field-hint" style="margin-bottom:16px;">长度 ≥ 10 位，须包含大小写字母、数字与特殊字符，且不与最近 5 次历史密码重复。</div>
+        <el-button class="submit-btn" type="primary" @click="submitChangePwd">确认修改</el-button>
+        <el-button link type="primary" style="margin-top:10px;" @click="forceChangePwd=false; logged=false;">退出登录</el-button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 主布局 ==================== -->
+  <div v-else class="flow-shell">
+    <header class="flow-topbar">
+      <div class="brand" @click="go('home')">
+        <span class="brand-mark">S</span>
+        <div><div class="brand-name">Snail ERP</div><div class="brand-sub">PLATFORM CONSOLE</div></div>
+      </div>
+      <nav class="top-nav">
+        <div v-for="d in domains" :key="d.key" class="nav-item" :class="{ active: domain === d.key }" @click="switchDomain(d.key)">
+          <el-icon :size="14"><component :is="d.icon"></component></el-icon><span>{{ d.label }}</span>
+        </div>
+      </nav>
+      <div class="header-tools">
+        <span class="icon-btn" title="主题设置" @click="themeDrawer = true"><el-icon :size="16"><Setting></Setting></el-icon></span>
+        <span class="icon-btn" title="菜单搜索" @click="searchVisible = true"><el-icon :size="16"><Search></Search></el-icon></span>
+        <span class="icon-btn" title="刷新当前页" @click="refreshView"><el-icon :size="16"><Refresh></Refresh></el-icon></span>
+        <el-dropdown trigger="click">
+          <span class="icon-btn" title="通知"><el-icon :size="16"><Bell></Bell></el-icon></span>
+          <template #dropdown><el-dropdown-menu><div class="notify-empty">暂无新通知</div></el-dropdown-menu></template>
+        </el-dropdown>
+        <span class="icon-btn" title="全屏" @click="toggleFullscreen"><el-icon :size="16"><FullScreen></FullScreen></el-icon></span>
+        <el-dropdown trigger="click" @command="switchLang">
+          <span class="user-chip lang-chip">{{ locale === 'en-US' ? 'EN' : '中文' }}</span>
+          <template #dropdown><el-dropdown-menu>
+            <el-dropdown-item command="zh-CN">中文</el-dropdown-item>
+            <el-dropdown-item command="en-US">English</el-dropdown-item>
+          </el-dropdown-menu></template>
+        </el-dropdown>
+        <el-dropdown trigger="click" @command="onUserCmd">
+          <span class="user-chip"><span class="avatar">A</span><span>{{ displayName }}</span></span>
+          <template #dropdown><el-dropdown-menu>
+            <el-dropdown-item command="changePwd"><el-icon><Lock></Lock></el-icon>修改密码</el-dropdown-item>
+            <el-dropdown-item command="logout"><el-icon><SwitchButton></SwitchButton></el-icon>退出登录</el-dropdown-item>
+          </el-dropdown-menu></template>
+        </el-dropdown>
+      </div>
+    </header>
+
+    <div class="flow-body">
+      <aside class="flow-aside" :class="{ 'is-collapsed': collapsed }">
+        <div class="aside-caption">{{ currentDomainLabel }}</div>
+        <div class="aside-menu">
+          <div v-for="g in sideMenus" :key="g.title" class="aside-group">
+            <div class="aside-group-title" v-if="g.title"><el-icon :size="13"><component :is="g.icon || 'Grid'"></component></el-icon><span v-if="!collapsed">{{ g.title }}</span></div>
+            <div v-for="m in g.items" :key="m.key" class="aside-item" :class="{ active: page === m.key }" :title="m.label" @click="go(m.key)">
+              <el-icon :size="14"><component :is="m.icon"></component></el-icon>
+              <span v-if="!collapsed">{{ m.label }}</span>
+              <span v-if="!collapsed && m.count" class="count">{{ m.count }}</span>
+            </div>
+          </div>
+        </div>
+        <div style="padding:10px;border-top:1px solid rgba(255,255,255,.08);">
+          <div class="aside-item" style="margin:0;" @click="collapsed = !collapsed">
+            <el-icon :size="14"><component :is="collapsed ? 'Expand' : 'Fold'"></component></el-icon>
+            <span v-if="!collapsed">折叠 / 展开侧边栏</span>
+          </div>
+        </div>
+      </aside>
+
+      <div class="flow-main">
+        <div class="tags-view">
+          <div v-for="tag in visited" :key="tag.key" class="tag-item" :class="{ 'is-active': page === tag.key }" @click="go(tag.key)">
+            {{ tag.label }}
+            <el-icon v-if="tag.key !== 'home'" class="tag-close" @click.stop="closeTag(tag.key)"><Close></Close></el-icon>
+          </div>
+        </div>
+        <main class="flow-content" :key="viewKey">
+
+          <!-- ========== 工作台 ========== -->
+          <div v-if="page === 'home'">
+            <div class="page-head">
+              <div><div class="eyebrow">WORKSPACE</div><h1>工作台</h1><p>你好，{{ displayName }} · 欢迎回到工作台</p></div>
+              <div class="page-actions"><el-button type="primary" @click="go('approvalTodo')">处理待办</el-button></div>
+            </div>
+            <div class="stat-grid">
+              <div v-for="s in stats" :key="s.key" class="stat-card" :style="{ '--accent': s.color }">
+                <span class="ico"><el-icon :size="20"><component :is="s.icon"></component></el-icon></span>
+                <div><div class="num">{{ s.num }}</div><div class="lbl">{{ s.label }}</div></div>
+              </div>
+            </div>
+            <div class="chart-grid">
+              <div class="panel">
+                <div class="panel-head"><span class="panel-title"><el-icon><DataAnalysis></DataAnalysis></el-icon>编制趋势</span></div>
+                <div class="panel-body"><div ref="areaChart" class="chart-box"></div></div>
+              </div>
+              <div class="panel">
+                <div class="panel-head"><span class="panel-title"><el-icon><OfficeBuilding></OfficeBuilding></el-icon>组织人数分布</span></div>
+                <div class="panel-body"><div ref="donutChart" class="chart-box"></div></div>
+              </div>
+            </div>
+            <div class="home-bottom">
+              <div class="panel">
+                <div class="panel-head"><span class="panel-title"><el-icon><Plus></Plus></el-icon>常用入口</span></div>
+                <div class="panel-body"><div class="quick-grid">
+                  <div v-for="q in quickLinks" :key="q.key" class="quick-item" @click="go(q.key)">
+                    <el-icon :size="16"><component :is="q.icon"></component></el-icon><span>{{ q.label }}</span>
+                  </div>
+                </div></div>
+              </div>
+              <div class="panel">
+                <div class="panel-head"><span class="panel-title"><el-icon><User></User></el-icon>待我处理</span><span class="panel-count">{{ displayName }}</span></div>
+                <div class="panel-body">
+                  <div class="todo-row"><span class="status-pill is-amber"><i class="dot"></i>试用</span><span style="flex:1;">欢迎回到工作台</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ========== 组织管理（对齐 OrgView） ========== -->
+          <div v-else-if="page === 'hrm-org'">
+            <div class="page-head">
+              <div><div class="eyebrow">ORGANIZATION</div><h1>组织管理</h1><p>组织架构树、详情与启停</p></div>
+            </div>
+            <div class="split-layout">
+              <div class="tree-card">
+                <div class="panel-head">
+                  <span class="panel-title"><el-icon><OfficeBuilding></OfficeBuilding></el-icon>组织架构</span>
+                  <el-icon class="header-action" title="新建根组织" @click="openOrgDialog(null, 'create')"><Plus></Plus></el-icon>
+                </div>
+                <div class="tree-body">
+                  <el-input v-model="orgFilter" placeholder="输入名称过滤" :prefix-icon="Search" clearable size="small" style="margin-bottom:10px;"></el-input>
+                  <el-tree :data="orgTreeData" :props="{ children:'children', label:'displayName' }" node-key="id"
+                           :default-expanded-keys="['O1','O2','O5']" :expand-on-click-node="false" highlight-current
+                           @node-click="n => currentOrgId = n.id">
+                    <template #default="{ data }">
+                      <div class="tree-node">
+                        <el-icon class="tree-node__icon"><component :is="data.children && data.children.length ? 'Folder' : 'FolderOpened'"></component></el-icon>
+                        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ data.displayName }}</span>
+                        <span v-if="data.children && data.children.length" class="tree-node__badge">{{ data.children.length }}</span>
+                      </div>
+                    </template>
+                  </el-tree>
+                  <div style="display:flex;gap:8px;margin-top:12px;">
+                    <el-button size="small" style="flex:1;" @click="orgTreeRef && orgTreeRef.expandAll && orgTreeRef.expandAll()">展开全部</el-button>
+                    <el-button size="small" style="flex:1;" @click="orgTreeRef && orgTreeRef.collapseAll && orgTreeRef.collapseAll()">收起全部</el-button>
+                  </div>
+                </div>
+              </div>
+              <div>
+                <div class="table-card">
+                  <div class="panel-head">
+                    <span class="panel-title"><el-icon><OfficeBuilding></OfficeBuilding></el-icon>{{ currentOrg ? currentOrg.displayName : '组织架构' }}</span>
+                    <span v-if="currentOrg" class="status-pill" :class="currentOrg.status === 'ENABLED' ? 'is-teal' : 'is-muted'"><i class="dot"></i>{{ currentOrg.status === 'ENABLED' ? '启用' : '停用' }}</span>
+                    <div class="panel-extra">
+                      <el-button size="small" :icon="Plus" @click="openOrgDialog(currentOrg, 'create')">新建子组织</el-button>
+                      <el-button v-if="currentOrg" size="small" @click="openOrgDialog(currentOrg, 'edit')">编辑</el-button>
+                      <el-button v-if="currentOrg" size="small" @click="toggleOrgStatus(currentOrg)">{{ currentOrg.status === 'ENABLED' ? '停用' : '启用' }}</el-button>
+                    </div>
+                  </div>
+                  <div class="panel-body" v-if="currentOrg">
+                    <el-descriptions :column="3" border size="small">
+                      <el-descriptions-item label="编码">{{ currentOrg.code }}</el-descriptions-item>
+                      <el-descriptions-item label="组织类型">{{ currentOrg.orgType }}</el-descriptions-item>
+                      <el-descriptions-item label="排序">{{ currentOrg.sortOrder }}</el-descriptions-item>
+                      <el-descriptions-item label="上级组织">{{ orgNameOf(currentOrg.parentId) }}</el-descriptions-item>
+                      <el-descriptions-item label="状态">{{ currentOrg.status === 'ENABLED' ? '启用' : '停用' }}</el-descriptions-item>
+                      <el-descriptions-item label="version">{{ currentOrg.version }}</el-descriptions-item>
+                    </el-descriptions>
+                  </div>
+                  <div class="panel-body" v-else><el-empty description="请选择左侧组织节点查看详情" :image-size="80"></el-empty></div>
+                </div>
+                <div class="table-card">
+                  <div class="panel-head"><span class="panel-title"><el-icon><Folder></Folder></el-icon>新建子组织</span><span class="panel-count">{{ currentOrg ? currentOrg.children.length : 0 }}</span></div>
+                  <el-table :data="currentOrg ? currentOrg.children : []" style="width:100%;">
+                    <el-table-column prop="code" label="编码" min-width="140"></el-table-column>
+                    <el-table-column prop="displayName" label="组织名称" min-width="160"></el-table-column>
+                    <el-table-column prop="orgType" label="组织类型" width="110"></el-table-column>
+                    <el-table-column prop="sortOrder" label="排序" width="80" align="center"></el-table-column>
+                    <el-table-column label="状态" width="100"><template #default="s"><span class="status-pill" :class="s.row.status === 'ENABLED' ? 'is-teal' : 'is-muted'"><i class="dot"></i>{{ s.row.status === 'ENABLED' ? '启用' : '停用' }}</span></template></el-table-column>
+                    <el-table-column label="操作" width="200" fixed="right"><template #default="s">
+                      <el-button link type="primary" @click="openOrgDialog(s.row, 'edit')">编辑</el-button>
+                      <el-button link type="primary" @click="openOrgDialog(s.row, 'create')">新增</el-button>
+                      <el-button link :type="s.row.status === 'ENABLED' ? 'warning' : 'success'" @click="toggleOrgStatus(s.row)">{{ s.row.status === 'ENABLED' ? '停用' : '启用' }}</el-button>
+                    </template></el-table-column>
+                  </el-table>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ========== 员工管理（对齐 EmployeeView） ========== -->
+          <div v-else-if="page === 'hrm-employee'">
+            <div class="page-head">
+              <div><div class="eyebrow">EMPLOYEE</div><h1>员工管理</h1><p>员工台账、录入与姓名维护</p></div>
+              <div class="page-actions"><el-button type="primary" :icon="Plus" @click="openOnboard">录入员工</el-button></div>
+            </div>
+            <div class="query-card">
+              <div class="query-grid">
+                <div class="query-field"><label>关键字</label><el-input v-model="empQuery.keyword" placeholder="工号 / 姓名" :prefix-icon="Search" clearable @keyup.enter="searchEmp"></el-input></div>
+                <div class="query-field"><label>所属组织</label><el-tree-select v-model="empQuery.orgId" :data="orgTreeData" :props="{ children:'children', label:'displayName', value:'id' }" node-key="id" placeholder="选择组织" check-strictly clearable style="width:100%;"></el-tree-select></div>
+                <div class="query-field"><label>截止日期</label><el-date-picker v-model="empQuery.asOf" type="date" value-format="YYYY-MM-DD" clearable style="width:100%;"></el-date-picker></div>
+                <div class="query-actions"><el-button type="primary" @click="searchEmp">查询</el-button><el-button @click="resetEmpQuery">重置</el-button></div>
+              </div>
+            </div>
+            <div class="table-card">
+              <div class="panel-head">
+                <span class="panel-title"><el-icon><User></User></el-icon>员工管理</span><span class="panel-count">{{ filteredEmployees.length }}</span>
+              </div>
+              <el-table :data="pagedEmployees" style="width:100%;">
+                <el-table-column prop="employeeNo" label="工号" min-width="110"><template #default="s"><span class="cell-strong">{{ s.row.employeeNo }}</span></template></el-table-column>
+                <el-table-column prop="name" label="姓名" min-width="110"></el-table-column>
+                <el-table-column prop="orgName" label="所属组织" min-width="140"></el-table-column>
+                <el-table-column prop="positionName" label="岗位" min-width="120"></el-table-column>
+                <el-table-column label="雇佣状态" width="110"><template #default="s"><span class="status-pill" :class="empStatusCls(s.row.employmentStatus)"><i class="dot"></i>{{ empStatusLabel(s.row.employmentStatus) }}</span></template></el-table-column>
+                <el-table-column prop="validFrom" label="生效日" width="110"></el-table-column>
+                <el-table-column label="操作" width="90" fixed="right"><template #default="s"><el-button link type="primary" @click="openEmpEdit(s.row)">编辑</el-button></template></el-table-column>
+              </el-table>
+              <div class="panel-foot"><span class="panel-count">共 {{ filteredEmployees.length }} 条</span>
+                <el-pagination small layout="total, sizes, prev, pager, next, jumper" :total="filteredEmployees.length" v-model:current-page="empPage" v-model:page-size="empSize" :page-sizes="[10,20,50]"></el-pagination>
+              </div>
+            </div>
+          </div>
+
+          <!-- ========== 角色权限（对齐 RoleView） ========== -->
+          <div v-else-if="page === 'iam-role'">
+            <div class="page-head">
+              <div><div class="eyebrow">IDENTITY & ACCESS</div><h1>角色权限</h1><p>角色维护与权限点授权（全量覆盖语义）</p></div>
+              <div class="page-actions"><el-button type="primary" :icon="Plus" @click="openRoleDialog(null)">新增</el-button></div>
+            </div>
+            <div class="table-card">
+              <div class="panel-head"><span class="panel-title"><el-icon><Stamp></Stamp></el-icon>角色权限</span><span class="panel-count">{{ roles.length }}</span></div>
+              <el-table :data="roles" style="width:100%;">
+                <el-table-column prop="code" label="角色编码" min-width="160"><template #default="s"><span class="cell-strong">{{ s.row.code }}</span></template></el-table-column>
+                <el-table-column prop="name" label="角色名称" min-width="160"></el-table-column>
+                <el-table-column prop="dataScopeDefault" label="数据权限" width="140"></el-table-column>
+                <el-table-column label="状态" width="100"><template #default="s"><span class="status-pill" :class="s.row.status === 'ENABLED' ? 'is-teal' : 'is-muted'"><i class="dot"></i>{{ s.row.status === 'ENABLED' ? '启用' : '停用' }}</span></template></el-table-column>
+                <el-table-column prop="version" label="版本" width="80" align="center"></el-table-column>
+                <el-table-column label="操作" width="230" fixed="right"><template #default="s">
+                  <el-button link type="primary" @click="openPermDialog(s.row)">配置权限</el-button>
+                  <el-button link type="primary" @click="openRoleDialog(s.row)">编辑</el-button>
+                </template></el-table-column>
+              </el-table>
+            </div>
+          </div>
+
+          <!-- ========== 账号管理（对齐 AccountView） ========== -->
+          <div v-else-if="page === 'iam-account'">
+            <div class="page-head">
+              <div><div class="eyebrow">IDENTITY & ACCESS</div><h1>账号管理</h1><p>账号启停、解锁与管理员重置密码</p></div>
+            </div>
+            <div class="query-card">
+              <div class="query-grid">
+                <div class="query-field"><label>关键字</label><el-input v-model="accQuery.keyword" placeholder="账号 / 显示名 / 工号" :prefix-icon="Search" clearable @keyup.enter="searchAcc"></el-input></div>
+                <div class="query-field"><label>状态</label><el-select v-model="accQuery.status" clearable style="width:100%;"><el-option v-for="(v,k) in accStatusMap" :key="k" :label="v.label" :value="k"></el-option></el-select></div>
+                <div class="query-field"><label>账号类型</label><el-select v-model="accQuery.accountType" clearable style="width:100%;"><el-option label="本地" value="LOCAL"></el-option><el-option label="外部" value="EXTERNAL"></el-option></el-select></div>
+                <div class="query-actions"><el-button type="primary" @click="searchAcc">查询</el-button><el-button @click="resetAccQuery">重置</el-button></div>
+              </div>
+            </div>
+            <div class="table-card">
+              <div class="panel-head"><span class="panel-title"><el-icon><Key></Key></el-icon>账号管理</span><span class="panel-count">{{ filteredAccounts.length }}</span></div>
+              <el-table :data="filteredAccounts" style="width:100%;">
+                <el-table-column prop="username" label="账号" min-width="130"><template #default="s"><span class="cell-strong">{{ s.row.username }}</span></template></el-table-column>
+                <el-table-column prop="displayName" label="显示名" min-width="120"></el-table-column>
+                <el-table-column label="账号类型" width="90"><template #default="s"><span class="cell-muted">{{ s.row.accountType === 'LOCAL' ? '本地' : '外部' }}</span></template></el-table-column>
+                <el-table-column label="状态" width="110"><template #default="s"><span class="status-pill" :class="accStatusMap[s.row.status].cls"><i class="dot"></i>{{ accStatusMap[s.row.status].label }}</span></template></el-table-column>
+                <el-table-column prop="employeeNo" label="关联工号" width="110"></el-table-column>
+                <el-table-column prop="email" label="邮箱" min-width="170" class-name="cell-muted"></el-table-column>
+                <el-table-column label="操作" width="260" fixed="right"><template #default="s"><span class="row-actions">
+                  <el-button v-if="s.row.status === 'ACTIVE'" link type="warning" @click="setAccountStatus(s.row, 'disable')">停用</el-button>
+                  <el-button v-if="s.row.status === 'DISABLED'" link type="success" @click="setAccountStatus(s.row, 'enable')">启用</el-button>
+                  <el-button v-if="s.row.status === 'LOCKED'" link type="primary" @click="setAccountStatus(s.row, 'unlock')">解锁</el-button>
+                  <el-button link type="primary" @click="resetPassword(s.row)">重置密码</el-button>
+                </span></template></el-table-column>
+              </el-table>
+              <div class="panel-foot"><span class="panel-count">共 {{ filteredAccounts.length }} 条</span>
+                <el-pagination small layout="total, sizes, prev, pager, next, jumper" :total="filteredAccounts.length"></el-pagination>
+              </div>
+            </div>
+          </div>
+
+          <!-- ========== 审批中心 ========== -->
+          <div v-else-if="page.startsWith('approval')">
+            <div class="page-head">
+              <div><div class="eyebrow">APPROVAL CENTER</div><h1>{{ pageTitle }}</h1><p>{{ pageDesc }}</p></div>
+              <div class="page-actions">
+                <template v-if="page === 'approvalTodo'">
+                  <el-button v-if="selectedTasks.length" plain @click="batchTask('approve')">批量通过</el-button>
+                  <el-button v-if="selectedTasks.length" type="danger" plain @click="batchTask('reject')">批量驳回</el-button>
+                </template>
+                <el-button v-if="page === 'approvalStarted'" type="primary" @click="startDialog.visible = true">发起审批</el-button>
+                <el-button v-if="page === 'approvalCc' || page === 'approvalNotifications'" plain @click="readAllNotify">全部已读</el-button>
+                <template v-if="page === 'approvalModels'">
+                  <el-button @click="importModelDialog.visible = true">导入模型</el-button>
+                  <el-button type="primary" @click="createModelDialog.visible = true">新建流程</el-button>
+                </template>
+              </div>
+            </div>
+            <div class="sub-tabs">
+              <div v-for="t in approvalTabs" :key="t.key" class="sub-tab" :class="{ active: page === t.key }" @click="go(t.key)">
+                {{ t.label }}<span v-if="t.count" class="status-pill is-amber" style="margin-left:6px;">{{ t.count }}</span>
+              </div>
+            </div>
+
+            <!-- 待办 / 已办 -->
+            <div v-if="page === 'approvalTodo' || page === 'approvalDone'" class="table-card">
+              <div class="table-toolbar">
+                <el-input v-model="taskQuery.keyword" placeholder="搜索流程标题 / 任务名称" clearable style="max-width:320px;" @keyup.enter="taskQuery.page = 1"></el-input>
+                <el-button type="primary" @click="taskQuery.page = 1">查询</el-button>
+                <span class="spacer"></span><span class="panel-count">{{ filteredTodoTasks.length }} 条</span>
+              </div>
+              <el-table :data="pagedTodoTasks" row-key="id" @selection-change="v => selectedTasks = v">
+                <el-table-column v-if="page === 'approvalTodo'" type="selection" width="46"></el-table-column>
+                <el-table-column label="审批单据" min-width="220"><template #default="s">
+                  <el-link type="primary" :underline="false" @click="openInstanceDetail(s.row)">{{ s.row.businessTitle || ('实例 #' + s.row.instanceId) }}</el-link>
+                  <div class="sub">{{ s.row.businessType }} / {{ s.row.businessKey }}</div>
+                </template></el-table-column>
+                <el-table-column :label="page === 'approvalTodo' ? '当前任务' : '办理动作'" min-width="130"><template #default="s">{{ page === 'approvalTodo' ? s.row.taskName : actionLabels[s.row.action] || s.row.action }}</template></el-table-column>
+                <el-table-column label="发起人" width="120"><template #default="s">{{ s.row.startUserName || '—' }}</template></el-table-column>
+                <el-table-column v-if="page !== 'approvalTodo'" label="办理意见" min-width="160"><template #default="s">{{ s.row.comment || '—' }}</template></el-table-column>
+                <el-table-column label="时间" width="180"><template #default="s">{{ page === 'approvalTodo' ? s.row.createTime : s.row.occurrenceTime }}</template></el-table-column>
+                <el-table-column v-if="page === 'approvalTodo'" label="操作" fixed="right" width="330"><template #default="s">
+                  <el-button link type="primary" @click="openHandleDialog(s.row, 'approve')">通过</el-button>
+                  <el-button link type="danger" @click="openHandleDialog(s.row, 'reject')">驳回</el-button>
+                  <el-button link type="primary" @click="openHandleDialog(s.row, 'transfer')">转办</el-button>
+                  <el-button link type="primary" @click="openHandleDialog(s.row, 'addSign')">加签</el-button>
+                  <el-button link @click="openInstanceDetail(s.row)">详情</el-button>
+                </template></el-table-column>
+              </el-table>
+              <div class="panel-foot"><span class="panel-count">共 {{ filteredTodoTasks.length }} 条</span><el-pagination small layout="total, prev, pager, next" :total="filteredTodoTasks.length" v-model:current-page="taskQuery.page" :page-size="20"></el-pagination></div>
+            </div>
+
+            <!-- 我发起的 -->
+            <div v-else-if="page === 'approvalStarted'" class="table-card">
+              <div class="table-toolbar">
+                <el-select v-model="startedQuery.status" clearable placeholder="全部状态" style="width:160px;"><el-option label="运行中" value="RUNNING"></el-option><el-option label="已通过" value="APPROVED"></el-option><el-option label="已驳回" value="REJECTED"></el-option><el-option label="已撤回" value="WITHDRAWN"></el-option></el-select>
+              </div>
+              <el-table :data="filteredStarted" style="width:100%;">
+                <el-table-column label="审批单据" min-width="240"><template #default="s">
+                  <el-link type="primary" :underline="false" @click="openInstanceDetail(s.row)">{{ s.row.businessTitle }}</el-link>
+                  <div class="sub">{{ s.row.businessType }} / {{ s.row.businessKey }}</div>
+                </template></el-table-column>
+                <el-table-column prop="modelKey" label="流程编码" min-width="140"></el-table-column>
+                <el-table-column label="状态" width="110"><template #default="s"><span class="status-pill" :class="s.row.status === 'APPROVED' ? 'is-teal' : s.row.status === 'RUNNING' ? 'is-blue' : 'is-muted'"><i class="dot"></i>{{ startedStatusLabel(s.row.status) }}</span></template></el-table-column>
+                <el-table-column prop="startTime" label="发起时间" width="180"></el-table-column>
+                <el-table-column label="结束时间" width="180"><template #default="s">{{ s.row.endTime || '—' }}</template></el-table-column>
+                <el-table-column label="操作" fixed="right" width="190"><template #default="s">
+                  <el-button link type="primary" @click="openInstanceDetail(s.row)">详情</el-button>
+                  <el-button v-if="s.row.status === 'RUNNING'" link type="warning" @click="remindInstance(s.row)">催办</el-button>
+                  <el-button v-if="s.row.status === 'RUNNING'" link type="danger" @click="withdrawInstance(s.row)">撤回</el-button>
+                </template></el-table-column>
+              </el-table>
+            </div>
+
+            <!-- 抄送我的 -->
+            <div v-else-if="page === 'approvalCc'" class="table-card">
+              <div class="table-toolbar"><el-switch v-model="ccUnreadOnly" active-text="只看未读"></el-switch></div>
+              <el-table :data="filteredCc" style="width:100%;">
+                <el-table-column label="审批单据" min-width="260"><template #default="s">
+                  <el-link type="primary" :underline="false" @click="s.row.read = true; openInstanceDetail(s.row)">{{ s.row.businessTitle }}</el-link>
+                  <div class="sub">{{ s.row.businessType }} {{ s.row.businessKey }}</div>
+                </template></el-table-column>
+                <el-table-column prop="nodeName" label="节点" min-width="140"></el-table-column>
+                <el-table-column prop="senderName" label="发送人" width="130"></el-table-column>
+                <el-table-column label="状态" width="100"><template #default="s"><span class="status-pill" :class="s.row.read ? 'is-muted' : 'is-blue'"><i class="dot"></i>{{ s.row.read ? '已读' : '未读' }}</span></template></el-table-column>
+                <el-table-column prop="createdAt" label="抄送时间" width="180"></el-table-column>
+              </el-table>
+            </div>
+
+            <!-- 消息通知 -->
+            <div v-else-if="page === 'approvalNotifications'" class="table-card">
+              <div class="table-toolbar"><el-switch v-model="notifyUnreadOnly" active-text="只看未读"></el-switch></div>
+              <el-table :data="filteredNotifications" style="width:100%;">
+                <el-table-column label="标题" min-width="260"><template #default="s">
+                  <el-badge :is-dot="!s.row.read"><el-link type="primary" :underline="false" @click="s.row.read = true">{{ s.row.title }}</el-link></el-badge>
+                  <div class="sub">{{ s.row.content }}</div>
+                </template></el-table-column>
+                <el-table-column prop="type" label="类型" width="120"></el-table-column>
+                <el-table-column prop="channel" label="渠道" width="100"></el-table-column>
+                <el-table-column label="状态" width="90"><template #default="s"><span class="status-pill" :class="s.row.read ? 'is-muted' : 'is-blue'"><i class="dot"></i>{{ s.row.read ? '已读' : '未读' }}</span></template></el-table-column>
+                <el-table-column prop="createdAt" label="发送时间" width="180"></el-table-column>
+              </el-table>
+            </div>
+
+            <!-- 流程模型 -->
+            <div v-else-if="page === 'approvalModels'">
+              <div class="query-card"><div class="query-grid">
+                <div class="query-field"><label>关键字</label><el-input v-model="modelQuery.keyword" placeholder="搜索流程编码 / 名称" :prefix-icon="Search" clearable></el-input></div>
+                <div class="query-field"><label>状态</label><el-select v-model="modelQuery.status" clearable style="width:100%;"><el-option label="草稿" value="DRAFT"></el-option><el-option label="已发布" value="PUBLISHED"></el-option><el-option label="已停用" value="DISABLED"></el-option></el-select></div>
+                <div class="query-actions"><el-button type="primary">查询</el-button></div>
+              </div></div>
+              <div class="table-card">
+                <div class="panel-head"><span class="panel-title"><el-icon><Share></Share></el-icon>流程模型</span><span class="panel-count">{{ filteredModels.length }}</span></div>
+                <el-table :data="filteredModels" style="width:100%;">
+                  <el-table-column label="流程" min-width="240"><template #default="s">
+                    <el-link type="primary" :underline="false" @click="designModel(s.row)">{{ s.row.name }}</el-link>
+                    <div class="sub">{{ s.row.modelKey }} <span v-if="s.row.category">· {{ s.row.category }}</span></div>
+                  </template></el-table-column>
+                  <el-table-column label="状态" width="100"><template #default="s"><span class="status-pill" :class="modelCls(s.row.status)"><i class="dot"></i>{{ modelLabel(s.row.status) }}</span></template></el-table-column>
+                  <el-table-column label="当前定义" width="110"><template #default="s">{{ s.row.currentDefinitionId ? '#' + s.row.currentDefinitionId : '未发布' }}</template></el-table-column>
+                  <el-table-column prop="updatedAt" label="更新时间" width="180"></el-table-column>
+                  <el-table-column label="操作" fixed="right" width="430"><template #default="s">
+                    <el-button link type="primary" @click="designModel(s.row)">设计</el-button>
+                    <el-button link type="primary" @click="openSimpleDialog(s.row)">简单配置</el-button>
+                    <el-button link type="primary" @click="publishModel(s.row)">发布</el-button>
+                    <el-button link type="primary" @click="openVersionDialog(s.row)">版本</el-button>
+                    <el-button link @click="exportModel(s.row)">导出</el-button>
+                    <el-button link @click="copyModel(s.row)">复制</el-button>
+                    <el-button link :type="s.row.status === 'DISABLED' ? 'success' : 'warning'" @click="toggleModel(s.row)">{{ s.row.status === 'DISABLED' ? '启用' : '停用' }}</el-button>
+                  </template></el-table-column>
+                </el-table>
+              </div>
+            </div>
+
+            <!-- 审批管理（7 tabs） -->
+            <div v-else class="table-card">
+              <div class="panel-head" style="border-bottom:0;padding-bottom:0;">
+                <div class="sub-tabs" style="margin-bottom:0;border-bottom:0;">
+                  <div v-for="t in adminTabs" :key="t.key" class="sub-tab" :class="{ active: adminTab === t.key }" @click="adminTab = t.key">{{ t.label }}</div>
+                </div>
+              </div>
+              <div style="padding:14px 16px;border-top:1px solid var(--line);">
+                <!-- 流程定义 -->
+                <div v-if="adminTab === 'definitions'">
+                  <div class="table-toolbar" style="padding:0 0 10px;border:0;">
+                    <el-input v-model="defQuery.keyword" placeholder="模型标识 / 名称" style="width:240px;" clearable></el-input>
+                    <el-select v-model="defQuery.status" placeholder="状态" clearable style="width:140px;"><el-option label="ACTIVE" value="ACTIVE"></el-option><el-option label="SUSPENDED" value="SUSPENDED"></el-option></el-select>
+                    <el-button type="primary" @click="defQuery.page = 1">查询</el-button>
+                  </div>
+                  <el-table :data="definitions" size="small">
+                    <el-table-column prop="modelKey" label="模型标识" min-width="150"></el-table-column>
+                    <el-table-column prop="name" label="名称" min-width="160"></el-table-column>
+                    <el-table-column label="版本" width="80"><template #default="s">V{{ s.row.versionNo }}</template></el-table-column>
+                    <el-table-column prop="processDefinitionId" label="Flowable 定义 ID" min-width="240"></el-table-column>
+                    <el-table-column label="状态" width="110"><template #default="s"><span class="status-pill" :class="s.row.status === 'ACTIVE' ? 'is-teal' : 'is-muted'"><i class="dot"></i>{{ s.row.status }}</span></template></el-table-column>
+                    <el-table-column prop="publishedAt" label="发布时间" width="180"></el-table-column>
+                    <el-table-column label="操作" width="170" fixed="right"><template #default="s">
+                      <el-button link type="primary" @click="showXml(s.row)">XML</el-button>
+                      <el-button link :type="s.row.status === 'ACTIVE' ? 'warning' : 'success'" @click="toggleDefinition(s.row)">{{ s.row.status === 'ACTIVE' ? '停用' : '启用' }}</el-button>
+                    </template></el-table-column>
+                  </el-table>
+                </div>
+                <!-- 运行实例 -->
+                <div v-else-if="adminTab === 'instances'">
+                  <el-table :data="startedInstances" size="small">
+                    <el-table-column label="审批单据" min-width="240"><template #default="s"><el-link type="primary" :underline="false" @click="openInstanceDetail(s.row)">{{ s.row.businessTitle }}</el-link><div class="sub">{{ s.row.businessType }} / {{ s.row.businessKey }}</div></template></el-table-column>
+                    <el-table-column label="流程" min-width="180"><template #default="s">{{ s.row.modelKey }} · V{{ s.row.definitionVersion }}</template></el-table-column>
+                    <el-table-column prop="startUserName" label="发起人" width="130"></el-table-column>
+                    <el-table-column prop="status" label="状态" width="110"></el-table-column>
+                    <el-table-column prop="startTime" label="开始时间" width="180"></el-table-column>
+                    <el-table-column label="操作" width="100" fixed="right"><template #default="s"><el-button link type="primary" @click="openInstanceDetail(s.row)">详情</el-button></template></el-table-column>
+                  </el-table>
+                </div>
+                <!-- 调度作业 -->
+                <div v-else-if="adminTab === 'jobs'">
+                  <div class="section-title">定时器作业 ({{ timers.length }})</div>
+                  <el-table :data="timers" size="small" style="margin-bottom:18px;">
+                    <el-table-column prop="id" label="作业 ID" min-width="240"></el-table-column>
+                    <el-table-column prop="name" label="类型/名称" min-width="160"></el-table-column>
+                    <el-table-column prop="processInstanceId" label="实例 ID" min-width="200"></el-table-column>
+                    <el-table-column prop="dueDate" label="到期时间" width="180"></el-table-column>
+                    <el-table-column label="操作" width="90"><template #default><el-button link type="primary" @click="retryTip">重试</el-button></template></el-table-column>
+                  </el-table>
+                  <div class="section-title">死信作业 ({{ deadLetters.length }})</div>
+                  <el-table :data="deadLetters" size="small" style="margin-bottom:18px;">
+                    <el-table-column prop="id" label="作业 ID" min-width="240"></el-table-column>
+                    <el-table-column prop="processInstanceId" label="实例 ID" min-width="200"></el-table-column>
+                    <el-table-column prop="exceptionMessage" label="失败原因" min-width="260"></el-table-column>
+                    <el-table-column label="操作" width="90"><template #default><el-button link type="primary" @click="retryTip">重试</el-button></template></el-table-column>
+                  </el-table>
+                  <div class="section-title">本地事件 Outbox ({{ outbox.length }})</div>
+                  <el-table :data="outbox" size="small">
+                    <el-table-column prop="id" label="ID" width="180"></el-table-column>
+                    <el-table-column prop="eventType" label="事件类型" min-width="220"></el-table-column>
+                    <el-table-column prop="status" label="状态" width="110"></el-table-column>
+                    <el-table-column prop="retryCount" label="重试" width="80"></el-table-column>
+                    <el-table-column prop="lastError" label="最后错误" min-width="260"></el-table-column>
+                    <el-table-column label="操作" width="100"><template #default><el-button link type="primary" @click="retryTip">重试</el-button></template></el-table-column>
+                  </el-table>
+                </div>
+                <!-- 审计日志 -->
+                <div v-else-if="adminTab === 'audit'">
+                  <div class="table-toolbar" style="padding:0 0 10px;border:0;"><el-input v-model="auditQuery.action" placeholder="动作，如 RETRY_JOB" style="width:220px;" clearable></el-input><el-button type="primary">查询</el-button></div>
+                  <el-table :data="auditLogs" size="small">
+                    <el-table-column prop="createdAt" label="时间" width="180"></el-table-column>
+                    <el-table-column prop="operatorId" label="操作人" width="130"></el-table-column>
+                    <el-table-column prop="action" label="动作" width="160"></el-table-column>
+                    <el-table-column label="对象" min-width="160"><template #default="s">{{ s.row.targetType }} / {{ s.row.targetId }}</template></el-table-column>
+                    <el-table-column prop="detailJson" label="详情" min-width="260" show-overflow-tooltip></el-table-column>
+                    <el-table-column prop="reason" label="原因" min-width="160"></el-table-column>
+                  </el-table>
+                </div>
+                <!-- 租户配置 -->
+                <div v-else-if="adminTab === 'config'" class="config-form">
+                  <el-form label-position="left" label-width="160px">
+                    <el-form-item label="时区"><el-input v-model="tenantConfig.timezone" placeholder="Asia/Shanghai"></el-input></el-form-item>
+                    <el-form-item label="拒绝默认策略"><el-select v-model="tenantConfig.rejectDefault" style="width:220px;"><el-option label="整单驳回" value="REJECT"></el-option><el-option label="退回到发起人" value="RETURN"></el-option></el-select></el-form-item>
+                    <el-form-item label="历史保留天数"><el-input-number v-model="tenantConfig.retentionDays" :min="1" :max="3650"></el-input-number></el-form-item>
+                    <el-form-item label="通知渠道 JSON"><el-input v-model="tenantConfig.notificationChannelsJson" type="textarea" :rows="3"></el-input></el-form-item>
+                    <el-form-item label="Schema 模式"><el-input v-model="tenantConfig.schemaMode" placeholder="SHARED"></el-input></el-form-item>
+                    <el-form-item><el-button type="primary" @click="saveTenantConfig">保存配置</el-button></el-form-item>
+                  </el-form>
+                </div>
+                <!-- 远程服务 -->
+                <div v-else-if="adminTab === 'remote'">
+                  <div class="table-toolbar" style="padding:0 0 10px;border:0;"><el-button type="primary" @click="remoteDialog.visible = true">新增远程服务</el-button></div>
+                  <el-table :data="remotes" size="small">
+                    <el-table-column prop="serviceKey" label="服务标识" min-width="150"></el-table-column>
+                    <el-table-column prop="name" label="名称" min-width="150"></el-table-column>
+                    <el-table-column prop="baseUrl" label="基础地址" min-width="240"></el-table-column>
+                    <el-table-column prop="authType" label="认证" width="100"></el-table-column>
+                    <el-table-column prop="timeoutMs" label="超时(ms)" width="100"></el-table-column>
+                    <el-table-column label="启用" width="90"><template #default="s"><span class="status-pill" :class="s.row.enabled ? 'is-teal' : 'is-muted'"><i class="dot"></i>{{ s.row.enabled ? '是' : '否' }}</span></template></el-table-column>
+                    <el-table-column label="操作" width="90" fixed="right"><template #default="s"><el-button link type="danger" @click="remotes = remotes.filter(r => r.id !== s.row.id)">删除</el-button></template></el-table-column>
+                  </el-table>
+                </div>
+                <!-- 流程模板 -->
+                <div v-else>
+                  <div class="table-toolbar" style="padding:0 0 10px;border:0;"><el-input v-model="templateKw" placeholder="模板名称 / 标识" style="width:240px;" clearable></el-input><el-button>查询</el-button><el-button type="primary" @click="templateDialog.visible = true">新建模板</el-button></div>
+                  <el-table :data="filteredTemplates" size="small">
+                    <el-table-column prop="templateKey" label="模板标识" min-width="160"></el-table-column>
+                    <el-table-column prop="name" label="名称" min-width="160"></el-table-column>
+                    <el-table-column prop="category" label="分类" width="120"></el-table-column>
+                    <el-table-column label="来源" width="110"><template #default="s"><span class="status-pill" :class="s.row.tenantId === 0 ? 'is-muted' : 'is-blue'"><i class="dot"></i>{{ s.row.tenantId === 0 ? '系统模板' : '租户模板' }}</span></template></el-table-column>
+                    <el-table-column label="版本" width="80"><template #default="s">V{{ s.row.versionNo }}</template></el-table-column>
+                    <el-table-column label="操作" width="170" fixed="right"><template #default="s"><el-button link type="primary" @click="templateDetail = s.row; templateDetailVisible = true">查看</el-button><el-button v-if="s.row.tenantId !== 0" link type="danger" @click="templates = templates.filter(t => t.id !== s.row.id)">删除</el-button></template></el-table-column>
+                  </el-table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 弹窗集合 ==================== -->
+  <el-dialog v-model="searchVisible" title="搜索菜单，支持路由跳转" width="440px">
+    <el-input v-model="searchKw" placeholder="输入菜单名称" clearable></el-input>
+    <div style="margin-top:10px;max-height:280px;overflow:auto;">
+      <div v-for="m in searchedMenus" :key="m.key" class="menu-search-item" @click="go(m.key); searchVisible=false;">
+        {{ m.label }} <span class="cell-muted mono">{{ m.key }}</span>
+      </div>
+      <el-empty v-if="!searchedMenus.length" description="暂无数据" :image-size="60"></el-empty>
+    </div>
+  </el-dialog>
+
+  <!-- 主题设置抽屉（对齐 ThemeDrawer） -->
+  <el-drawer v-model="themeDrawer" title="主题设置" size="420px">
+    <div class="section-title"><el-icon><Brush></Brush></el-icon>主题预设</div>
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;">
+      <div v-for="th in themes" :key="th.id" class="theme-card" :class="{ 'is-active': theme === th.id }" @click="setTheme(th.id)">
+        <div class="token-swatch" :style="{ background: th.primary }"></div>
+        <div style="font-size:12px;margin-top:6px;">{{ th.name }}</div>
+        <div class="cell-muted" style="font-size:11px;">{{ th.mode === 'dark' ? '深色模式' : '浅色' }}</div>
+      </div>
+    </div>
+    <div class="section-title" style="margin-top:24px;"><el-icon><Plus></Plus></el-icon>自建主题</div>
+    <div v-if="customThemes.length" style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px;">
+      <div v-for="th in customThemes" :key="th.id" class="theme-card" :class="{ 'is-active': theme === th.id }" @click="applyCustomTheme(th)">
+        <div class="token-swatch" :style="{ background: th.primary }"></div>
+        <div style="font-size:12px;margin-top:6px;display:flex;align-items:center;">
+          <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ th.name }}</span>
+          <el-icon :size="12" @click.stop="customThemes = customThemes.filter(x => x.id !== th.id)"><Delete></Delete></el-icon>
+        </div>
+      </div>
+    </div>
+    <el-form label-position="top">
+      <el-form-item label="主题名称"><el-input v-model="customForm.name" placeholder="最多 24 字符"></el-input></el-form-item>
+      <el-form-item label="品牌色"><div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <span v-for="c in presetColors" :key="c" class="color-dot" :class="{ 'is-active': customForm.color === c }" :style="{ background: c }" @click="customForm.color = c"></span>
+      </div></el-form-item>
+      <el-form-item label="深色模式"><el-switch v-model="customForm.dark"></el-switch></el-form-item>
+      <el-form-item label="紧凑密度"><el-switch v-model="customForm.compact"></el-switch></el-form-item>
+      <el-form-item label="侧边栏风格"><el-radio-group v-model="customForm.aside"><el-radio-button value="light">浅色</el-radio-button><el-radio-button value="dark">深色</el-radio-button></el-radio-group></el-form-item>
+      <el-button type="primary" style="width:100%;" @click="saveCustomTheme">保存主题</el-button>
+    </el-form>
+    <div class="section-title" style="margin-top:24px;"><el-icon><MagicStick></MagicStick></el-icon>品牌色</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px;">
+      <span v-for="c in presetColors" :key="c" class="color-dot" :class="{ 'is-active': currentPrimary === c }" :style="{ background: c }" @click="patchPrimary(c)"></span>
+    </div>
+    <el-button style="width:100%;" @click="setTheme('mist-light')">恢复默认</el-button>
+  </el-drawer>
+
+  <!-- 组织弹框 -->
+  <el-dialog v-model="orgDialog.visible" :title="orgDialog.editing ? '编辑组织' : '新建组织'" width="520px" :close-on-click-modal="false">
+    <el-form label-position="top">
+      <el-form-item v-if="!orgDialog.editing" label="编码" required><el-input v-model="orgDialog.form.code" placeholder="ORG-XXX"></el-input></el-form-item>
+      <el-form-item label="组织名称" required><el-input v-model="orgDialog.form.name"></el-input></el-form-item>
+      <el-row :gutter="16">
+        <el-col :span="12"><el-form-item label="组织类型"><el-select v-model="orgDialog.form.orgType" :disabled="!!orgDialog.editing" style="width:100%;">
+          <el-option v-for="t in orgTypes" :key="t.value" :label="t.label" :value="t.value"></el-option>
+        </el-select></el-form-item></el-col>
+        <el-col :span="12"><el-form-item label="排序"><el-input-number v-model="orgDialog.form.sortOrder" :min="0" style="width:100%;"></el-input-number></el-form-item></el-col>
+      </el-row>
+      <el-form-item v-if="!orgDialog.editing" label="上级组织"><span class="cell-strong">{{ orgNameOf(orgDialog.form.parentId) }}</span></el-form-item>
+    </el-form>
+    <template #footer><el-button @click="orgDialog.visible=false">取消</el-button><el-button type="primary" @click="saveOrg">保存</el-button></template>
+  </el-dialog>
+
+  <!-- 员工编辑弹框 -->
+  <el-dialog v-model="empEditDialog.visible" title="编辑员工" width="440px" :close-on-click-modal="false">
+    <el-form label-position="top">
+      <el-form-item label="工号"><span class="cell-strong">{{ empEditDialog.employeeNo }}</span></el-form-item>
+      <el-form-item label="姓名"><el-input v-model="empEditDialog.name"></el-input></el-form-item>
+      <div class="form-hint">仅姓名可编辑；组织/岗位调整走异动流程。提交携带 version={{ empEditDialog.version }}。</div>
+    </el-form>
+    <template #footer><el-button @click="empEditDialog.visible=false">取消</el-button><el-button type="primary" @click="saveEmpEdit">保存</el-button></template>
+  </el-dialog>
+
+  <!-- 录入员工弹框（onboard） -->
+  <el-dialog v-model="onboardDialog.visible" title="录入员工" width="560px" :close-on-click-modal="false">
+    <el-alert title="同员工同业务日仅允许一次异动；当日入职次日方可转正。" type="info" show-icon :closable="false" style="margin-bottom:16px;"></el-alert>
+    <el-form label-position="top">
+      <el-row :gutter="16">
+        <el-col :span="12"><el-form-item label="工号" required><el-input v-model="onboardForm.employeeNo" placeholder="EMP1xxx"></el-input></el-form-item></el-col>
+        <el-col :span="12"><el-form-item label="姓名" required><el-input v-model="onboardForm.name"></el-input></el-form-item></el-col>
+      </el-row>
+      <el-row :gutter="16">
+        <el-col :span="12"><el-form-item label="所属组织" required><el-tree-select v-model="onboardForm.orgId" :data="orgTreeData" :props="{ children:'children', label:'displayName', value:'id' }" node-key="id" check-strictly style="width:100%;"></el-tree-select></el-form-item></el-col>
+        <el-col :span="12"><el-form-item label="岗位" required><el-select v-model="onboardForm.positionId" style="width:100%;"><el-option v-for="p in positions" :key="p.id" :label="p.displayName" :value="p.id"></el-option></el-select></el-form-item></el-col>
+      </el-row>
+      <el-row :gutter="16">
+        <el-col :span="12"><el-form-item label="入职日期" required><el-date-picker v-model="onboardForm.effectiveDate" type="date" value-format="YYYY-MM-DD" style="width:100%;"></el-date-picker></el-form-item></el-col>
+        <el-col :span="12"><el-form-item label="雇佣类型"><el-select v-model="onboardForm.employmentType" style="width:100%;"><el-option value="FULL_TIME" label="全职"></el-option><el-option value="PART_TIME" label="兼职"></el-option><el-option value="INTERN" label="实习"></el-option><el-option value="DISPATCH" label="劳务派遣"></el-option></el-select></el-form-item></el-col>
+      </el-row>
+      <el-row :gutter="16">
+        <el-col :span="12"><el-form-item label="试用期截止"><el-date-picker v-model="onboardForm.probationEndDate" type="date" value-format="YYYY-MM-DD" clearable style="width:100%;"></el-date-picker></el-form-item></el-col>
+        <el-col :span="12"><el-form-item label="备注"><el-input v-model="onboardForm.remark"></el-input></el-form-item></el-col>
+      </el-row>
+    </el-form>
+    <template #footer><el-button @click="onboardDialog.visible=false">取消</el-button><el-button type="primary" @click="submitOnboard">保存</el-button></template>
+  </el-dialog>
+
+  <!-- 角色弹框 -->
+  <el-dialog v-model="roleDialog.visible" :title="roleDialog.editing ? '编辑角色' : '新建角色'" width="460px" :close-on-click-modal="false">
+    <el-form label-position="top">
+      <el-form-item label="角色编码" required><el-input v-model="roleDialog.form.code" :disabled="!!roleDialog.editing" placeholder="fin-viewer"></el-input></el-form-item>
+      <el-form-item label="角色名称" required><el-input v-model="roleDialog.form.name"></el-input></el-form-item>
+    </el-form>
+    <template #footer><el-button @click="roleDialog.visible=false">取消</el-button><el-button type="primary" @click="saveRole">保存</el-button></template>
+  </el-dialog>
+
+  <!-- 权限配置弹框 -->
+  <el-dialog v-model="permDialog.visible" :title="'配置权限 · ' + (permDialog.role ? permDialog.role.name : '')" width="680px" :close-on-click-modal="false">
+    <el-input v-model="permKw" placeholder="搜索权限点" :prefix-icon="Search" clearable style="margin-bottom:12px;"></el-input>
+    <el-tree :data="permTree" show-checkbox node-key="key" :props="{ label:'label', children:'children' }" ref="permTreeRef" style="max-height:360px;overflow:auto;border:1px solid var(--line);border-radius:7px;padding:8px;">
+      <template #default="{ data }"><div class="tree-node">
+        <el-icon v-if="!data.isLeaf" class="tree-node__icon"><Key></Key></el-icon>
+        <span :class="{ 'cell-muted': data.key.startsWith('@group:') }">{{ data.label }}</span>
+      </div></template>
+    </el-tree>
+    <div class="form-hint">已选 {{ selectedPermCount }} 个权限点 · 全量覆盖语义：保存后以本次勾选为准</div>
+    <template #footer><el-button @click="permDialog.visible=false">取消</el-button><el-button type="primary" @click="savePerms">保存</el-button></template>
+  </el-dialog>
+
+  <!-- 临时密码弹框 -->
+  <el-dialog v-model="tempPwdDialog.visible" title="一次性临时密码" width="500px" :close-on-click-modal="false" @closed="tempPwdDialog.password = ''">
+    <el-alert title="请立即复制并通过安全渠道告知用户；关闭后将无法再次查看该临时密码。" type="warning" show-icon :closable="false" style="margin-bottom:14px;"></el-alert>
+    <div class="form-hint">账号：{{ tempPwdDialog.username }}</div>
+    <div class="temp-password">{{ tempPwdDialog.password }}</div>
+    <template #footer><el-button @click="tempPwdDialog.visible=false">关闭</el-button><el-button type="primary" @click="copyTempPwd">复制密码</el-button></template>
+  </el-dialog>
+
+  <!-- 审批办理弹框 -->
+  <el-dialog v-model="handleDialog.visible" :title="handleDialog.title" width="480px">
+    <el-form label-width="88px">
+      <el-form-item v-if="handleDialog.action === 'transfer'" label="目标用户"><el-input v-model="handleForm.targetUserId" placeholder="用户 ID"></el-input></el-form-item>
+      <el-form-item v-if="handleDialog.action === 'transfer'" label="用户名称"><el-input v-model="handleForm.targetUserName" placeholder="可选"></el-input></el-form-item>
+      <template v-if="handleDialog.action === 'addSign'">
+        <el-form-item label="加签类型"><el-radio-group v-model="handleForm.signType"><el-radio value="BEFORE">前加签</el-radio><el-radio value="AFTER">后加签</el-radio></el-radio-group></el-form-item>
+        <el-form-item label="加签用户"><el-input v-model="handleForm.signerUserId" placeholder="用户 ID"></el-input></el-form-item>
+        <el-form-item label="用户名称"><el-input v-model="handleForm.signerName" placeholder="可选"></el-input></el-form-item>
+      </template>
+      <el-form-item label="意见"><el-input v-model="handleForm.comment" type="textarea" :rows="3" placeholder="填写办理意见"></el-input></el-form-item>
+    </el-form>
+    <template #footer><el-button @click="handleDialog.visible=false">取消</el-button><el-button type="primary" @click="submitHandle">确认</el-button></template>
+  </el-dialog>
+
+  <!-- 发起审批弹框 -->
+  <el-dialog v-model="startDialog.visible" title="发起审批" width="560px">
+    <el-form label-width="96px">
+      <el-form-item label="流程编码" required><el-input v-model="startDialog.form.modelKey" placeholder="已发布流程模型的 modelKey"></el-input></el-form-item>
+      <el-form-item label="业务类型" required><el-input v-model="startDialog.form.businessType" placeholder="如 PURCHASE_ORDER"></el-input></el-form-item>
+      <el-form-item label="业务键" required><el-input v-model="startDialog.form.businessKey" placeholder="业务单据唯一键"></el-input></el-form-item>
+      <el-form-item label="审批标题" required><el-input v-model="startDialog.form.businessTitle"></el-input></el-form-item>
+      <el-form-item label="幂等键"><el-input v-model="startDialog.form.idempotencyKey" placeholder="可选，重复提交时返回同一实例"></el-input></el-form-item>
+      <el-form-item label="流程变量"><el-input v-model="startDialog.form.variablesText" type="textarea" :rows="3" placeholder='可选 JSON 对象，如 {"amount":1000,"days":3}'></el-input></el-form-item>
+    </el-form>
+    <template #footer><el-button @click="startDialog.visible=false">取消</el-button><el-button type="primary" @click="submitStart">发起</el-button></template>
+  </el-dialog>
+
+  <!-- 实例详情抽屉 -->
+  <el-drawer v-model="instanceDrawer.visible" :title="'审批详情 · ' + (instanceDrawer.instance ? instanceDrawer.instance.businessTitle : '')" size="520px">
+    <div v-if="instanceDrawer.instance">
+      <el-descriptions :column="2" border size="small" style="margin-bottom:20px;">
+        <el-descriptions-item label="实例 ID">{{ instanceDrawer.instance.id }}</el-descriptions-item>
+        <el-descriptions-item label="流程编码">{{ instanceDrawer.instance.modelKey || '—' }}</el-descriptions-item>
+        <el-descriptions-item label="业务类型">{{ instanceDrawer.instance.businessType }}</el-descriptions-item>
+        <el-descriptions-item label="业务键">{{ instanceDrawer.instance.businessKey }}</el-descriptions-item>
+        <el-descriptions-item label="发起人">{{ instanceDrawer.instance.startUserName || '系统管理员' }}</el-descriptions-item>
+        <el-descriptions-item label="状态">{{ instanceDrawer.instance.status || 'RUNNING' }}</el-descriptions-item>
+      </el-descriptions>
+      <div class="section-title">流程轨迹</div>
+      <el-steps :active="instanceDrawer.active" direction="vertical" finish-status="success" style="padding:8px 12px;">
+        <el-step v-for="s in instanceDrawer.steps" :key="s.title" :title="s.title" :description="s.desc"></el-step>
+      </el-steps>
+    </div>
+  </el-drawer>
+
+  <!-- 流程模型弹框组 -->
+  <el-dialog v-model="createModelDialog.visible" title="新建流程模型" width="520px">
+    <el-form label-width="96px">
+      <el-form-item label="流程编码" required><el-input v-model="createModelDialog.modelKey" placeholder="小写字母开头，如 purchase_approval"></el-input></el-form-item>
+      <el-form-item label="流程名称" required><el-input v-model="createModelDialog.name"></el-input></el-form-item>
+      <el-form-item label="分类"><el-input v-model="createModelDialog.category" placeholder="可选"></el-input></el-form-item>
+      <el-form-item label="说明"><el-input v-model="createModelDialog.description" type="textarea" :rows="3"></el-input></el-form-item>
+    </el-form>
+    <template #footer><el-button @click="createModelDialog.visible=false">取消</el-button><el-button type="primary" @click="createModel">创建并设计</el-button></template>
+  </el-dialog>
+
+  <el-dialog v-model="importModelDialog.visible" title="导入流程模型" width="600px">
+    <el-input v-model="importModelDialog.json" type="textarea" :rows="12" placeholder="粘贴导出的流程模型 JSON"></el-input>
+    <template #footer><el-button @click="importModelDialog.visible=false">取消</el-button><el-button type="primary" @click="importModel">导入</el-button></template>
+  </el-dialog>
+
+  <el-dialog v-model="simpleDialog.visible" :title="'简单配置 · ' + (simpleDialog.model ? simpleDialog.model.name : '')" width="680px">
+    <el-alert type="info" :closable="false" show-icon title="按顺序生成线性审批流程草稿，将覆盖当前草稿；复杂分支请使用 BPMN 设计器。" style="margin-bottom:12px;"></el-alert>
+    <div v-for="(node, i) in simpleDialog.nodes" :key="i" class="simple-node">
+      <el-input v-model="node.name" placeholder="节点名称"></el-input>
+      <el-input v-model="node.assignee" placeholder="指定审批人，如 ${initiator} 或用户 ID"></el-input>
+      <el-input v-model="node.candidateUsers" placeholder="候选用户，逗号分隔"></el-input>
+      <el-input v-model="node.candidateGroups" placeholder="候选角色，逗号分隔"></el-input>
+      <el-button type="danger" text :disabled="simpleDialog.nodes.length <= 1" @click="simpleDialog.nodes.splice(i,1)">删除</el-button>
+    </div>
+    <el-button text type="primary" @click="simpleDialog.nodes.push({ name:'', assignee:'', candidateUsers:'', candidateGroups:'' })">+ 添加审批节点</el-button>
+    <template #footer><el-button @click="simpleDialog.visible=false">取消</el-button><el-button type="primary" @click="saveSimple">生成草稿</el-button></template>
+  </el-dialog>
+
+  <el-dialog v-model="versionDialog.visible" :title="'版本记录 · ' + (versionDialog.model ? versionDialog.model.name : '')" width="680px">
+    <el-table :data="versionDialog.rows" size="small" border>
+      <el-table-column label="版本" width="80"><template #default="s">V{{ s.row.versionNo }}</template></el-table-column>
+      <el-table-column prop="processDefinitionId" label="Flowable 定义 ID" min-width="220"></el-table-column>
+      <el-table-column prop="status" label="状态" width="100"></el-table-column>
+      <el-table-column prop="publishedAt" label="发布时间" width="180"></el-table-column>
+    </el-table>
+  </el-dialog>
+
+  <el-dialog v-model="xmlDialog.visible" title="流程定义 XML" width="780px">
+    <div style="display:flex;gap:10px;align-items:center;margin-bottom:10px;"><span class="cell-strong">{{ xmlDialog.modelKey }}</span><span class="cell-muted">V{{ xmlDialog.versionNo }}</span><span class="status-pill is-teal">{{ xmlDialog.status }}</span></div>
+    <pre class="xml-view">{{ xmlDialog.xml }}</pre>
+  </el-dialog>
+
+  <el-dialog v-model="remoteDialog.visible" title="新增远程服务" width="520px">
+    <el-form label-width="108px">
+      <el-form-item label="服务标识" required><el-input v-model="remoteForm.serviceKey" placeholder="远程审批服务的唯一标识"></el-input></el-form-item>
+      <el-form-item label="名称" required><el-input v-model="remoteForm.name"></el-input></el-form-item>
+      <el-form-item label="基础地址" required><el-input v-model="remoteForm.baseUrl" placeholder="https://..."></el-input></el-form-item>
+      <el-form-item label="认证类型"><el-select v-model="remoteForm.authType" style="width:200px;"><el-option v-for="t in ['NONE','BEARER','HMAC','BASIC']" :key="t" :label="t" :value="t"></el-option></el-select></el-form-item>
+      <el-form-item label="凭据引用"><el-input v-model="remoteForm.secretRef" placeholder="密钥引用，不保存明文凭据"></el-input></el-form-item>
+      <el-form-item label="超时(ms)"><el-input-number v-model="remoteForm.timeoutMs" :min="100" :max="60000"></el-input-number></el-form-item>
+      <el-form-item label="是否启用"><el-switch v-model="remoteForm.enabled"></el-switch></el-form-item>
+    </el-form>
+    <template #footer><el-button @click="remoteDialog.visible=false">取消</el-button><el-button type="primary" @click="saveRemote">保存</el-button></template>
+  </el-dialog>
+
+  <el-dialog v-model="templateDialog.visible" title="新建流程模板" width="720px">
+    <el-form label-width="110px">
+      <el-form-item label="模板标识" required><el-input v-model="templateForm.templateKey" placeholder="如 simple-approval"></el-input></el-form-item>
+      <el-form-item label="名称" required><el-input v-model="templateForm.name"></el-input></el-form-item>
+      <el-form-item label="分类"><el-input v-model="templateForm.category"></el-input></el-form-item>
+      <el-form-item label="描述"><el-input v-model="templateForm.description" type="textarea" :rows="2"></el-input></el-form-item>
+      <el-form-item label="BPMN XML" required><el-input v-model="templateForm.bpmnXml" type="textarea" :rows="6"></el-input></el-form-item>
+      <el-form-item label="表单 Schema"><el-input v-model="templateForm.formSchemaJson" type="textarea" :rows="2"></el-input></el-form-item>
+    </el-form>
+    <template #footer><el-button @click="templateDialog.visible=false">取消</el-button><el-button type="primary" @click="createTemplate">保存</el-button></template>
+  </el-dialog>
+
+  <el-dialog v-model="templateDetailVisible" title="模板详情" width="720px">
+    <div style="display:flex;gap:12px;margin-bottom:12px;"><span class="cell-strong">{{ templateDetail ? templateDetail.name : '' }}</span><span class="cell-muted">{{ templateDetail ? templateDetail.templateKey : '' }}</span></div>
+    <div class="section-title">BPMN XML</div>
+    <pre class="xml-view">{{ templateDetail ? templateDetail.bpmnXml : '—' }}</pre>
+    <div class="section-title" style="margin-top:16px;">表单 Schema</div>
+    <pre class="xml-view">{{ templateDetail ? templateDetail.formSchemaJson || '—' : '—' }}</pre>
+  </el-dialog>
+</div>
+<script>
+const { createApp } = Vue;
+const app = createApp({
+  data() {
+    return {
+      logged: false, forceChangePwd: false, locale: 'zh-CN', loginTab: 'password', remember: true,
+      loginForm: { tenantCode: 'snail', username: 'admin', password: '' },
+      pwdForm: { current: '', next: '', confirm: '' },
+      displayName: '系统管理员',
+      loginFeats: [
+        { icon: 'OfficeBuilding', t: '组织人事一体化', d: '组织树 / 员工台账 / 异动全流程，一人一条事实主线' },
+        { icon: 'Setting', t: '细粒度权限模型', d: '权限点注册 + 角色授权 + 数据规则三级治理' },
+        { icon: 'Medal', t: '安全基线内置', d: '密码策略、锁定解锁、审计留痕全部默认开启' },
+        { icon: 'DataAnalysis', t: '可扩展平台底座', d: 'MDM / iPaas / Data 随业务域渐进接入' },
+      ],
+      theme: 'mist-light', themeDrawer: false,
+      themes: [
+        { id: 'mist-light', name: '雾松青·默认', mode: 'light', primary: '#0f9f82' },
+        { id: 'light', name: '晨航青', mode: 'light', primary: '#0da284' },
+        { id: 'cb-light', name: '海盐蓝', mode: 'light', primary: '#2563c9' },
+        { id: 'dark', name: '夜航青', mode: 'dark', primary: '#1ec9a5' },
+        { id: 'obsidian-dark', name: '曜石黑', mode: 'dark', primary: '#35d6b5' },
+        { id: 'cb-dark', name: '深海蓝', mode: 'dark', primary: '#7cb8ff' },
+      ],
+      presetColors: ['#0f9f82', '#13c2c2', '#2f54eb', '#2563c9', '#52c41a', '#722ed1', '#eb2f96', '#fa8c16'],
+      currentPrimary: '#0f9f82', customThemes: [],
+      customForm: { name: '', color: '#0f9f82', dark: false, compact: false, aside: 'dark' },
+      domain: 'platform', collapsed: false, viewKey: 0, searchVisible: false, searchKw: '',
+      page: 'home', visited: [{ key: 'home', label: '工作台' }],
+      domains: [
+        { key: 'platform', label: '平台总览', icon: 'HomeFilled' },
+        { key: 'hrm', label: '组织人事', icon: 'OfficeBuilding' },
+        { key: 'iam', label: '身份权限', icon: 'Stamp' },
+        { key: 'approval', label: '审批中心', icon: 'Share' },
+      ],
+      sideGroups: {
+        platform: [
+          { title: '工作台', icon: 'Grid', items: [{ key: 'home', label: '工作台', icon: 'HomeFilled' }] },
+          { title: '常用入口', icon: 'Menu', items: [
+            { key: 'hrm-org', label: '组织管理', icon: 'OfficeBuilding' },
+            { key: 'hrm-employee', label: '员工管理', icon: 'User' },
+            { key: 'iam-role', label: '角色权限', icon: 'Stamp' },
+            { key: 'iam-account', label: '账号管理', icon: 'Key' },
+          ]},
+          { title: '审批快捷', icon: 'Share', items: [
+            { key: 'approvalTodo', label: '审批待办', icon: 'Finished', count: 3 },
+            { key: 'approvalModels', label: '流程模型', icon: 'Share' },
+          ]},
+        ],
+        hrm: [{ title: '组织人事', icon: 'OfficeBuilding', items: [
+          { key: 'hrm-org', label: '组织管理', icon: 'OfficeBuilding' },
+          { key: 'hrm-employee', label: '员工管理', icon: 'User' },
+        ]}],
+        iam: [
+          { title: '账号与认证', icon: 'Key', items: [{ key: 'iam-account', label: '账号管理', icon: 'Key' }] },
+          { title: '权限与授权', icon: 'Stamp', items: [{ key: 'iam-role', label: '角色权限', icon: 'Stamp' }] },
+        ],
+        approval: [
+          { title: '待办与申请', icon: 'Finished', items: [
+            { key: 'approvalTodo', label: '审批待办', icon: 'Finished', count: 3 },
+            { key: 'approvalDone', label: '审批已办', icon: 'CircleCheck' },
+            { key: 'approvalStarted', label: '我发起的', icon: 'Promotion' },
+            { key: 'approvalCc', label: '抄送我的', icon: 'Document' },
+          ]},
+          { title: '消息与目录', icon: 'Bell', items: [
+            { key: 'approvalNotifications', label: '审批消息', icon: 'Bell', count: 2 },
+            { key: 'approvalModels', label: '流程模型', icon: 'Share' },
+            { key: 'approvalAdmin', label: '审批管理', icon: 'Setting' },
+          ]},
+        ],
+      },
+      stats: [
+        { key: 'statEmployees', label: '在职员工', num: 6, icon: 'User', color: 'var(--teal)' },
+        { key: 'statOrgs', label: '组织数', num: 7, icon: 'OfficeBuilding', color: 'var(--blue)' },
+        { key: 'statAccounts', label: '平台账号', num: 7, icon: 'Key', color: 'var(--amber)' },
+        { key: 'statRoles', label: '角色数', num: 4, icon: 'Stamp', color: 'var(--violet)' },
+      ],
+      quickLinks: [
+        { key: 'hrm-org', label: '组织管理', icon: 'OfficeBuilding' },
+        { key: 'hrm-employee', label: '员工管理', icon: 'User' },
+        { key: 'iam-role', label: '角色权限', icon: 'Stamp' },
+        { key: 'iam-account', label: '账号管理', icon: 'Key' },
+      ],
+      orgTypes: [
+        { value: 'COMPANY', label: '公司' }, { value: 'FACTORY', label: '工厂' },
+        { value: 'DEPARTMENT', label: '部门' }, { value: 'OFFICE', label: '办事处' }, { value: 'TEAM', label: '小组' },
+      ],
+      orgs: [
+        { id: 'O1', code: 'ORG-ROOT', displayName: '蜗牛科技集团', orgType: 'COMPANY', parentId: null, sortOrder: 0, status: 'ENABLED', version: 1, children: [
+          { id: 'O2', code: 'ORG-RD', displayName: '平台研发中心', orgType: 'DEPARTMENT', parentId: 'O1', sortOrder: 1, status: 'ENABLED', version: 2, children: [
+            { id: 'O3', code: 'ORG-RD-FE', displayName: '前端研发部', orgType: 'DEPARTMENT', parentId: 'O2', sortOrder: 1, status: 'ENABLED', version: 1, children: [] },
+            { id: 'O4', code: 'ORG-RD-BE', displayName: '后端研发部', orgType: 'DEPARTMENT', parentId: 'O2', sortOrder: 2, status: 'ENABLED', version: 1, children: [] },
+          ]},
+          { id: 'O5', code: 'ORG-SCM', displayName: '供应链事业群', orgType: 'DEPARTMENT', parentId: 'O1', sortOrder: 2, status: 'ENABLED', version: 1, children: [
+            { id: 'O6', code: 'ORG-PUR', displayName: '采购部', orgType: 'DEPARTMENT', parentId: 'O5', sortOrder: 1, status: 'ENABLED', version: 1, children: [] },
+          ]},
+          { id: 'O7', code: 'ORG-HR', displayName: '职能管理部', orgType: 'DEPARTMENT', parentId: 'O1', sortOrder: 3, status: 'DISABLED', version: 1, children: [] },
+        ]},
+      ],
+      orgFilter: '', currentOrgId: 'O2', orgTreeRef: null,
+      orgDialog: { visible: false, editing: false, form: { code: '', name: '', orgType: 'DEPARTMENT', parentId: '', sortOrder: 0 } },
+      employees: [
+        { id: 'E1', employeeNo: 'EMP1001', name: '张明远', orgName: '前端研发部', orgId: 'O3', positionName: '前端架构师', employmentStatus: 'ACTIVE', validFrom: '2025-03-01', version: 1 },
+        { id: 'E2', employeeNo: 'EMP1002', name: '李若曦', orgName: '后端研发部', orgId: 'O4', positionName: '后端工程师', employmentStatus: 'ACTIVE', validFrom: '2025-06-15', version: 2 },
+        { id: 'E3', employeeNo: 'EMP1003', name: '王建国', orgName: '采购部', orgId: 'O6', positionName: '采购经理', employmentStatus: 'ACTIVE', validFrom: '2024-11-01', version: 1 },
+        { id: 'E4', employeeNo: 'EMP1004', name: '陈思语', orgName: '前端研发部', orgId: 'O3', positionName: '前端工程师', employmentStatus: 'PROBATION', validFrom: '2026-12-20', version: 1 },
+        { id: 'E5', employeeNo: 'EMP1005', name: '赵子墨', orgName: '后端研发部', orgId: 'O4', positionName: '测试工程师', employmentStatus: 'ACTIVE', validFrom: '2025-09-10', version: 3 },
+        { id: 'E6', employeeNo: 'EMP1006', name: '周雅琴', orgName: '职能管理部', orgId: 'O7', positionName: '人事专员', employmentStatus: 'RESIGNED', validFrom: '2024-05-01', version: 2 },
+      ],
+      empQuery: { keyword: '', orgId: '', asOf: '' }, empPage: 1, empSize: 10,
+      empEditDialog: { visible: false, id: '', employeeNo: '', name: '', version: 0 },
+      onboardDialog: { visible: false },
+      onboardForm: { employeeNo: '', name: '', orgId: '', positionId: '', effectiveDate: '2027-01-02', employmentType: 'FULL_TIME', probationEndDate: '', remark: '' },
+      positions: [
+        { id: 'P1', displayName: '前端架构师', orgId: 'O3' }, { id: 'P2', displayName: '前端工程师', orgId: 'O3' },
+        { id: 'P3', displayName: '后端工程师', orgId: 'O4' }, { id: 'P4', displayName: '测试工程师', orgId: 'O4' },
+        { id: 'P5', displayName: '采购经理', orgId: 'O6' }, { id: 'P6', displayName: '人事专员', orgId: 'O7' },
+      ],
+      roles: [
+        { id: 'R1', code: 'ADMIN', name: '平台管理员', dataScopeDefault: 'ALL', status: 'ENABLED', version: 3 },
+        { id: 'R2', code: 'HR_MANAGER', name: '人事管理员', dataScopeDefault: 'ORG_TREE', status: 'ENABLED', version: 2 },
+        { id: 'R3', code: 'APPROVER', name: '审批人', dataScopeDefault: 'ORG', status: 'ENABLED', version: 1 },
+        { id: 'R4', code: 'EMPLOYEE', name: '普通员工', dataScopeDefault: 'SELF', status: 'DISABLED', version: 1 },
+      ],
+      roleDialog: { visible: false, editing: false, form: { code: '', name: '' } },
+      permDialog: { visible: false, role: null }, permKw: '', selectedCodes: [], permTreeRef: null, selectedPermCount: 0,
+      permissions: [
+        { permissionCode: 'hrm:org:view', description: '查看组织' }, { permissionCode: 'hrm:org:write', description: '维护组织' },
+        { permissionCode: 'hrm:employee:view', description: '查看员工' }, { permissionCode: 'hrm:employee:write', description: '维护员工' },
+        { permissionCode: 'hrm:report:view', description: '人事报表' },
+        { permissionCode: 'iam:role:view', description: '查看角色' }, { permissionCode: 'iam:role:write', description: '角色授权' },
+        { permissionCode: 'iam:account:view', description: '查看账号' }, { permissionCode: 'iam:account:write', description: '账号管理' },
+        { permissionCode: 'approval:task:read', description: '查看任务' }, { permissionCode: 'approval:task:approve', description: '审批办理' },
+        { permissionCode: 'approval:model:list', description: '流程模型' }, { permissionCode: 'approval:instance:read', description: '实例查询' },
+      ],
+      accStatusMap: {
+        ACTIVE: { label: '启用', cls: 'is-teal' }, LOCKED: { label: '已锁定', cls: 'is-amber' },
+        DISABLED: { label: '停用', cls: 'is-muted' }, PENDING_ACTIVATION: { label: '待激活', cls: 'is-blue' },
+      },
+      accQuery: { keyword: '', status: '', accountType: '' },
+      accounts: [
+        { id: 'A1', username: 'admin', displayName: '系统管理员', accountType: 'LOCAL', status: 'ACTIVE', employeeNo: 'EMP1001', email: 'admin@snail.com', version: 2, credentialVersion: 3 },
+        { id: 'A2', username: 'emp1001', displayName: '张明远', accountType: 'LOCAL', status: 'ACTIVE', employeeNo: 'EMP1001', email: 'zhangmy@snail.com', version: 1, credentialVersion: 1 },
+        { id: 'A3', username: 'emp1002', displayName: '李若曦', accountType: 'LOCAL', status: 'ACTIVE', employeeNo: 'EMP1002', email: 'lirx@snail.com', version: 1, credentialVersion: 1 },
+        { id: 'A4', username: 'emp1003', displayName: '王建国', accountType: 'LOCAL', status: 'ACTIVE', employeeNo: 'EMP1003', email: 'wangjg@snail.com', version: 1, credentialVersion: 1 },
+        { id: 'A5', username: 'emp1004', displayName: '陈思语', accountType: 'LOCAL', status: 'PENDING_ACTIVATION', employeeNo: 'EMP1004', email: 'chensy@snail.com', version: 1, credentialVersion: 0 },
+        { id: 'A6', username: 'emp1005', displayName: '赵子墨', accountType: 'EXTERNAL', status: 'DISABLED', employeeNo: 'EMP1005', email: 'zhaozm@snail.com', version: 4, credentialVersion: 2 },
+        { id: 'A7', username: 'emp1006', displayName: '周雅琴', accountType: 'LOCAL', status: 'LOCKED', employeeNo: 'EMP1006', email: 'zhouyq@snail.com', version: 2, credentialVersion: 2 },
+      ],
+      tempPwdDialog: { visible: false, username: '', password: '' },
+      actionLabels: { APPROVE: '通过', REJECT: '驳回', RETURN: '退回', TRANSFER: '转办', ADD_SIGN: '加签', CLAIM: '签收' },
+      taskQuery: { keyword: '', page: 1, size: 20 }, selectedTasks: [],
+      approvalTasks: [
+        { id: 'T1', bucket: 'todo', businessTitle: '采购申请：研发服务器扩容', businessType: 'PURCHASE_ORDER', businessKey: 'CG-2027-0012', taskName: '平台管理员审批', startUserName: '王建国', createTime: '2027-01-02 10:12', instanceId: 'I1', modelKey: 'purchase_approval', status: 'RUNNING' },
+        { id: 'T2', bucket: 'todo', businessTitle: '请假申请：年假 3 天', businessType: 'LEAVE', businessKey: 'QJ-2027-0008', taskName: '部门负责人审批', startUserName: '陈思语', createTime: '2027-01-02 09:30', instanceId: 'I2', modelKey: 'qa_h86sw', status: 'RUNNING' },
+        { id: 'T3', bucket: 'todo', businessTitle: '转正申请：前端工程师', businessType: 'REGULAR', businessKey: 'ZZ-2027-0005', taskName: '人事复核', startUserName: '李若曦', createTime: '2027-01-01 16:40', instanceId: 'I3', modelKey: 'regular_apply', status: 'RUNNING' },
+        { id: 'T4', bucket: 'done', businessTitle: '请假申请：调休 1 天', businessType: 'LEAVE', businessKey: 'QJ-2027-0002', action: 'APPROVE', startUserName: '赵子墨', comment: '同意', occurrenceTime: '2026-12-30 14:20', instanceId: 'I4' },
+        { id: 'T5', bucket: 'done', businessTitle: '采购申请：办公耗材', businessType: 'PURCHASE_ORDER', businessKey: 'CG-2027-0009', action: 'REJECT', startUserName: '周雅琴', comment: '预算需补充', occurrenceTime: '2026-12-29 11:30', instanceId: 'I5' },
+        { id: 'I6', bucket: 'started', businessTitle: '请假申请：病假 1 天', businessType: 'LEAVE', businessKey: 'QJ-2027-0006', modelKey: 'qa_h86sw', definitionVersion: 3, status: 'APPROVED', startUserName: '系统管理员', startTime: '2026-12-28 08:50', endTime: '2026-12-28 10:20' },
+        { id: 'I7', bucket: 'started', businessTitle: '转正申请：测试工程师', businessType: 'REGULAR', businessKey: 'ZZ-2027-0003', modelKey: 'regular_apply', definitionVersion: 1, status: 'RUNNING', startUserName: '系统管理员', startTime: '2026-12-27 15:10', endTime: '' },
+        { id: 'C8', bucket: 'cc', businessTitle: '采购申请：测试设备', businessType: 'PURCHASE_ORDER', businessKey: 'CG-2027-0011', nodeName: '部门负责人审批', senderName: '王建国', read: false, createdAt: '2027-01-02 11:00', instanceId: 'I1' },
+        { id: 'C9', bucket: 'cc', businessTitle: '请假申请：年假 3 天', businessType: 'LEAVE', businessKey: 'QJ-2027-0008', nodeName: '人事备案', senderName: '陈思语', read: true, createdAt: '2027-01-01 17:10', instanceId: 'I2' },
+      ],
+      handleDialog: { visible: false, action: 'approve', title: '', task: null },
+      handleForm: { comment: '', targetUserId: '', targetUserName: '', signerUserId: '', signerName: '', signType: 'BEFORE' },
+      startedQuery: { status: '' }, ccUnreadOnly: false, notifyUnreadOnly: false,
+      notifications: [
+        { id: 'N1', title: '采购申请 CG-2027-0012 已流转至您审批', content: '请及时处理待办任务', type: 'TODO', channel: 'IN_APP', read: false, createdAt: '2027-01-02 10:12' },
+        { id: 'N2', title: '转正申请 ZZ-2027-0005 已抄送给您', content: '抄送通知', type: 'CC', channel: 'IN_APP', read: false, createdAt: '2027-01-01 16:40' },
+        { id: 'N3', title: '请假申请 QJ-2027-0002 已审批通过', content: '审批结果通知', type: 'RESULT', channel: 'IN_APP', read: true, createdAt: '2026-12-30 14:20' },
+      ],
+      startDialog: { visible: false, form: { modelKey: '', businessType: '', businessKey: '', businessTitle: '', idempotencyKey: '', variablesText: '' } },
+      instanceDrawer: { visible: false, instance: null, active: 2, steps: [] },
+      modelQuery: { keyword: '', status: '' },
+      models: [
+        { id: 'M1', modelKey: 'qa_h86sw', name: '请假申请', category: '人事', status: 'PUBLISHED', currentDefinitionId: '3', updatedAt: '2026-12-29 09:00' },
+        { id: 'M2', modelKey: 'purchase_approval', name: '采购申请', category: '采购', status: 'PUBLISHED', currentDefinitionId: '2', updatedAt: '2026-12-28 17:30' },
+        { id: 'M3', modelKey: 'regular_apply', name: '转正申请', category: '人事', status: 'PUBLISHED', currentDefinitionId: '1', updatedAt: '2026-12-20 10:00' },
+        { id: 'M4', modelKey: 'draft_demo', name: '草稿流程演示', category: '', status: 'DRAFT', currentDefinitionId: '', updatedAt: '2027-01-02 09:15' },
+      ],
+      createModelDialog: { visible: false, modelKey: '', name: '', category: '', description: '' },
+      importModelDialog: { visible: false, json: '' },
+      simpleDialog: { visible: false, model: null, nodes: [{ name: '部门负责人审批', assignee: '${initiator}', candidateUsers: '', candidateGroups: '' }] },
+      versionDialog: { visible: false, model: null, rows: [] },
+      adminTabs: [
+        { key: 'definitions', label: '流程定义' }, { key: 'instances', label: '运行实例' },
+        { key: 'jobs', label: '调度作业' }, { key: 'audit', label: '审计日志' },
+        { key: 'config', label: '租户配置' }, { key: 'remote', label: '远程服务' }, { key: 'templates', label: '流程模板' },
+      ],
+      adminTab: 'definitions', defQuery: { keyword: '', status: '', page: 1 },
+      definitions: [
+        { id: 'D1', modelKey: 'qa_h86sw', name: '请假申请', versionNo: 3, processDefinitionId: 'qa_h86sw:3:7501', status: 'ACTIVE', publishedAt: '2026-12-29 09:00' },
+        { id: 'D2', modelKey: 'purchase_approval', name: '采购申请', versionNo: 2, processDefinitionId: 'purchase_approval:2:7402', status: 'ACTIVE', publishedAt: '2026-12-28 17:30' },
+        { id: 'D3', modelKey: 'regular_apply', name: '转正申请', versionNo: 1, processDefinitionId: 'regular_apply:1:7201', status: 'SUSPENDED', publishedAt: '2026-12-20 10:00' },
+      ],
+      xmlDialog: { visible: false, modelKey: '', versionNo: '', status: '', xml: '' },
+      timers: [{ id: 'T-1001', name: '超时提醒定时器', processInstanceId: 'I1', dueDate: '2027-01-03 10:00' }],
+      deadLetters: [{ id: 'DL-9', processInstanceId: 'I2', exceptionMessage: '外部审批服务连接超时' }],
+      outbox: [{ id: 'OB-8821', eventType: 'approval.task.created', status: 'PENDING', retryCount: 0, lastError: '' }],
+      auditQuery: { action: '' },
+      auditLogs: [
+        { createdAt: '2027-01-02 10:12', operatorId: 'admin', action: 'APPROVE_TASK', targetType: 'TASK', targetId: 'T-881', detailJson: '{"comment":"同意"}', reason: '' },
+        { createdAt: '2027-01-01 15:40', operatorId: 'admin', action: 'RETRY_JOB', targetType: 'JOB', targetId: 'DL-9', detailJson: '{}', reason: '手动重试' },
+      ],
+      tenantConfig: { timezone: 'Asia/Shanghai', rejectDefault: 'REJECT', retentionDays: 365, notificationChannelsJson: '{"channels":["SITE"]}', schemaMode: 'SHARED' },
+      remotes: [{ id: 'RM1', serviceKey: 'ext-finance', name: '外部财务审批', baseUrl: 'https://finance.example.com/api', authType: 'BEARER', timeoutMs: 5000, enabled: true }],
+      remoteDialog: { visible: false },
+      remoteForm: { serviceKey: '', name: '', baseUrl: '', authType: 'NONE', secretRef: '', timeoutMs: 5000, enabled: true },
+      templateKw: '', templateDialog: { visible: false },
+      templateForm: { templateKey: '', name: '', category: '', description: '', bpmnXml: '', formSchemaJson: '' },
+      templates: [
+        { id: 'TP1', templateKey: 'simple-approval', name: '通用线性审批', category: '通用', tenantId: 0, versionNo: 1, bpmnXml: '<definitions>...</definitions>', formSchemaJson: '' },
+        { id: 'TP2', templateKey: 'leave-approval', name: '请假审批模板', category: '人事', tenantId: 1, versionNo: 2, bpmnXml: '<definitions>...</definitions>', formSchemaJson: '{"fields":[]}' },
+      ],
+      templateDetail: null, templateDetailVisible: false,
+      charts: { area: null, donut: null },
+    };
+  },
+  computed: {
+    currentDomainLabel() { return (this.domains.find(d => d.key === this.domain) || {}).label || ''; },
+    sideMenus() {
+      return (this.sideGroups[this.domain] || []).map(g => ({
+        ...g, items: g.items.map(i => ({ ...i,
+          count: i.key === 'approvalTodo' ? this.approvalTasks.filter(t => t.bucket === 'todo').length
+               : i.key === 'approvalNotifications' ? this.notifications.filter(n => !n.read).length : i.count })),
+      }));
+    },
+    allMenuItems() { return Object.values(this.sideGroups).flatMap(groups => groups.flatMap(g => g.items)); },
+    searchedMenus() { return this.allMenuItems.filter(m => !this.searchKw || m.label.includes(this.searchKw)); },
+    pageTitle() {
+      const map = {
+        home: '工作台', 'hrm-org': '组织管理', 'hrm-employee': '员工管理', 'iam-role': '角色权限', 'iam-account': '账号管理',
+        approvalTodo: '我的待办', approvalDone: '已办任务', approvalStarted: '我发起的', approvalCc: '抄送我的',
+        approvalNotifications: '消息通知', approvalModels: '流程模型', approvalAdmin: '审批管理',
+      };
+      return map[this.page] || '页面';
+    },
+    pageDesc() {
+      const map = {
+        approvalTodo: '处理分配给我的审批任务，可查看业务单据与流程轨迹。',
+        approvalDone: '查看我处理过的审批任务记录。',
+        approvalStarted: '跟踪我提交的审批，支持撤回、催办与流程轨迹查看。',
+        approvalCc: '流程流转中抄送给我的审批单据，点击可查看流程详情。',
+        approvalNotifications: '审批待办、结果、催办与抄送通知。',
+        approvalModels: '创建与维护 BPMN 审批流程，发布生成不可变版本。',
+        approvalAdmin: '流程定义、运行实例、调度作业、审计日志、租户配置与远程服务集成。',
+      };
+      return map[this.page] || '';
+    },
+    approvalTabs() {
+      return [
+        { key: 'approvalTodo', label: '审批待办', count: this.approvalTasks.filter(t => t.bucket === 'todo').length },
+        { key: 'approvalDone', label: '审批已办' }, { key: 'approvalStarted', label: '我发起的' },
+        { key: 'approvalCc', label: '抄送我的' },
+        { key: 'approvalNotifications', label: '审批消息', count: this.notifications.filter(n => !n.read).length },
+        { key: 'approvalModels', label: '流程模型' }, { key: 'approvalAdmin', label: '审批管理' },
+      ];
+    },
+    orgTreeData() {
+      const kw = this.orgFilter.trim().toLowerCase();
+      const walk = nodes => nodes.map(n => ({ ...n, children: walk(n.children || []) }))
+        .filter(n => !kw || n.displayName.toLowerCase().includes(kw) || n.children.length).sort((a, b) => a.sortOrder - b.sortOrder);
+      return walk(this.orgs);
+    },
+    currentOrg() { return this.findOrg(this.orgs, this.currentOrgId); },
+    filteredEmployees() {
+      const q = this.empQuery;
+      return this.employees.filter(e => (!q.keyword || e.employeeNo.includes(q.keyword) || e.name.includes(q.keyword)) && (!q.orgId || e.orgId === q.orgId));
+    },
+    pagedEmployees() { return this.filteredEmployees.slice((this.empPage - 1) * this.empSize, this.empPage * this.empSize); },
+    filteredAccounts() {
+      const q = this.accQuery;
+      return this.accounts.filter(a => (!q.keyword || a.username.includes(q.keyword) || a.displayName.includes(q.keyword) || a.employeeNo.includes(q.keyword))
+        && (!q.status || a.status === q.status) && (!q.accountType || a.accountType === q.accountType));
+    },
+    filteredTodoTasks() {
+      const bucket = this.page === 'approvalTodo' ? 'todo' : 'done';
+      return this.approvalTasks.filter(t => t.bucket === bucket && (!this.taskQuery.keyword || (t.businessTitle || '').includes(this.taskQuery.keyword)));
+    },
+    pagedTodoTasks() { return this.filteredTodoTasks.slice((this.taskQuery.page - 1) * 20, this.taskQuery.page * 20); },
+    filteredStarted() { return this.approvalTasks.filter(t => t.bucket === 'started' && (!this.startedQuery.status || t.status === this.startedQuery.status)); },
+    startedInstances() { return this.approvalTasks.filter(t => t.bucket === 'started'); },
+    filteredCc() { return this.approvalTasks.filter(t => t.bucket === 'cc' && (!this.ccUnreadOnly || !t.read)); },
+    filteredNotifications() { return this.notifications.filter(n => !this.notifyUnreadOnly || !n.read); },
+    filteredModels() {
+      const q = this.modelQuery;
+      return this.models.filter(m => (!q.keyword || m.modelKey.includes(q.keyword) || m.name.includes(q.keyword)) && (!q.status || m.status === q.status));
+    },
+    filteredTemplates() { return this.templates.filter(t => !this.templateKw || t.templateKey.includes(this.templateKw) || t.name.includes(this.templateKw)); },
+    permTree() {
+      const kw = this.permKw.trim().toLowerCase();
+      const list = this.permissions.filter(p => !kw || p.permissionCode.toLowerCase().includes(kw) || (p.description || '').toLowerCase().includes(kw));
+      const map = new Map();
+      for (const p of list) {
+        const [mod = 'other', res = 'other'] = p.permissionCode.split(':');
+        if (!map.has(mod)) map.set(mod, new Map());
+        if (!map.get(mod).has(res)) map.get(mod).set(res, []);
+        map.get(mod).get(res).push({ key: p.permissionCode, label: (p.description || p.permissionCode) + ' · ' + p.permissionCode, isLeaf: true, children: [] });
+      }
+      return Array.from(map.entries()).map(([mod, resMap]) => ({
+        key: '@group:' + mod, label: mod, isLeaf: false,
+        children: Array.from(resMap.entries()).map(([res, codes]) => ({ key: '@group:' + mod + ':' + res, label: res, isLeaf: false, children: codes })),
+      }));
+    },
+  },
+  watch: {
+    permTree() { this.$nextTick(() => this.syncPermChecks()); },
+    permKw() { this.$nextTick(() => this.syncPermChecks()); },
+    'onboardForm.orgId'(orgId) { if (this.onboardDialog.visible) this.onboardForm.positionId = (this.positions.find(p => p.orgId === orgId) || {}).id || ''; },
+  },
+  mounted() {
+    this.setTheme(localStorage.getItem('snail-flow-theme') || 'mist-light');
+    this.$nextTick(() => { this.renderCharts(); window.addEventListener('resize', () => this.renderCharts()); });
+  },
+  methods: {
+    doLogin() { if (!this.loginForm.username) { ElementPlus.ElMessage.warning('请输入用户名'); return; } this.logged = true; this.$nextTick(() => this.renderCharts()); },
+    forgotTip() { ElementPlus.ElMessageBox.alert('请联系平台管理员执行账号重置（adminReset），重置后首次登录需修改密码。', '忘记密码？'); },
+    submitChangePwd() { if (this.pwdForm.next !== this.pwdForm.confirm) { ElementPlus.ElMessage.error('两次输入的新密码不一致'); return; } this.forceChangePwd = false; ElementPlus.ElMessage.success('密码修改成功，正在进入系统'); this.$nextTick(() => this.renderCharts()); },
+    switchLang(cmd) { this.locale = cmd; ElementPlus.ElMessage.success('语言已切换为 ' + (cmd === 'zh-CN' ? '中文' : 'English')); },
+    setTheme(id) {
+      const meta = this.themes.find(t => t.id === id) || this.themes[0];
+      this.theme = meta.id; this.currentPrimary = meta.primary;
+      document.documentElement.className = meta.mode;
+      document.documentElement.dataset.flowTheme = meta.id;
+      document.documentElement.style.removeProperty('--teal');
+      localStorage.setItem('snail-flow-theme', meta.id);
+      this.$nextTick(() => this.renderCharts());
+    },
+    applyCustomTheme(th) { this.setTheme(th.base || 'mist-light'); document.documentElement.classList.toggle('dark', th.dark); document.documentElement.classList.toggle('compact', th.compact); document.documentElement.style.setProperty('--teal', th.primary); this.currentPrimary = th.primary; this.$nextTick(() => this.renderCharts()); },
+    patchPrimary(c) { document.documentElement.style.setProperty('--teal', c); this.currentPrimary = c; this.$nextTick(() => this.renderCharts()); },
+    saveCustomTheme() {
+      if (!this.customForm.name.trim()) { ElementPlus.ElMessage.warning('请输入主题名称'); return; }
+      this.customThemes.push({ id: 'custom-' + Date.now(), name: this.customForm.name.trim(), primary: this.customForm.color, dark: this.customForm.dark, compact: this.customForm.compact, base: 'mist-light' });
+      this.applyCustomTheme(this.customThemes[this.customThemes.length - 1]);
+      ElementPlus.ElMessage.success('主题已保存并应用'); this.customForm.name = '';
+    },
+    switchDomain(key) { this.domain = key; const first = this.sideGroups[key][0].items[0]; if (first) this.go(first.key); },
+    go(key) {
+      const item = this.allMenuItems.find(m => m.key === key);
+      if (!item) return;
+      this.page = key;
+      if (key !== 'home') this.domain = key.startsWith('approval') ? 'approval' : key.startsWith('hrm-') ? 'hrm' : key.startsWith('iam-') ? 'iam' : 'platform';
+      if (!this.visited.some(v => v.key === key)) this.visited.push({ key, label: item.label });
+      this.viewKey++;
+      if (key === 'home') this.$nextTick(() => this.renderCharts());
+    },
+    closeTag(key) { this.visited = this.visited.filter(v => v.key !== key); if (this.page === key) this.go(this.visited[this.visited.length - 1].key); },
+    refreshView() { this.viewKey++; ElementPlus.ElMessage.success('已刷新当前页'); },
+    toggleFullscreen() { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen(); },
+    onUserCmd(cmd) { if (cmd === 'logout') { this.logged = false; ElementPlus.ElMessage.success('已退出登录'); } if (cmd === 'changePwd') this.forceChangePwd = true; },
+    renderCharts() {
+      if (!this.logged || !this.$refs.areaChart || !this.$refs.donutChart) return;
+      const css = getComputedStyle(document.documentElement), val = k => css.getPropertyValue(k).trim();
+      const primary = val('--teal'), text = val('--text-3'), line = val('--line');
+      this.charts.area?.dispose(); this.charts.donut?.dispose();
+      this.charts.area = echarts.init(this.$refs.areaChart);
+      this.charts.area.setOption({
+        grid: { left: 8, right: 12, top: 24, bottom: 0, containLabel: true }, tooltip: { trigger: 'axis' },
+        xAxis: { type: 'category', data: ['前端研发部', '后端研发部', '采购部', '职能管理部', '平台研发中心'], axisLine: { lineStyle: { color: line } }, axisLabel: { color: text, fontSize: 11 } },
+        yAxis: { type: 'value', splitLine: { lineStyle: { color: line } }, axisLabel: { color: text, fontSize: 11 } },
+        series: [{ type: 'line', smooth: true, symbol: 'circle', symbolSize: 6, data: [2, 2, 1, 1, 4], lineStyle: { color: primary, width: 2.5 }, itemStyle: { color: primary },
+          areaStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: primary + '44' }, { offset: 1, color: primary + '05' }]) } }],
+      });
+      this.charts.donut = echarts.init(this.$refs.donutChart);
+      this.charts.donut.setOption({
+        tooltip: { trigger: 'item' }, legend: { bottom: 0, textStyle: { color: text, fontSize: 11 } },
+        series: [{ type: 'pie', radius: ['46%', '68%'], center: ['50%', '42%'], label: { show: false },
+          data: [{ name: '前端研发部', value: 2 }, { name: '后端研发部', value: 2 }, { name: '采购部', value: 1 }, { name: '职能管理部', value: 1 }],
+          itemStyle: { borderColor: val('--panel-solid'), borderWidth: 2 } }],
+        graphic: [{ type: 'text', left: 'center', top: '37%', style: { text: '6', fontSize: 24, fontWeight: 700, fill: val('--text-1'), textAlign: 'center' } }],
+      });
+    },
+    /* ---- 组织 ---- */
+    findOrg(nodes, id) { for (const n of nodes) { if (n.id === id) return n; const hit = this.findOrg(n.children || [], id); if (hit) return hit; } return null; },
+    orgNameOf(id) { const n = this.findOrg(this.orgs, id); return n ? n.displayName : '-'; },
+    openOrgDialog(node, mode) {
+      this.orgDialog = { visible: true, editing: mode === 'edit',
+        form: mode === 'edit' && node ? { code: node.code, name: node.displayName, orgType: node.orgType, parentId: node.parentId || '', sortOrder: node.sortOrder, id: node.id, version: node.version }
+          : { code: '', name: '', orgType: node ? 'DEPARTMENT' : 'COMPANY', parentId: node ? node.id : '', sortOrder: 0 } };
+    },
+    saveOrg() {
+      const f = this.orgDialog.form;
+      if (!f.name || (!this.orgDialog.editing && !f.code)) { ElementPlus.ElMessage.warning('请填写组织编码与名称'); return; }
+      if (this.orgDialog.editing) {
+        const n = this.findOrg(this.orgs, f.id); n.displayName = f.name; n.sortOrder = f.sortOrder; n.version++;
+      } else {
+        const parent = f.parentId ? this.findOrg(this.orgs, f.parentId) : null;
+        const node = { id: 'O' + Date.now(), code: f.code.trim(), displayName: f.name.trim(), orgType: f.orgType, parentId: f.parentId || null, sortOrder: f.sortOrder, status: 'ENABLED', version: 1, children: [] };
+        if (parent) parent.children.push(node); else this.orgs.push(node);
+        this.stats[1].num++;
+      }
+      this.orgDialog.visible = false; ElementPlus.ElMessage.success('操作成功');
+    },
+    toggleOrgStatus(node) {
+      ElementPlus.ElMessageBox.confirm(`确认${node.status === 'ENABLED' ? '停用' : '启用'}「${node.displayName}」？`, '提示', { type: 'warning' }).then(() => {
+        node.status = node.status === 'ENABLED' ? 'DISABLED' : 'ENABLED'; node.version++; ElementPlus.ElMessage.success('操作成功');
+      }).catch(() => {});
+    },
+    /* ---- 员工 ---- */
+    empStatusLabel(s) { return { ACTIVE: '在职', PROBATION: '试用', RESIGNED: '离职' }[s] || s; },
+    empStatusCls(s) { return { ACTIVE: 'is-teal', PROBATION: 'is-amber', RESIGNED: 'is-muted' }[s] || 'is-muted'; },
+    searchEmp() { this.empPage = 1; },
+    resetEmpQuery() { this.empQuery = { keyword: '', orgId: '', asOf: '' }; this.empPage = 1; },
+    openEmpEdit(row) { Object.assign(this.empEditDialog, { visible: true, id: row.id, employeeNo: row.employeeNo, name: row.name, version: row.version }); },
+    saveEmpEdit() {
+      const e = this.employees.find(x => x.id === this.empEditDialog.id); if (e) { e.name = this.empEditDialog.name; e.version++; }
+      this.empEditDialog.visible = false; ElementPlus.ElMessage.success('操作成功');
+    },
+    openOnboard() { this.onboardDialog.visible = true; this.onboardForm.positionId = ''; },
+    submitOnboard() {
+      const f = this.onboardForm;
+      if (!f.employeeNo || !f.name || !f.orgId || !f.positionId) { ElementPlus.ElMessage.warning('请填写必填项'); return; }
+      this.employees.unshift({ id: 'E' + Date.now(), employeeNo: f.employeeNo.trim(), name: f.name.trim(), orgName: this.orgNameOf(f.orgId), orgId: f.orgId, positionName: (this.positions.find(p => p.id === f.positionId) || {}).displayName || '', employmentStatus: 'PROBATION', validFrom: f.effectiveDate, version: 1 });
+      this.stats[0].num = this.employees.filter(e => e.employmentStatus !== 'RESIGNED').length;
+      this.onboardDialog.visible = false; ElementPlus.ElMessage.success('操作成功');
+    },
+    /* ---- 角色与权限 ---- */
+    openRoleDialog(row) { this.roleDialog = { visible: true, editing: !!row, form: row ? { code: row.code, name: row.name, id: row.id, version: row.version } : { code: '', name: '' } }; },
+    saveRole() {
+      const f = this.roleDialog.form;
+      if (!f.code || !f.name) { ElementPlus.ElMessage.warning('请填写角色编码与名称'); return; }
+      if (this.roleDialog.editing) { const r = this.roles.find(x => x.id === f.id); r.name = f.name; r.version++; }
+      else { this.roles.push({ id: 'R' + Date.now(), code: f.code.trim(), name: f.name.trim(), dataScopeDefault: 'ORG', status: 'ENABLED', version: 1 }); this.stats[3].num = this.roles.length; }
+      this.roleDialog.visible = false; ElementPlus.ElMessage.success('操作成功');
+    },
+    openPermDialog(row) {
+      this.permDialog = { visible: true, role: row }; this.permKw = '';
+      this.selectedCodes = row.code === 'ADMIN' ? this.permissions.map(p => p.permissionCode) : ['hrm:org:view', 'hrm:employee:view', 'iam:role:view', 'iam:account:view', 'approval:task:read', 'approval:task:approve'];
+      this.$nextTick(() => this.syncPermChecks());
+    },
+    visibleLeafKeys() { return this.permTree.flatMap(g => g.children.flatMap(r => r.children.map(c => c.key))); },
+    syncPermChecks() { const vis = new Set(this.visibleLeafKeys()); this.$refs.permTreeRef?.setCheckedKeys(this.selectedCodes.filter(c => vis.has(c))); this.selectedPermCount = this.selectedCodes.length; },
+    savePerms() {
+      const vis = new Set(this.visibleLeafKeys());
+      const checked = this.$refs.permTreeRef?.getCheckedKeys(true) || [];
+      this.selectedCodes = Array.from(new Set([...this.selectedCodes.filter(c => !vis.has(c)), ...checked]));
+      this.selectedPermCount = this.selectedCodes.length;
+      this.permDialog.visible = false; ElementPlus.ElMessage.success('操作成功（全量覆盖）');
+    },
+    /* ---- 账号 ---- */
+    searchAcc() {}, resetAccQuery() { this.accQuery = { keyword: '', status: '', accountType: '' }; },
+    setAccountStatus(row, action) {
+      const label = { enable: '启用', disable: '停用', unlock: '解锁' }[action];
+      ElementPlus.ElMessageBox.confirm(`确认${label}「${row.username}」？`, '提示', { type: 'warning' }).then(() => {
+        row.status = action === 'enable' ? 'ACTIVE' : action === 'disable' ? 'DISABLED' : 'ACTIVE'; row.version++;
+        ElementPlus.ElMessage.success('操作成功');
+      }).catch(() => {});
+    },
+    resetPassword(row) {
+      ElementPlus.ElMessageBox.confirm(`重置密码：${row.username}（重置后原密码立即失效，并生成一次性临时密码；用户下次登录需修改密码）`, '提示', { type: 'warning' }).then(() => {
+        if (row.credentialVersion == null) { ElementPlus.ElMessage.warning('该账号尚未初始化密码凭据，无法重置密码'); return; }
+        row.credentialVersion++;
+        this.tempPwdDialog = { visible: true, username: row.username, password: 'Snail#T' + Math.random().toString(36).slice(2, 8) + '!' };
+      }).catch(() => {});
+    },
+    copyTempPwd() { navigator.clipboard?.writeText?.(this.tempPwdDialog.password); ElementPlus.ElMessage.success('临时密码已复制'); },
+    /* ---- 审批 ---- */
+    openHandleDialog(row, action) {
+      this.handleDialog = { visible: true, action, title: { approve: '审批通过', reject: '审批驳回', transfer: '转办任务', addSign: '加签' }[action], task: row };
+      Object.assign(this.handleForm, { comment: '', targetUserId: '', targetUserName: '', signerUserId: '', signerName: '', signType: 'BEFORE' });
+    },
+    submitHandle() {
+      const a = this.handleDialog.action, f = this.handleForm;
+      if (a === 'reject' && !f.comment.trim()) { ElementPlus.ElMessage.warning('请填写驳回意见'); return; }
+      if ((a === 'transfer' && !f.targetUserId.trim()) || (a === 'addSign' && !f.signerUserId.trim())) { ElementPlus.ElMessage.warning('请填写目标用户'); return; }
+      const row = this.handleDialog.task;
+      row.bucket = 'done'; row.action = a.toUpperCase(); row.comment = f.comment || '同意'; row.occurrenceTime = '刚刚';
+      this.handleDialog.visible = false; ElementPlus.ElMessage.success('操作成功');
+    },
+    batchTask(action) {
+      const n = this.selectedTasks.length;
+      ElementPlus.ElMessageBox.prompt(`已选择 ${n} 条任务，填写操作意见`, action === 'approve' ? '批量通过' : '批量驳回', {
+        inputPlaceholder: '操作意见（驳回必填）', inputValidator: v => action === 'approve' || !!v?.trim() || '驳回意见必填',
+      }).then(({ value }) => {
+        this.selectedTasks.forEach(t => { t.bucket = 'done'; t.action = action.toUpperCase(); t.comment = value || '同意'; t.occurrenceTime = '刚刚'; });
+        this.selectedTasks = []; ElementPlus.ElMessage.success('批量操作已完成');
+      }).catch(() => {});
+    },
+    startedStatusLabel(s) { return { RUNNING: '运行中', APPROVED: '已通过', REJECTED: '已驳回', WITHDRAWN: '已撤回' }[s] || s; },
+    remindInstance() { ElementPlus.ElMessage.success('已发送催办通知'); },
+    withdrawInstance(row) { ElementPlus.ElMessageBox.confirm(`确认撤回「${row.businessTitle}」？`, '提示', { type: 'warning' }).then(() => { row.status = 'WITHDRAWN'; row.endTime = '刚刚'; ElementPlus.ElMessage.success('已撤回'); }).catch(() => {}); },
+    readAllNotify() { this.notifications.forEach(n => n.read = true); this.approvalTasks.filter(t => t.bucket === 'cc').forEach(t => t.read = true); ElementPlus.ElMessage.success('操作成功'); },
+    submitStart() {
+      const f = this.startDialog.form;
+      if (!f.modelKey || !f.businessType || !f.businessKey || !f.businessTitle) { ElementPlus.ElMessage.warning('请填写必填项'); return; }
+      this.approvalTasks.unshift({ id: 'I' + Date.now(), bucket: 'started', businessTitle: f.businessTitle, businessType: f.businessType, businessKey: f.businessKey, modelKey: f.modelKey, definitionVersion: 1, status: 'RUNNING', startUserName: '系统管理员', startTime: '刚刚', endTime: '' });
+      this.startDialog.visible = false; ElementPlus.ElMessage.success('发起成功');
+    },
+    openInstanceDetail(row) {
+      this.instanceDrawer = { visible: true, instance: row, active: row.status === 'APPROVED' ? 3 : 2,
+        steps: [
+          { title: '发起申请', desc: (row.startUserName || '系统管理员') + ' · ' + (row.startTime || row.createTime || '刚刚') },
+          { title: '部门负责人审批', desc: '王建国 · 已通过' },
+          { title: '平台管理员审批', desc: '当前节点' },
+          { title: '流程结束', desc: row.status || 'RUNNING' },
+        ] };
+    },
+    modelLabel(s) { return { PUBLISHED: '已发布', DRAFT: '草稿', DISABLED: '已停用' }[s] || s; },
+    modelCls(s) { return { PUBLISHED: 'is-teal', DRAFT: 'is-amber', DISABLED: 'is-muted' }[s] || 'is-muted'; },
+    createModel() {
+      const d = this.createModelDialog;
+      if (!d.modelKey || !d.name) { ElementPlus.ElMessage.warning('请填写流程编码与名称'); return; }
+      this.models.unshift({ id: 'M' + Date.now(), modelKey: d.modelKey, name: d.name, category: d.category, status: 'DRAFT', currentDefinitionId: '', updatedAt: '刚刚' });
+      d.visible = false; ElementPlus.ElMessage.success('已创建，可进入设计器');
+    },
+    importModel() { this.importModelDialog.visible = false; ElementPlus.ElMessage.success('导入成功'); },
+    designModel(row) { ElementPlus.ElMessage.info('BPMN 设计器入口：' + row.name); },
+    publishModel(row) { row.status = 'PUBLISHED'; row.currentDefinitionId = String(Number(row.currentDefinitionId || 0) + 1); this.definitions.unshift({ id: 'D' + Date.now(), modelKey: row.modelKey, name: row.name, versionNo: Number(row.currentDefinitionId), processDefinitionId: row.modelKey + ':' + row.currentDefinitionId + ':7501', status: 'ACTIVE', publishedAt: '刚刚' }); ElementPlus.ElMessage.success('发布成功'); },
+    exportModel(row) { ElementPlus.ElMessage.success('已导出模型：' + row.modelKey); },
+    copyModel(row) { this.models.unshift({ ...row, id: 'M' + Date.now(), modelKey: row.modelKey + '_copy', name: row.name + '（副本）', status: 'DRAFT', currentDefinitionId: '', updatedAt: '刚刚' }); ElementPlus.ElMessage.success('已复制为草稿'); },
+    toggleModel(row) { row.status = row.status === 'DISABLED' ? 'PUBLISHED' : 'DISABLED'; ElementPlus.ElMessage.success('操作成功'); },
+    openSimpleDialog(row) { this.simpleDialog = { visible: true, model: row, nodes: [{ name: '部门负责人审批', assignee: '${initiator}', candidateUsers: '', candidateGroups: '' }] }; },
+    saveSimple() { this.simpleDialog.visible = false; ElementPlus.ElMessage.success('已生成线性审批草稿'); },
+    openVersionDialog(row) { this.versionDialog = { visible: true, model: row, rows: [{ versionNo: row.currentDefinitionId || 1, processDefinitionId: row.modelKey + ':' + (row.currentDefinitionId || 1) + ':7501', status: 'ACTIVE', publishedAt: row.updatedAt }] }; },
+    showXml(row) { this.xmlDialog = { visible: true, modelKey: row.modelKey, versionNo: row.versionNo, status: row.status, xml: '<?xml version="1.0" encoding="UTF-8"?>\n<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="Definitions_' + row.modelKey + '" targetNamespace="https://snail.platform/approval">\n  <bpmn:process id="' + row.modelKey + '" isExecutable="true" />\n</bpmn:definitions>' }; },
+    toggleDefinition(row) { row.status = row.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE'; ElementPlus.ElMessage.success('操作成功'); },
+    retryTip() { ElementPlus.ElMessage.success('重试请求已提交'); },
+    saveTenantConfig() { ElementPlus.ElMessage.success('保存配置成功'); },
+    saveRemote() {
+      const f = this.remoteForm;
+      if (!f.serviceKey || !f.name || !f.baseUrl) { ElementPlus.ElMessage.warning('请填写必填项'); return; }
+      this.remotes.push({ ...f, id: 'RM' + Date.now() }); this.remoteDialog.visible = false; ElementPlus.ElMessage.success('保存成功');
+    },
+    createTemplate() { const f = this.templateForm; if (!f.templateKey || !f.name || !f.bpmnXml) { ElementPlus.ElMessage.warning('请填写必填项'); return; } this.templates.push({ ...f, id: 'TP' + Date.now(), tenantId: 1, versionNo: 1 }); this.templateDialog.visible = false; ElementPlus.ElMessage.success('保存成功'); },
+  },
+});
+for (const [name, comp] of Object.entries(ElementPlusIconsVue)) app.component(name, comp);
+app.use(ElementPlus, { locale: window.ElementPlusLocaleZhCn });
+app.mount('#app');
+</script>
+</body>
+</html>

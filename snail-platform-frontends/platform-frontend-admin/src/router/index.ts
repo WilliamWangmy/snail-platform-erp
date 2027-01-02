@@ -18,6 +18,7 @@ const ApprovalDesignerPage = () => import('@/views/approval/designer/DesignerPag
 const ApprovalInstanceDetailView = () => import('@/views/approval/ApprovalInstanceDetailView.vue');
 const ApprovalAdminView = () => import('@/views/approval/ApprovalAdminView.vue');
 const ChangePasswordView = () => import('@/views/login/ChangePasswordView.vue');
+const UiKitView = () => import('@/views/ui-kit/UiKitView.vue');
 const ForbiddenView = () => import('@/views/error/ForbiddenView.vue');
 const NotFoundView = () => import('@/views/error/NotFoundView.vue');
 const PlaceholderView = () => import('@/views/placeholder/PlaceholderView.vue');
@@ -73,6 +74,8 @@ const staticRoutes: RouteRecordRaw[] = [
       { path: 'approval/designer/:modelId?', name: 'approval-designer', component: ApprovalDesignerPage, meta: { titleKey: 'menu.approvalDesigner', permission: 'approval:model:list' } },
       { path: 'approval/instances/:id', name: 'approval-instance-detail', component: ApprovalInstanceDetailView, meta: { titleKey: 'menu.approvalInstanceDetail', permission: 'approval:instance:read' } },
       { path: 'approval/admin', name: 'approval-admin', component: ApprovalAdminView, meta: { menuKey: 'approvalAdmin', titleKey: 'menu.approvalAdmin', icon: 'Setting' } },
+      // 组件总览：公共设计系统的登记与验收入口，不依赖后端菜单数据（设计文档 V2.0 §9.1）
+      { path: 'ui/kit', name: 'ui-kit', component: UiKitView, meta: { menuKey: 'kit', titleKey: 'menu.kit', icon: 'Grid' } },
     ],
   },
   { path: '/:pathMatch(.*)*', redirect: '/404' },

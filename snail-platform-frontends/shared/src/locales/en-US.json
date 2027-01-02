@@ -242,7 +242,9 @@
       "copyOk": "Temporary password copied",
       "copyFailed": "Copy failed. Select the password text and copy it manually.",
       "local": "Local",
-      "external": "External"
+      "internal": "Internal",
+      "external": "External",
+      "service": "Service"
     }
   },
   "sysStatus": {
@@ -264,5 +266,136 @@
     "backHome": "Back to home",
     "back": "Go back",
     "server": "Server error, please contact the administrator"
+  },
+  "kit": {
+    "eyebrow": "DESIGN SYSTEM V2.0",
+    "title": "UI Kit",
+    "subtitle": "Registry of tokens, themes and component styles from the platform-ui package. Register new components here before building pages.",
+    "note": "Never hard-code colors or sizes in pages; always reference Design Tokens. Components must not depend on business stores or APIs.",
+    "openTheme": "Theme settings",
+    "toggleDark": "Toggle dark",
+    "refreshTokens": "Refresh tokens",
+    "tokens": {
+      "title": "Design tokens",
+      "hint": "Runtime computed values from tokens.css, updating live with theme and mode.",
+      "radius": "Radius",
+      "font": "Font size",
+      "size": "Control height",
+      "layout": "Layout",
+      "body": "Body",
+      "epBase": "EP base",
+      "header": "Top bar",
+      "aside": "Sidebar",
+      "tags": "Tags bar"
+    },
+    "themes": {
+      "title": "Theme presets",
+      "hint": "6 flow themes (3 light / 3 dark), default mist-light. Click a card to switch instantly.",
+      "current": "Current theme",
+      "mode": "Mode",
+      "primary": "Primary",
+      "density": "Density",
+      "light": "Light",
+      "dark": "Dark",
+      "standard": "Standard",
+      "compact": "Compact"
+    },
+    "buttons": {
+      "title": "Buttons",
+      "hint": "One primary CTA per screen; link buttons in action columns never wrap.",
+      "primary": "Primary",
+      "default": "Default",
+      "danger": "Danger",
+      "text": "Text",
+      "link": "Link",
+      "disabled": "Disabled",
+      "loading": "Loading",
+      "large": "Large",
+      "small": "Small",
+      "icon": "Icon button"
+    },
+    "pills": {
+      "title": "Status pills",
+      "hint": "Color dot + text: never rely on color alone.",
+      "teal": "Running",
+      "amber": "Pending",
+      "danger": "Rejected",
+      "blue": "CC'd",
+      "violet": "Countersigned",
+      "muted": "Disabled"
+    },
+    "form": {
+      "title": "Forms & query area",
+      "hint": "Query cards use an adaptive grid; grouped forms use section titles with red-asterisk required rules.",
+      "keyword": "Keyword",
+      "status": "Status",
+      "created": "Created date",
+      "search": "Search",
+      "reset": "Reset",
+      "keywordPh": "Name / code",
+      "statusActive": "Enabled",
+      "statusDisabled": "Disabled",
+      "group": "Grouped form",
+      "name": "Component name",
+      "nameRule": "Required, up to 32 characters, registered in the UI Kit.",
+      "owner": "Owner",
+      "density": "Compact density",
+      "readonly": "Read-only note",
+      "remark": "Remarks",
+      "switch": "Enabled"
+    },
+    "table": {
+      "title": "Hairline table & pagination",
+      "hint": "Horizontal hairlines only, no zebra rows; hover highlights the row with a left accent bar; fixed columns use EP 2.14 is-right.",
+      "code": "Code",
+      "name": "Name",
+      "status": "Status",
+      "primary": "Primary",
+      "updated": "Updated at",
+      "action": "Actions",
+      "view": "View",
+      "edit": "Edit",
+      "add": "New",
+      "export": "Export",
+      "total": "{n} items"
+    },
+    "tree": {
+      "title": "Tree",
+      "hint": "Folder icon + count badge; filtering keeps parent nodes; permission tree is a three-level module:resource:permission structure.",
+      "ph": "Filter organizations",
+      "all": "Organization"
+    },
+    "feedback": {
+      "title": "Feedback & dialogs",
+      "hint": "Destructive actions require a MessageBox confirm; section dialogs use header / body / footer.",
+      "message": "Toast",
+      "confirm": "Confirm box",
+      "dialog": "Open dialog",
+      "confirmTitle": "Confirm destructive action",
+      "confirmText": "Disable this component?",
+      "dialogTitle": "Component registration",
+      "dialogSub": "Section dialog: title + subtitle + body + footer actions",
+      "body": "The dialog body uses the panel surface; the footer is separated by a hairline with right-aligned actions.",
+      "submit": "Submit",
+      "cancel": "Cancel",
+      "success": "Done",
+      "empty": "No data"
+    },
+    "registry": {
+      "title": "Component registry",
+      "hint": "Register new components here (name / owner / usage / status) before landing them in the platform-ui package.",
+      "name": "Name",
+      "owner": "Owner",
+      "usage": "Usage",
+      "status": "Status",
+      "stable": "Shipped",
+      "pending": "Planned",
+      "uToken": "6 flow theme variables, Element Plus overrides, --snail-* compatibility aliases",
+      "uFlow": "Mixed layout shell, hairline table, status pills, login page and theme drawer",
+      "uTheme": "Theme presets, applyFlowTheme / applyFlowPatch, localStorage persistence",
+      "uRequest": "Envelope unwrapping, snowflake ID big-int guard, 401/403 handling",
+      "uI18n": "zh-CN / en-US locale packs for menus and common copy",
+      "uSfc": "Shared SFC extraction: AppIcon, password widgets, flow trace diagram"
+    }
   }
 }

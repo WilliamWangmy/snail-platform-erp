@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n';
 import { ElMessage } from 'element-plus';
 import { Brush, Plus, Delete, MagicStick } from '@element-plus/icons-vue';
 import { useAppStore } from '@/stores/app';
-import { PRESET_COLORS, type AsideStyle, type ThemePreset } from '@/config/themes';
+import { DEFAULT_THEME_ID, PRESET_COLORS, type ThemePreset } from '@/config/themes';
 
 const props = defineProps<{ modelValue: boolean }>();
 const emit = defineEmits<{ (e: 'update:modelValue', v: boolean): void }>();
@@ -21,7 +21,6 @@ const customForm = reactive({
   color: PRESET_COLORS[0]!,
   dark: false,
   compact: false,
-  aside: 'light' as AsideStyle,
 });
 
 const saveCustom = () => {
@@ -34,8 +33,10 @@ const saveCustom = () => {
     name: customForm.name.trim(),
     primary: customForm.color,
     dark: customForm.dark,
+    mode: customForm.dark ? 'dark' : 'light',
     compact: customForm.compact,
-    aside: customForm.aside,
+    aside: 'dark',
+    base: DEFAULT_THEME_ID,
   };
   app.upsertCustomTheme(theme);
   ElMessage.success(t('theme.saved'));
@@ -45,9 +46,9 @@ const saveCustom = () => {
 
 <template>
   <el-drawer v-model="visible" :title="t('theme.title')" size="420px">
-    <!-- 内置预设 -->
+    <!-- 6 套流程主题预设 -->
     <div class="form-section-title"><el-icon><Brush /></el-icon>{{ t('theme.presets') }}</div>
-    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;">
+    <div class="theme-grid">
       <div
         v-for="th in app.builtinThemes"
         :key="th.id"
@@ -56,8 +57,8 @@ const saveCustom = () => {
         @click="app.applyTheme(th)"
       >
         <div class="token-swatch" :style="{ background: th.primary }" />
-        <div style="font-size:12px;margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{ th.name }}</div>
-        <div class="cell-muted" style="font-size:11px;">
+        <div class="theme-name">{{ th.name }}</div>
+        <div class="cell-muted theme-mode">
           {{ th.dark ? t('theme.darkLabel') : t('theme.asideLight') }}
         </div>
       </div>
@@ -65,7 +66,7 @@ const saveCustom = () => {
 
     <!-- 自建主题 -->
     <div class="form-section-title" style="margin-top:24px;"><el-icon><Plus /></el-icon>{{ t('theme.custom') }}</div>
-    <div v-if="app.customThemes.length" style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px;">
+    <div v-if="app.customThemes.length" class="theme-grid" style="margin-bottom:14px;">
       <div
         v-for="th in app.customThemes"
         :key="th.id"
@@ -74,21 +75,21 @@ const saveCustom = () => {
         @click="app.applyTheme(th)"
       >
         <div class="token-swatch" :style="{ background: th.primary }" />
-        <div style="font-size:12px;margin-top:6px;display:flex;align-items:center;">
-          <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ th.name }}</span>
-          <el-icon :size="12" style="color:var(--snail-text-secondary);" @click.stop="app.removeCustomTheme(th.id)">
+        <div class="theme-name">
+          <span class="theme-name-text">{{ th.name }}</span>
+          <el-icon :size="12" class="theme-del" @click.stop="app.removeCustomTheme(th.id)">
             <Delete />
           </el-icon>
         </div>
       </div>
     </div>
 
-    <el-form label-position="top" size="default">
+    <el-form label-position="top">
       <el-form-item :label="t('theme.name')">
         <el-input v-model="customForm.name" maxlength="24" />
       </el-form-item>
       <el-form-item :label="t('theme.primary')">
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <div class="color-row">
           <span
             v-for="c in PRESET_COLORS"
             :key="c"
@@ -101,18 +102,12 @@ const saveCustom = () => {
       </el-form-item>
       <el-form-item :label="t('theme.darkLabel')"><el-switch v-model="customForm.dark" /></el-form-item>
       <el-form-item :label="t('theme.compactLabel')"><el-switch v-model="customForm.compact" /></el-form-item>
-      <el-form-item :label="t('theme.asideLabel')">
-        <el-radio-group v-model="customForm.aside">
-          <el-radio-button value="light">{{ t('theme.asideLight') }}</el-radio-button>
-          <el-radio-button value="dark">{{ t('theme.asideDark') }}</el-radio-button>
-        </el-radio-group>
-      </el-form-item>
       <el-button type="primary" style="width:100%;" @click="saveCustom">{{ t('theme.save') }}</el-button>
     </el-form>
 
-    <!-- 快速手动微调 -->
+    <!-- 快速主色微调 -->
     <div class="form-section-title" style="margin-top:24px;"><el-icon><MagicStick /></el-icon>{{ t('theme.primary') }}</div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px;">
+    <div class="color-row" style="margin-bottom:18px;">
       <span
         v-for="c in PRESET_COLORS"
         :key="c"
@@ -127,17 +122,12 @@ const saveCustom = () => {
 </template>
 
 <style scoped>
-.color-dot {
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  cursor: pointer;
-  border: 2px solid transparent;
-  display: inline-block;
-}
-
-.color-dot.is-active {
-  border-color: var(--snail-primary);
-  box-shadow: var(--snail-focus-ring);
-}
+.theme-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.theme-name { font-size: 12px; margin-top: 6px; display: flex; align-items: center; gap: 4px; }
+.theme-name-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.theme-mode { font-size: 11px; }
+.theme-del { color: var(--text-3); }
+.color-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.color-dot { width: 24px; height: 24px; border-radius: 50%; cursor: pointer; border: 2px solid transparent; display: inline-block; }
+.color-dot.is-active { border-color: var(--teal); box-shadow: 0 0 0 3px var(--teal-soft); }
 </style>

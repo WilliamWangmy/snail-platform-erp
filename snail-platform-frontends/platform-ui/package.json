@@ -1,0 +1,14 @@
+{
+  "name": "@snail/platform-ui",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./styles/tokens.css": "./src/styles/tokens.css",
+    "./styles/flow.css": "./src/styles/flow.css",
+    "./theme": "./src/theme/index.ts"
+  },
+  "peerDependencies": {
+    "vue": "3.5.47"
+  }
+}

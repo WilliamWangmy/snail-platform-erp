@@ -312,17 +312,7 @@
   flex-shrink: 0;
 }
 
-/* 语义色（设计文档 §3.3 白名单：允许字面量） */
-.status-pill.is-success { color: #237804; background: #f0fbe8; }
-.status-pill.is-warning { color: #a15c00; background: #fff5e0; }
-.status-pill.is-danger  { color: #b42318; background: #fdeceb; }
-.status-pill.is-info    { color: #475467; background: #f0f1f3; }
-.status-pill.is-primary { color: var(--snail-primary); background: var(--snail-soft); }
-
-html.dark .status-pill.is-success { color: #a3d134; background: rgba(103, 194, 58, 0.14); }
-html.dark .status-pill.is-warning { color: #f0b429; background: rgba(230, 162, 60, 0.14); }
-html.dark .status-pill.is-danger  { color: #f97066; background: rgba(245, 34, 54, 0.14); }
-html.dark .status-pill.is-info    { color: #98a2b3; background: rgba(152, 162, 179, 0.14); }
+/* 语义状态色由 @snail/platform-ui/styles/flow.css 统一提供（V2.0 §5.3），此处不再硬编码 */
 
 /* ============ 5.4 树 ============ */
 .el-tree {

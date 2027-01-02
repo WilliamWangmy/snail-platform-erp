@@ -8,7 +8,7 @@ import { UI_CONFIG } from '@/config/ui-config';
 import type { AccountStatus, AccountType, AccountView } from '@/api/types';
 import type { PageResult } from '@snail/shared';
 
-const { t } = useI18n();
+const { t, te } = useI18n();
 
 /* ---------------- 查询 ---------------- */
 const loading = ref(false);
@@ -31,8 +31,19 @@ const ACCOUNT_STATUS: Record<AccountStatus, { pill: string; label: string }> = {
 };
 
 const ACCOUNT_TYPE: Record<AccountType, string> = {
-  LOCAL: 'iam.account.local',
+  INTERNAL: 'iam.account.internal',
   EXTERNAL: 'iam.account.external',
+  SERVICE: 'iam.account.service',
+};
+
+/** vue-i18n 11 对空/undefined key 会抛 Invalid arguments，未知枚举值统一回退显示原值。 */
+const accountTypeLabel = (type?: string): string => {
+  const key = type ? ACCOUNT_TYPE[type as AccountType] : '';
+  return key && te(key) ? t(key) : (type || '-');
+};
+const accountStatusLabel = (status?: string): string => {
+  const entry = status ? ACCOUNT_STATUS[status as AccountStatus] : undefined;
+  return entry?.label && te(entry.label) ? t(entry.label) : (status || '-');
 };
 
 let loadSeq = 0;
@@ -178,7 +189,7 @@ onMounted(load);
             </el-form-item>
             <el-form-item :label="t('iam.account.accountType')">
               <el-select v-model="query.accountType" clearable style="width:100%;">
-                <el-option v-for="(v, k) in ACCOUNT_TYPE" :key="k" :value="k" :label="t(v)" />
+                <el-option v-for="(_, k) in ACCOUNT_TYPE" :key="k" :value="k" :label="accountTypeLabel(k)" />
               </el-select>
             </el-form-item>
           </div>
@@ -203,12 +214,12 @@ onMounted(load);
           </el-table-column>
           <el-table-column prop="displayName" :label="t('iam.account.displayName')" min-width="120" />
           <el-table-column :label="t('iam.account.accountType')" width="90">
-            <template #default="{ row }"><span class="cell-muted">{{ t(ACCOUNT_TYPE[row.accountType as AccountType]) }}</span></template>
+            <template #default="{ row }"><span class="cell-muted">{{ accountTypeLabel(row.accountType) }}</span></template>
           </el-table-column>
           <el-table-column :label="t('common.status')" width="110">
             <template #default="{ row }">
               <span class="status-pill" :class="ACCOUNT_STATUS[row.status as AccountStatus]?.pill">
-                <i class="dot" />{{ t(ACCOUNT_STATUS[row.status as AccountStatus]?.label ?? '') }}
+                <i class="dot" />{{ accountStatusLabel(row.status) }}
               </span>
             </template>
           </el-table-column>

@@ -242,7 +242,9 @@
       "copyOk": "临时密码已复制",
       "copyFailed": "复制失败，请手动选择密码文本复制",
       "local": "本地",
-      "external": "外部"
+      "internal": "内部",
+      "external": "外部",
+      "service": "服务"
     }
   },
   "sysStatus": {
@@ -264,5 +266,136 @@
     "backHome": "返回工作台",
     "back": "返回",
     "server": "服务异常，请联系管理员"
+  },
+  "kit": {
+    "eyebrow": "DESIGN SYSTEM V2.0",
+    "title": "组件总览",
+    "subtitle": "本页登记 platform-ui 公共包的令牌、主题与组件视觉层；新组件先在此登记，再落地到页面。",
+    "note": "页面禁止散落写死颜色与尺寸，一律引用 Design Tokens；组件层不依赖任何业务 store / API。",
+    "openTheme": "主题设置",
+    "toggleDark": "切换深浅",
+    "refreshTokens": "刷新令牌",
+    "tokens": {
+      "title": "设计令牌",
+      "hint": "取自 tokens.css 的运行时计算值，随主题与明暗实时变化。",
+      "radius": "圆角",
+      "font": "字号",
+      "size": "组件高度",
+      "layout": "布局",
+      "body": "正文",
+      "epBase": "EP 基准",
+      "header": "顶栏",
+      "aside": "侧栏",
+      "tags": "标签栏"
+    },
+    "themes": {
+      "title": "主题预设",
+      "hint": "6 套流程主题（3 浅 3 深），默认 mist-light；点击卡片即时切换。",
+      "current": "当前主题",
+      "mode": "模式",
+      "primary": "主色",
+      "density": "密度",
+      "light": "浅色",
+      "dark": "深色",
+      "standard": "标准",
+      "compact": "紧凑"
+    },
+    "buttons": {
+      "title": "按钮",
+      "hint": "每屏仅一个主按钮；操作列 link 按钮不换行。",
+      "primary": "主按钮",
+      "default": "次按钮",
+      "danger": "危险操作",
+      "text": "文字按钮",
+      "link": "链接按钮",
+      "disabled": "禁用",
+      "loading": "加载中",
+      "large": "大号",
+      "small": "小号",
+      "icon": "图标按钮"
+    },
+    "pills": {
+      "title": "状态胶囊",
+      "hint": "色点 + 文案双通道，不只靠颜色传达状态。",
+      "teal": "运行中",
+      "amber": "待处理",
+      "danger": "已驳回",
+      "blue": "已抄送",
+      "violet": "已加签",
+      "muted": "已停用"
+    },
+    "form": {
+      "title": "表单与查询区",
+      "hint": "查询卡自适应网格；分组表单用分区标题，必填项红星加规则说明。",
+      "keyword": "关键字",
+      "status": "状态",
+      "created": "创建日期",
+      "search": "查询",
+      "reset": "重置",
+      "keywordPh": "名称 / 编码",
+      "statusActive": "启用",
+      "statusDisabled": "停用",
+      "group": "分组表单",
+      "name": "组件名称",
+      "nameRule": "必填，最长 32 个字符，用于在组件总览登记。",
+      "owner": "负责人",
+      "density": "紧凑密度",
+      "readonly": "只读说明",
+      "remark": "备注",
+      "switch": "启用"
+    },
+    "table": {
+      "title": "发丝线表格与分页",
+      "hint": "仅横向发丝线、无斑马纹；hover 行高亮并出现左侧强调条；固定列走 EP 2.14 的 is-right。",
+      "code": "编码",
+      "name": "名称",
+      "status": "状态",
+      "primary": "主色",
+      "updated": "更新时间",
+      "action": "操作",
+      "view": "查看",
+      "edit": "编辑",
+      "add": "新建",
+      "export": "导出",
+      "total": "共 {n} 条"
+    },
+    "tree": {
+      "title": "树",
+      "hint": "文件夹图标 + 计数徽标，过滤保留父节点；权限树为三级 模块:资源:权限点。",
+      "ph": "过滤组织",
+      "all": "组织架构"
+    },
+    "feedback": {
+      "title": "反馈与弹框",
+      "hint": "破坏性操作走 MessageBox 二次确认；分区弹框 header / body / footer 结构。",
+      "message": "轻提示",
+      "confirm": "二次确认",
+      "dialog": "打开弹框",
+      "confirmTitle": "危险操作确认",
+      "confirmText": "确认停用该组件？",
+      "dialogTitle": "组件登记示例",
+      "dialogSub": "分区弹框：标题 + 副标题 + 内容 + 底部操作",
+      "body": "弹框内容区使用面板底色，底部以发丝线分隔并右对齐操作。",
+      "submit": "提交",
+      "cancel": "取消",
+      "success": "操作成功",
+      "empty": "暂无数据"
+    },
+    "registry": {
+      "title": "组件登记表",
+      "hint": "新组件先在此登记（名称 / 归属 / 用途 / 状态），再落地到 platform-ui 公共包。",
+      "name": "名称",
+      "owner": "归属",
+      "usage": "用途",
+      "status": "状态",
+      "stable": "已落地",
+      "pending": "待补",
+      "uToken": "6 套流程主题变量、Element Plus 覆写、--snail-* 兼容别名",
+      "uFlow": "混合布局外壳、发丝线表格、状态胶囊、登录页与主题抽屉",
+      "uTheme": "主题预设、applyFlowTheme / applyFlowPatch、localStorage 持久化",
+      "uRequest": "字符串信封解包、雪花 ID 大整数 parse 前保护、401/403 处理",
+      "uI18n": "zh-CN / en-US 语言包，菜单与公共文案",
+      "uSfc": "AppIcon、密码组件、流程轨迹图等通用 SFC 抽取"
+    }
   }
 }

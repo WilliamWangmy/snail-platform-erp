@@ -22,12 +22,9 @@ for (const [key, component] of Object.entries(ElementPlusIconsVue)) {
   app.component(key, component);
 }
 
-// 主题：恢复持久化主题 → syncDom（坑位 #2/#5 的统一修复入口）
+// 主题：恢复持久化主题（snail-flow-theme）并同步 html.dark/light + data-flow-theme + compact
 const appStore = useAppStore();
-const saved = appStore.builtinThemes.find((t) => t.id === appStore.themeId)
-  ?? appStore.customThemes.find((t) => t.id === appStore.themeId);
-if (saved) appStore.applyTheme(saved, false);
-else appStore.syncDom();
+appStore.syncDom();
 
 // 登录态恢复：有令牌先取 /auth/me，失败清令牌（路由守卫兜底）
 const auth = useAuthStore();

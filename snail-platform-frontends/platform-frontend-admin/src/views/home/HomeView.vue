@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import { markRaw } from 'vue';
@@ -8,11 +8,13 @@ import { User, OfficeBuilding, Key, Stamp, DataAnalysis, Plus } from '@element-p
 import { hrmApi } from '@/api/hrm';
 import { iamApi } from '@/api/iam';
 import { useAuthStore } from '@/stores/auth';
+import { useAppStore } from '@/stores/app';
 import type { OrgHeadcount, OrganizationNode } from '@/api/types';
 
 const { t } = useI18n();
 const router = useRouter();
 const auth = useAuthStore();
+const app = useAppStore();
 
 const loading = ref(true);
 const headcounts = ref<Array<{ orgId: string; headcount: number; orgName: string }>>([]);
@@ -23,10 +25,10 @@ let areaChart: echarts.ECharts | null = null;
 let donutChart: echarts.ECharts | null = null;
 
 const stats = ref([
-  { key: 'statEmployees', num: 0, icon: markRaw(User), color: '#4475a7' },
-  { key: 'statOrgs', num: 0, icon: markRaw(OfficeBuilding), color: '#52c41a' },
-  { key: 'statAccounts', num: 0, icon: markRaw(Key), color: '#fa8c16' },
-  { key: 'statRoles', num: 0, icon: markRaw(Stamp), color: '#722ed1' },
+  { key: 'statEmployees', num: 0, icon: markRaw(User), color: 'var(--teal)' },
+  { key: 'statOrgs', num: 0, icon: markRaw(OfficeBuilding), color: 'var(--amber)' },
+  { key: 'statAccounts', num: 0, icon: markRaw(Key), color: 'var(--blue)' },
+  { key: 'statRoles', num: 0, icon: markRaw(Stamp), color: 'var(--violet)' },
 ]);
 
 /** orgId → 组织名（org-headcount 只回 orgId+headcount，名称从组织树解析） */
@@ -45,10 +47,14 @@ const orgNameOf = (id: string): string => {
 
 const renderCharts = () => {
   if (!areaRef.value || !donutRef.value) return;
-  const palette = getComputedStyle(document.documentElement).getPropertyValue('--snail-primary').trim() || '#4475a7';
-  const textColor = getComputedStyle(document.documentElement).getPropertyValue('--snail-text-secondary').trim() || '#6b7280';
-  const borderColor = getComputedStyle(document.documentElement).getPropertyValue('--snail-border').trim() || '#d7e0ea';
-  const isDark = document.documentElement.classList.contains('dark');
+  const css = getComputedStyle(document.documentElement);
+  const palette = css.getPropertyValue('--teal').trim() || '#0f9f82';
+  const textColor = css.getPropertyValue('--text-3').trim() || '#6a8682';
+  const borderColor = css.getPropertyValue('--line').trim() || 'rgba(14, 66, 58, .12)';
+  const surface = css.getPropertyValue('--bg-3').trim() || '#ffffff';
+  const chartPalette = ['--teal', '--amber', '--blue', '--violet', '--danger']
+    .map((k) => css.getPropertyValue(k).trim())
+    .filter(Boolean);
 
   areaChart?.dispose();
   donutChart?.dispose();
@@ -88,6 +94,7 @@ const renderCharts = () => {
   const top = [...headcounts.value].sort((a, b) => b.headcount - a.headcount).slice(0, 6);
   donutChart = echarts.init(donutRef.value);
   donutChart.setOption({
+    color: chartPalette,
     tooltip: { trigger: 'item' },
     legend: { bottom: 0, textStyle: { color: textColor, fontSize: 11 } },
     series: [{
@@ -96,7 +103,7 @@ const renderCharts = () => {
       center: ['50%', '42%'],
       label: { show: false },
       data: top.map((h) => ({ name: h.orgName, value: h.headcount })),
-      itemStyle: { borderColor: isDark ? '#121418' : '#ffffff', borderWidth: 2 },
+      itemStyle: { borderColor: surface, borderWidth: 2 },
     }],
     graphic: [{
       type: 'text',
@@ -152,6 +159,11 @@ onMounted(async () => {
   }
 });
 
+/** 主题切换后图表颜色随 Flow tokens 重绘（demo 对齐） */
+watch(() => [app.themeId, app.primary, app.dark], () => {
+  if (areaRef.value && donutRef.value) renderCharts();
+});
+
 onBeforeUnmount(() => {
   window.removeEventListener('resize', resize);
   areaChart?.dispose();
@@ -178,7 +190,7 @@ const todos = ref([
     <!-- KPI -->
     <div class="stat-grid">
       <div v-for="s in stats" :key="s.key" class="stat-card">
-        <span class="ico" :style="{ background: s.color }">
+        <span class="ico" :style="{ '--accent': s.color }">
           <el-icon :size="22"><component :is="s.icon" /></el-icon>
         </span>
         <div>

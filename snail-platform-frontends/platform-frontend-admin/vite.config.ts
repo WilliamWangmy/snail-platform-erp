@@ -9,8 +9,9 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
-      // shared 以源码方式引用（无独立构建），统一走 alias 保证 HMR 与类型直通
+      // shared / platform-ui 以源码方式引用（无独立构建），统一走 alias 保证 HMR 与类型直通
       '@snail/shared': fileURLToPath(new URL('../shared/src', import.meta.url)),
+      '@snail/platform-ui': fileURLToPath(new URL('../platform-ui/src', import.meta.url)),
     },
   },
   server: {

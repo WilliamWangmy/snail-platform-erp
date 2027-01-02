@@ -15,11 +15,13 @@
     "paths": {
       "@/*": ["src/*"],
       "@snail/shared": ["../shared/src/index.ts"],
-      "@snail/shared/*": ["../shared/src/*"]
+      "@snail/shared/*": ["../shared/src/*"],
+      "@snail/platform-ui": ["../platform-ui/src/theme/index.ts"],
+      "@snail/platform-ui/*": ["../platform-ui/src/*"]
     },
     "types": ["vite/client", "node"],
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "noEmit": true
   },
-  "include": ["src/**/*.ts", "src/**/*.vue", "vite.config.ts", "../shared/src/**/*.ts"]
+  "include": ["src/**/*.ts", "src/**/*.vue", "vite.config.ts", "../shared/src/**/*.ts", "../platform-ui/src/**/*.ts"]
 }

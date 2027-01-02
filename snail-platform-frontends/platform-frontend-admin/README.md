@@ -2,6 +2,8 @@
 
 平台管理端（组织人事 / 身份权限 / 菜单与配置）。已按《platform-frontend-admin-UI设计系统-详细设计》V1.0 实现登录/强改密、工作台、组织、员工、角色权限、账号等页面，接入 **真实后端接口**（`snail-platform-app` :8080，经 Vite 代理同源访问）。设计文档中标注「规划/未实现」的部分（动态菜单、权限弹框双栏、通知中心、`/ui/kit` 等）当前尚未实现，详见文末「与设计文档的实现差异」。
 
+> **UI 基线演进（2027-01-02）**：全站 UI 已统一为流程前端视觉体系，设计文档已修订为 V2.0；本工程**已完成迁移**，样式与主题统一消费 `../platform-ui`（`@snail/platform-ui`），布局改为「顶栏业务域 + 侧栏多级菜单」，`../shared` 收敛了雪花 ID 精度保护。HTML demo 在 `../ui-demo-flow/index.html`。`/ui/kit` 组件总览页已上线（静态路由 + 侧栏固定入口，`src/views/ui-kit/UiKitView.vue`）。文末「与设计文档的实现差异」为 V1.0 历史记录，现行口径以 V2.0 文档为准。
+
 环境要求：Node.js >= 22.12.0（`package.json` 的 `engines.node`），后端 `snail-platform-app` 在 `http://localhost:8080` 运行。
 
 ## 快速开始
@@ -57,7 +59,7 @@ npm run admin:build
 - 样式约定（目标）：颜色/尺寸优先引用 `tokens.scss` 与 `src/config/ui-config.ts`（设计白名单：status-pill 语义色、侧边栏深色调色板）。**现状未完全达标**：`HomeView.vue` 统计卡/图表存在硬编码十六进制色值，部分页面仍有 scoped 样式与内联尺寸，待整改；
 - 状态/破坏性操作（启用/停用/解锁/重置密码）均经 MessageBox 二次确认；状态操作传账号行 `version`，重置密码传凭据行 `credentialVersion`；
 - ID 一律按 string 处理；角色/账号授权为全量覆盖语义（PUT）；
-- 约定（目标）：新组件先按设计文档 §5 规格评审并落到 `components.scss`，页面零定制样式。现状：`/ui/kit` 组件登记页尚未建立，`components.scss` 中「新组件先在 /ui/kit 登记」的注释暂无对应页面，部分页面仍有 scoped 样式。
+- 约定（目标）：新组件先按设计文档 §5 规格评审并落到 `@snail/platform-ui` 视觉层（`flow.css`），页面零定制样式。现状：`/ui/kit` 组件总览页已上线（`src/views/ui-kit/UiKitView.vue`，静态路由 `/ui/kit` + 侧栏固定入口），令牌、主题、组件示例与组件登记表在该页维护；部分页面仍有 scoped 样式，通用 SFC 尚未抽取。
 
 ## 与设计文档的实现差异（截至 2026-12-28）
 
@@ -68,6 +70,6 @@ npm run admin:build
 - **角色权限弹框**：当前为单栏搜索 + `el-tree`，无右侧权限点说明双栏、无展开/收起按钮；「已选 N 个权限点」在树下方 `.form-hint`；分组节点目前渲染 `Key` 图标（设计 §5.4 要求权限树不加图标，待整改）；
 - **工作台**：KPI 卡仅图标块 + 数值 + 标签，无环比箭头与 Sparkline；底部为常用入口 + 待办（1 条静态数据），无「设计规范卡」；Area 图展示按组织人数（`org-headcount`），非时间趋势；
 - **登录页**：无演示账号 chips；强改密为独立页面 `/change-password`，不是弹窗；
-- **组件总览 `/ui/kit`**：无路由、无 `src/views/ui-kit/`；
+- **组件总览 `/ui/kit`**：V1.0 时无路由、无 `src/views/ui-kit/`；**已于 2027-01-02 上线**（静态路由 `/ui/kit`，侧栏「平台总览 → 平台配置 → 组件总览」固定入口），本项仅作历史记录；
 - **原型基线/校验工具**：`ui-demo/index-v7.html`、`ui-demo/tools/check-static.py`、`ui-demo/tools/shoot.js` 未随仓库提供（无 `ui-demo/` 目录）；
 - **BFF**：设计中的 `snail-erp-bff-admin` 聚合尚未建设，当前经 Vite 代理（生产 nginx）直连 `snail-platform-app`。

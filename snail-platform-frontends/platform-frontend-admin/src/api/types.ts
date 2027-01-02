@@ -7,7 +7,7 @@
 export type EnableStatus = 'ENABLED' | 'DISABLED';
 export type OrgType = 'COMPANY' | 'DEPARTMENT' | 'FACTORY' | 'OFFICE' | 'TEAM';
 export type EmploymentStatus = 'ACTIVE' | 'PROBATION' | 'RESIGNED';
-export type AccountType = 'LOCAL' | 'EXTERNAL';
+export type AccountType = 'INTERNAL' | 'EXTERNAL' | 'SERVICE';
 export type AccountStatus = 'ACTIVE' | 'LOCKED' | 'DISABLED' | 'PENDING_ACTIVATION';
 
 /* ---------- auth（/api/v1/iam/auth） ---------- */
