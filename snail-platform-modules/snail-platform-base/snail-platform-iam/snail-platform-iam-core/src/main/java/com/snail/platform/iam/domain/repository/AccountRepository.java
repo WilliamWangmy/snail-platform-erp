@@ -43,6 +43,19 @@ public interface AccountRepository {
 
     public Long findPrimaryLegalEntityId(long tenantId, long accountId);
 
+    /**
+     * 乐观锁更新主法人绑定行的法人归属（HRM 调动事件联动）。
+     *
+     * @param tenantId 租户 ID
+     * @param accountId 账号 ID
+     * @param legalEntityId 目标法人 ID
+     * @param updaterId 更新人 ID，可空
+     * @param updateTime 更新时间
+     * @return 影响行数；0 表示主绑定行不存在或版本冲突
+     */
+    public int updatePrimaryLegalEntity(long tenantId, long accountId, Long legalEntityId, Long updaterId,
+                                        Instant updateTime);
+
     public PageResult<AccountView> page(long tenantId, AccountQuery query);
 
     public AccountView toView(AccountData data);

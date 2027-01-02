@@ -4,6 +4,7 @@ import com.snail.platform.iam.domain.repository.AccountRepository;
 import com.snail.platform.iam.domain.repository.CredentialRepository;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.snail.platform.framework.core.response.PageResult;
@@ -247,6 +248,44 @@ public class AccountRepositoryImpl implements AccountRepository {
                         .eq(AccountTenantPo::getIsPrimary, 1)
                         .eq(AccountTenantPo::getStatus, "ENABLED"));
         return binding == null ? null : binding.getLegalEntityId();
+    }
+
+    /**
+     * 乐观锁更新主法人绑定行的法人归属（HRM 调动事件联动）。
+     *
+     * <p>先读主绑定行取当前版本再条件更新；绑定行不存在或版本冲突返回 0，
+     * 由服务层转换为 VERSION_CONFLICT 可重试错误。</p>
+     *
+     * @param tenantId 租户 ID
+     * @param accountId 账号 ID
+     * @param legalEntityId 目标法人 ID
+     * @param updaterId 更新人 ID，可空
+     * @param updateTime 更新时间
+     * @return 影响行数；0 表示主绑定行不存在或版本冲突
+     */
+    public int updatePrimaryLegalEntity(long tenantId, long accountId, Long legalEntityId, Long updaterId,
+                                        Instant updateTime) {
+        AccountTenantPo binding = persistence.mapper(AccountTenantMapper.class).selectOne(
+                new LambdaQueryWrapper<AccountTenantPo>()
+                        .eq(AccountTenantPo::getTenantId, tenantId)
+                        .eq(AccountTenantPo::getAccountId, accountId)
+                        .eq(AccountTenantPo::getIsPrimary, 1)
+                        .eq(AccountTenantPo::getStatus, "ENABLED"));
+        if (binding == null) {
+            return 0;
+        }
+        AccountTenantPo patch = new AccountTenantPo();
+        patch.setLegalEntityId(legalEntityId);
+        patch.setUpdaterId(updaterId);
+        patch.setUpdateTime(updateTime);
+        patch.setVersion(binding.getVersion() + 1);
+        return persistence.mapper(AccountTenantMapper.class).update(patch,
+                new LambdaUpdateWrapper<AccountTenantPo>()
+                        .eq(AccountTenantPo::getTenantId, tenantId)
+                        .eq(AccountTenantPo::getAccountId, accountId)
+                        .eq(AccountTenantPo::getIsPrimary, 1)
+                        .eq(AccountTenantPo::getStatus, "ENABLED")
+                        .eq(AccountTenantPo::getVersion, binding.getVersion()));
     }
 
     /**

@@ -204,6 +204,36 @@ public class AccountApplicationService {
     }
 
     /**
+     * 同步账号主法人归属（HRM 调动事件联动）：归属一致时空操作，变更时更新
+     * 主法人绑定行（乐观锁）、吊销既有访问令牌并写审计。
+     *
+     * <p>既有令牌携带旧法人上下文，更新绑定后统一吊销，由下次访问重新签发。
+     * 绑定行乐观锁冲突抛 VERSION_CONFLICT 由调用方按可重试错误处理。</p>
+     *
+     * @param id 账号 ID
+     * @param legalEntityId 目标法人 ID，空值视为无归属事实不做变更
+     */
+    public void syncLegalEntity(long id, Long legalEntityId) {
+        long tenantId = tenantContext.requireTenantId();
+        transactions.execute(() -> {
+            Long current = accountRepository.findPrimaryLegalEntityId(tenantId, id);
+            if (legalEntityId == null || legalEntityId.equals(current)) {
+                return null;
+            }
+            int updated = accountRepository.updatePrimaryLegalEntity(tenantId, id, legalEntityId,
+                    operatorId(), Instant.now());
+            if (updated == 0) {
+                throw new BizException(IamErrorCode.VERSION_CONFLICT);
+            }
+            // 主法人参与令牌契约（legal_entity_id claim），归属变更后既有令牌立即失效
+            tokenRevocations.revokeAccountTokens(tenantId, id, Instant.now());
+            audit.writeTenantEvent("ACCOUNT_LEGAL_ENTITY_CHANGED", id, operatorSubject(), null, "SUCCESS",
+                    "{\"legalEntityId\":" + legalEntityId + "}");
+            return null;
+        });
+    }
+
+    /**
      * 停用账号：状态转 DISABLED 并联动 Keycloak 禁用用户。
      *
      * @param id 账号 ID
