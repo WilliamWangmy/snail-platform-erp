@@ -270,7 +270,7 @@
   "kit": {
     "eyebrow": "DESIGN SYSTEM V2.0",
     "title": "UI Kit",
-    "subtitle": "Registry of tokens, themes and component styles from the platform-ui package. Register new components here before building pages.",
+    "subtitle": "Registry of tokens, themes and component styles from the shared package. Register new components here before building pages.",
     "note": "Never hard-code colors or sizes in pages; always reference Design Tokens. Components must not depend on business stores or APIs.",
     "openTheme": "Theme settings",
     "toggleDark": "Toggle dark",
@@ -383,7 +383,7 @@
     },
     "registry": {
       "title": "Component registry",
-      "hint": "Register new components here (name / owner / usage / status) before landing them in the platform-ui package.",
+      "hint": "Register new components here (name / owner / usage / status) before landing them in the shared package.",
       "name": "Name",
       "owner": "Owner",
       "usage": "Usage",

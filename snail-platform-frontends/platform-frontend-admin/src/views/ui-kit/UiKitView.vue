@@ -145,12 +145,12 @@ const submitDialog = () => {
 
 /* ---------------- 组件登记表 ---------------- */
 const registry = computed(() => [
-  { name: 'Design Tokens', owner: '@snail/platform-ui/styles/tokens.css', usage: t('kit.registry.uToken'), ok: true },
-  { name: 'Flow 视觉层', owner: '@snail/platform-ui/styles/flow.css', usage: t('kit.registry.uFlow'), ok: true },
-  { name: '主题与持久化', owner: '@snail/platform-ui/theme', usage: t('kit.registry.uTheme'), ok: true },
+  { name: 'Design Tokens', owner: '@snail/shared/styles/tokens.css', usage: t('kit.registry.uToken'), ok: true },
+  { name: 'Flow 视觉层', owner: '@snail/shared/styles/flow.css', usage: t('kit.registry.uFlow'), ok: true },
+  { name: '主题与持久化', owner: '@snail/shared/theme', usage: t('kit.registry.uTheme'), ok: true },
   { name: '请求与雪花 ID 保护', owner: '@snail/platform-shared/request', usage: t('kit.registry.uRequest'), ok: true },
   { name: 'i18n 语言包', owner: '@snail/platform-shared/locales', usage: t('kit.registry.uI18n'), ok: true },
-  { name: '通用 SFC 组件', owner: '@snail/platform-ui/components', usage: t('kit.registry.uSfc'), ok: false },
+  { name: '通用 SFC 组件', owner: '@snail/shared/components', usage: t('kit.registry.uSfc'), ok: false },
 ]);
 
 /** 表格操作列与单元格链接的演示反馈。 */

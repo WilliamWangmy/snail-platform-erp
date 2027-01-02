@@ -13,7 +13,7 @@
 
 - `ui-demo-flow/index.html`：全功能 HTML demo（147 KB，浏览器直开），按 admin 真实页面源码还原字段、查询、表格、弹窗与交互，套用 6 套流程主题（默认 `mist-light`）与「顶栏业务域 + 侧栏多级菜单」混合布局；`ui-demo-flow/index-v1.html` 为早期简版对照。
 - `ui-demo-flow/tools/verify-full.js`：系统 Edge 无头逐页走查脚本，截图在 `ui-demo-flow/shots-full/`，通过标志 `ERRORS: none`。
-- **正式工程迁移现状**：公共包 `platform-ui`（`@snail/platform-ui`，workspace 源码包）已建立，提供 6 套流程主题、Design Tokens、EP 覆写与 Flow 视觉层；`@snail/platform-shared` 已收敛雪花 ID 大整数保护；`platform-frontend-approval` 与 `platform-frontend-admin` 均已消费该视觉体系（admin 采用「顶栏业务域 + 侧栏多级菜单」混合布局）。`/ui/kit` 组件总览页已上线（admin `/ui/kit`）；approval 补齐 i18n、通用 SFC 抽取与 12 个待建前端脚手架按 V2.0 文档后续推进。
+- **正式工程迁移现状**：公共包 `shared`（`@snail/platform-shared`，workspace 源码包，无独立构建）统一提供 6 套流程主题、Design Tokens、EP 覆写与 Flow 视觉层（`src/theme`、`src/styles`）、雪花 ID 大整数保护、i18n 与请求封装，**不另建 `platform-ui` 包**；`platform-frontend-approval` 与 `platform-frontend-admin` 均已消费该视觉体系（admin 采用「顶栏业务域 + 侧栏多级菜单」混合布局）。`/ui/kit` 组件总览页已上线（admin `/ui/kit`）；approval 补齐 i18n、通用 SFC 抽取与 12 个待建前端脚手架按 V2.0 文档后续推进。
 
 ## 环境要求
 

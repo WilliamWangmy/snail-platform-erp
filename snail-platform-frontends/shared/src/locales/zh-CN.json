@@ -270,7 +270,7 @@
   "kit": {
     "eyebrow": "DESIGN SYSTEM V2.0",
     "title": "组件总览",
-    "subtitle": "本页登记 platform-ui 公共包的令牌、主题与组件视觉层；新组件先在此登记，再落地到页面。",
+    "subtitle": "本页登记 shared 公共包的令牌、主题与组件视觉层；新组件先在此登记，再落地到页面。",
     "note": "页面禁止散落写死颜色与尺寸，一律引用 Design Tokens；组件层不依赖任何业务 store / API。",
     "openTheme": "主题设置",
     "toggleDark": "切换深浅",
@@ -383,7 +383,7 @@
     },
     "registry": {
       "title": "组件登记表",
-      "hint": "新组件先在此登记（名称 / 归属 / 用途 / 状态），再落地到 platform-ui 公共包。",
+      "hint": "新组件先在此登记（名称 / 归属 / 用途 / 状态），再落地到 shared 公共包。",
       "name": "名称",
       "owner": "归属",
       "usage": "用途",

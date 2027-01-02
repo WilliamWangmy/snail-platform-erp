@@ -4,7 +4,6 @@
   "private": true,
   "workspaces": [
     "shared",
-    "platform-ui",
     "platform-frontend-admin",
     "platform-frontend-approval"
   ],

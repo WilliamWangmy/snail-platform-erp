@@ -3,9 +3,9 @@
 | 版本 | 日期 | 修订说明 | 作者 |
 | --- | --- | --- | --- |
 | V1.0 | 2026-12-27 | 首版：以 `ui-demo/index-v7.html`（已评审通过）为唯一基线，固化 Design Tokens、主题系统、组件规格、页面骨架与转正式工程映射 | 平台组 |
-| V2.0 | 2027-01-02 | **设计基线切换**：全站统一采用 `platform-frontend-approval` 的流程 UI 视觉体系，以 `ui-demo-flow/index.html`（保留 admin 全部页面功能、仅换 UI 的全功能 HTML demo）为新基线；原 v7 浅色企业风设计系统（9 套预设、232px 侧栏、#4475a7 品牌色）作废并演进为本版；补充 6 套流程主题、顶栏业务域 + 侧栏多级菜单混合布局、审批中心 7 tab 与 `@snail/platform-ui` 公共包规划 | 平台组 |
+| V2.0 | 2027-01-02 | **设计基线切换**：全站统一采用 `platform-frontend-approval` 的流程 UI 视觉体系，以 `ui-demo-flow/index.html`（保留 admin 全部页面功能、仅换 UI 的全功能 HTML demo）为新基线；原 v7 浅色企业风设计系统（9 套预设、232px 侧栏、#4475a7 品牌色）作废并演进为本版；补充 6 套流程主题、顶栏业务域 + 侧栏多级菜单混合布局、审批中心 7 tab 与 `@snail/platform-shared` 公共包视觉层规划 | 平台组 |
 
-> **实现现状说明（2027-01-02 更新）**：本版已在正式工程落地。`@snail/platform-ui` 公共包已建立，`@snail/platform-shared` 已收敛雪花 ID 精度保护，`platform-frontend-approval` 与 `platform-frontend-admin` 正式工程均已消费本版视觉体系；admin 通过 `admin:typecheck`、`admin:build` 与前后端联调（登录、主题 6 套切换、业务域与侧栏、组织/角色/审批页面，控制台 `ERRORS: none`）。`/ui/kit` 总览页已上线（admin `/ui/kit`，含令牌/主题/组件展示与登记表）；approval 的 i18n 补齐、通用 SFC 抽取与 12 个待建前端脚手架按 §9 后续推进。
+> **实现现状说明（2027-01-02 更新）**：本版已在正式工程落地。`@snail/platform-shared` 已收敛雪花 ID 精度保护，并收纳全站主题、Design Tokens 与 Flow 视觉层（`src/theme`、`src/styles`），`platform-frontend-approval` 与 `platform-frontend-admin` 正式工程均已消费本版视觉体系；admin 通过 `admin:typecheck`、`admin:build` 与前后端联调（登录、主题 6 套切换、业务域与侧栏、组织/角色/审批页面，控制台 `ERRORS: none`）。`/ui/kit` 总览页已上线（admin `/ui/kit`，含令牌/主题/组件展示与登记表）；approval 的 i18n 补齐、通用 SFC 抽取与 12 个待建前端脚手架按 §9 后续推进。
 
 ## 0 决策变更摘要
 
@@ -175,7 +175,7 @@ body { font-size: 13.5px; line-height: 1.5; }
 
 ## 5 组件规格
 
-> 实现载体为 `@snail/platform-ui` 的全局样式层与无业务依赖 SFC；页面零定制样式。
+> 实现载体为 `@snail/platform-shared` 的全局样式层与无业务依赖 SFC；页面零定制样式。
 
 ### 5.1 列表页双段骨架
 
@@ -249,7 +249,7 @@ tag、alert、descriptions、step、tabs、skeleton、progress、collapse 统一
 
 ## 8 i18n 与无障碍门禁
 
-**i18n**：菜单与公共文案走 vue-i18n（zh-CN / en-US），资源位于 `shared/src/locales/{zh-CN,en-US}.json`。**实现现状（2027-01-02）**：approval 正式工程当前中文硬编码、零 i18n，抽 `@snail/platform-ui` 时须一并补齐；demo 为中文演示稿。
+**i18n**：菜单与公共文案走 vue-i18n（zh-CN / en-US），资源位于 `shared/src/locales/{zh-CN,en-US}.json`。**实现现状（2027-01-02）**：approval 正式工程当前中文硬编码、零 i18n，抽公共组件时须一并补齐；demo 为中文演示稿。
 
 **P0 无障碍 / UX 门禁**（每页提交前自检）：
 
@@ -270,24 +270,24 @@ tag、alert、descriptions、step、tabs、skeleton、progress、collapse 统一
 | 归属 | 内容 | 说明 |
 | --- | --- | --- |
 | `@snail/platform-shared`（现有，已更新） | i18n 语言包、`request()`（字符串信封 + `protectLargeIntegers`/`safeJsonParse` 雪花 ID 大整数 parse 前保护 + 401/403）、统一 auth 契约 | admin `api/http.ts` 已接入 `transformResponse: safeJsonParse`；approval 待收敛至此 |
-| `@snail/platform-ui`（**已建**，workspace 源码包，与 shared 一致无独立构建） | `src/styles/tokens.css`（6 套主题 + EP 覆写 + `--snail-*` 兼容别名）、`src/styles/flow.css`（混合布局、组件视觉层）、`src/theme/index.ts`（6 套预设 + `applyFlowTheme`/`applyFlowPatch` + 持久化）；通用 SFC 待补；`/ui/kit` 总览页已在 admin 上线（`src/views/ui-kit/UiKitView.vue`） | 组件一律 props/emit，不 import 任何业务 store/API |
+| `@snail/platform-shared` 视觉层（**已建**，随 shared workspace 源码包，无独立构建，不另建 `platform-ui` 包） | `src/styles/tokens.css`（6 套主题 + EP 覆写 + `--snail-*` 兼容别名）、`src/styles/flow.css`（混合布局、组件视觉层）、`src/theme/index.ts`（6 套预设 + `applyFlowTheme`/`applyFlowPatch` + 持久化）；通用 SFC 待补；`/ui/kit` 总览页已在 admin 上线（`src/views/ui-kit/UiKitView.vue`） | 组件一律 props/emit，不 import 任何业务 store/API |
 | 各业务前端 | 只保留页面视图与业务 API 适配 | 禁止复制样式与通用组件 |
 
 ### 9.2 分阶段迁移（避免一次性重写）
 
-1. **阶段一：抽包 + Token 别名先行（已完成）**——建 `@snail/platform-ui`，flow 样式收拢并加 `--snail-*` 兼容别名、`color-mix` 派生；统一主题入口（废 `applyPrimary`/`applyAsideVars` 双轨与 `snail_theme_id`）；approval 零改造。
+1. **阶段一：抽包 + Token 别名先行（已完成）**——在 `@snail/platform-shared` 内建视觉层（`src/theme`、`src/styles`），flow 样式收拢并加 `--snail-*` 兼容别名、`color-mix` 派生；统一主题入口（废 `applyPrimary`/`applyAsideVars` 双轨与 `snail_theme_id`）；approval 零改造。
 2. **阶段二：admin 换肤（已完成）**——`styles/index.ts` 消费公共包，`config/themes.ts`/`stores/app.ts` 委托 `applyFlowTheme`，`AdminLayout.vue` 改为顶栏业务域 + 侧栏多级菜单，`ThemeDrawer.vue` 切 6 套流程主题，`HomeView.vue` 清除硬编码色值并随主题重绘 ECharts；同步修复账号类型枚举漂移（后端 `INTERNAL/EXTERNAL/SERVICE`）导致的 i18n 崩溃。`/ui/kit` 总览页已上线（静态路由 + 侧栏固定入口，令牌运行时读取、6 主题卡片切换、组件示例与登记表，语言包 `kit` 命名空间）。
-3. **阶段三：文档与待建工程（进行中）**——修订技术文档中对 admin v7 的引用；12 个待建 Web 前端从统一脚手架起步，直接消费 shared + platform-ui。
+3. **阶段三：文档与待建工程（进行中）**——修订技术文档中对 admin v7 的引用；12 个待建 Web 前端从统一脚手架起步，直接消费 `@snail/platform-shared`。
 4. **阶段四：移动端（待启动）**——`erp-frontend-mobile` 仅把 `--snail-*` 色彩/字号/圆角映射到 wot-design-uni 主题变量，共用 i18n 语言包，不复用 Web CSS/SFC。
 
 ### 9.3 原型 → 工程映射
 
 | 原型位置 | 正式工程位置 | 转换方式 |
 | --- | --- | --- |
-| `:root` / `html.light` / `html.dark` / `data-flow-theme` Tokens 段 | `@snail/platform-ui/styles/tokens.css` | 原样搬运并补 `--snail-*` 语义别名，收口静态透明度别名 |
-| `.el-*` 覆写段 | `@snail/platform-ui/styles/el-theme.css` | 原样搬运；**禁止整份 flow 样式无作用域跨端引入前不做类名冲突排查** |
-| 通用组件与布局外壳 | `@snail/platform-ui/components/*`、`layouts/*` | template-string → SFC，抽 props/emit，去业务 store/API 依赖 |
-| 主题预设 + `localStorage['snail-flow-theme']` | `@snail/platform-ui/composables/useTheme.ts` | TS 化，统一 6 套预设 + 自建主题 |
+| `:root` / `html.light` / `html.dark` / `data-flow-theme` Tokens 段 | `@snail/platform-shared/styles/tokens.css` | 原样搬运并补 `--snail-*` 语义别名，收口静态透明度别名 |
+| `.el-*` 覆写段 | `@snail/platform-shared/styles/el-theme.css` | 原样搬运；**禁止整份 flow 样式无作用域跨端引入前不做类名冲突排查** |
+| 通用组件与布局外壳 | `@snail/platform-shared/components/*`、`layouts/*` | template-string → SFC，抽 props/emit，去业务 store/API 依赖 |
+| 主题预设 + `localStorage['snail-flow-theme']` | `@snail/platform-shared/theme/index.ts` | TS 化，统一 6 套预设 + 自建主题 |
 | 各页面 template + setup | `src/views/**/*.vue` | 业务功能代码保留，仅替换样式类与组件引用 |
 | CDN 依赖 | `package.json` 锁定 §2 版本 | 删除 CDN script 引用 |
 
@@ -310,7 +310,7 @@ tag、alert、descriptions、step、tabs、skeleton、progress、collapse 统一
 
 ## 11 验收标准
 
-1. **Token 唯一性**：`@snail/platform-ui` 之外无十六进制色值 / 尺寸字面量；软色与线色由 `color-mix` 派生，无静态透明度别名枚举；
+1. **Token 唯一性**：`@snail/platform-shared` 视觉层之外无十六进制色值 / 尺寸字面量；软色与线色由 `color-mix` 派生，无静态透明度别名枚举；
 2. **主题回归**：6 套预设 + 自建主题 × 深浅 × 紧凑 × 侧栏风格全组合切换无刷新、无样式残留；`html.dark` / `html.light` / `data-flow-theme` / `html.compact` 组合正确；
 3. **组件规格符合 §5**：发丝线表格 + hover 左侧强调条；固定列 sticky 正常；status-pill 色 + 文案 + 色点；分区弹框；
 4. **页面功能零回退**：§6 清单逐页逐项核对，admin 原有字段、查询条件、弹窗、二次确认与接口契约全部可用；
